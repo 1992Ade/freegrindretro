@@ -5,7 +5,7 @@ name: Build the .ipa
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', LICENSE, 'licenses/**', '.github/ISSUE_TEMPLATE/**']
+    paths-ignore: ['**.md', LICENSE, 'licenses/**', 'docs/**', '.github/ISSUE_TEMPLATE/**']
   workflow_dispatch:
 
 permissions:

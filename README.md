@@ -1,4 +1,4 @@
-<img src="Resources/AppIcon60x60@3x.png" width="96" align="right" alt="Free Grind Retro">
+<img src="docs/icon.png" width="96" align="right" alt="Free Grind Retro">
 
 # Free Grind Retro (iOS 12+)
 
