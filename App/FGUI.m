@@ -1,216 +1,71 @@
 #import "FG.h"
 #import <LocalAuthentication/LocalAuthentication.h>
 
-#pragma mark - Icons (drawn in code, original designs)
+#pragma mark - Icons (Phosphor Icons, MIT, and Open Grind's splash; Resources/ic-*)
 
 @implementation FGIcons
 
-+ (UIImage *)draw:(CGSize)size template:(BOOL)tmpl block:(void (^)(void))block {
-	UIGraphicsBeginImageContextWithOptions(size, NO, 0);
-	block();
-	UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
+// Black shape on a clear background, coloured by what shows it.
++ (UIImage *)named:(NSString *)name {
+	return [[UIImage imageNamed:[@"ic-" stringByAppendingString:name]] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+}
+
++ (UIImage *)named:(NSString *)name color:(UIColor *)color {
+	NSString *key = [NSString stringWithFormat:@"%@ %@", name, color];
+	static NSCache *made;
+	if (!made) made = [NSCache new];
+	UIImage *done = [made objectForKey:key];
+	if (done) return done;
+	UIImage *shape = [UIImage imageNamed:[@"ic-" stringByAppendingString:name]];
+	if (!shape) return [UIImage new];
+	CGRect r = CGRectMake(0, 0, shape.size.width, shape.size.height);
+	UIGraphicsBeginImageContextWithOptions(r.size, NO, 0);
+	[color setFill];
+	UIRectFill(r);
+	[shape drawInRect:r blendMode:kCGBlendModeDestinationIn alpha:1];
+	done = [UIGraphicsGetImageFromCurrentImageContext() imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
 	UIGraphicsEndImageContext();
-	return tmpl ? [img imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate] : [img imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+	if (done) [made setObject:done forKey:key];
+	return done;
 }
 
-+ (UIImage *)pin {
-	return [self draw:CGSizeMake(22, 24) template:YES block:^{
-		[[UIColor blackColor] setFill];
-		UIBezierPath *p = [UIBezierPath bezierPath];
-		[p moveToPoint:CGPointMake(11, 23)];
-		[p addCurveToPoint:CGPointMake(3, 9) controlPoint1:CGPointMake(7, 18) controlPoint2:CGPointMake(3, 13)];
-		[p addArcWithCenter:CGPointMake(11, 9) radius:8 startAngle:M_PI endAngle:0 clockwise:YES];
-		[p addCurveToPoint:CGPointMake(11, 23) controlPoint1:CGPointMake(19, 13) controlPoint2:CGPointMake(15, 18)];
-		[p closePath];
-		[p appendPath:[[UIBezierPath bezierPathWithOvalInRect:CGRectMake(8, 6, 6, 6)] bezierPathByReversingPath]];
-		[p fill];
-	}];
+// Small icon inside a text, centred on the capitals of the font.
++ (NSAttributedString *)text:(NSString *)name color:(UIColor *)color font:(UIFont *)font {
+	NSTextAttachment *a = [NSTextAttachment new];
+	a.image = [self named:name color:color];
+	CGFloat side = round(font.pointSize * 1.1);
+	a.bounds = CGRectMake(0, round((font.capHeight - side) / 2), side, side);
+	return [NSAttributedString attributedStringWithAttachment:a];
 }
 
-+ (UIImage *)sliders {
-	return [self draw:CGSizeMake(24, 22) template:YES block:^{
-		[[UIColor blackColor] set];
-		CGFloat ys[3] = {4, 11, 18}, xs[3] = {15, 7, 12};
-		for (int i = 0; i < 3; i++) {
-			UIBezierPath *l = [UIBezierPath bezierPath];
-			[l moveToPoint:CGPointMake(2, ys[i])]; [l addLineToPoint:CGPointMake(22, ys[i])];
-			l.lineWidth = 2; l.lineCapStyle = kCGLineCapRound; [l stroke];
-			[[UIBezierPath bezierPathWithOvalInRect:CGRectMake(xs[i] - 3, ys[i] - 3, 6, 6)] fill];
-		}
-	}];
-}
-
-+ (UIImage *)terminal {
-	return [self draw:CGSizeMake(24, 22) template:YES block:^{
-		[[UIColor blackColor] set];
-		UIBezierPath *box = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(1.5, 2.5, 21, 17) cornerRadius:3];
-		box.lineWidth = 2; [box stroke];
-		UIBezierPath *p = [UIBezierPath bezierPath];
-		[p moveToPoint:CGPointMake(6, 8)]; [p addLineToPoint:CGPointMake(10, 11)]; [p addLineToPoint:CGPointMake(6, 14)];
-		[p moveToPoint:CGPointMake(12, 15)]; [p addLineToPoint:CGPointMake(18, 15)];
-		p.lineWidth = 2; p.lineCapStyle = kCGLineCapRound; p.lineJoinStyle = kCGLineJoinRound; [p stroke];
-	}];
-}
-
-+ (UIImage *)star:(BOOL)filled {
-	return [self draw:CGSizeMake(22, 22) template:NO block:^{
-		UIBezierPath *p = [UIBezierPath bezierPath];
-		for (int i = 0; i < 10; i++) {
-			CGFloat r = i % 2 ? 4.5 : 10, a = -M_PI_2 + i * M_PI / 5;
-			CGPoint pt = CGPointMake(11 + r * cos(a), 11.5 + r * sin(a));
-			i ? [p addLineToPoint:pt] : [p moveToPoint:pt];
-		}
-		[p closePath];
-		if (filled) { [[FGTheme accent] setFill]; [p fill]; }
-		else { [[FGTheme muted] setStroke]; p.lineWidth = 1.5; [p stroke]; }
-	}];
-}
++ (UIImage *)pin { return [self named:@"pin"]; }
++ (UIImage *)sliders { return [self named:@"sliders"]; }
++ (UIImage *)terminal { return [self named:@"terminal"]; }
++ (UIImage *)up { return [self named:@"up"]; }
++ (UIImage *)bubble { return [self named:@"bubble"]; }
++ (UIImage *)person { return [self named:@"person"]; }
++ (UIImage *)trash { return [self named:@"trash"]; }
++ (UIImage *)pushpin:(BOOL)crossed { return [self named:crossed ? @"pushpin-off" : @"pushpin"]; }
++ (UIImage *)bell:(BOOL)crossed { return [self named:crossed ? @"bell-off" : @"bell"]; }
++ (UIImage *)star:(BOOL)filled { return [self named:filled ? @"star-on" : @"star" color:filled ? [FGTheme accent] : [FGTheme muted]]; }
++ (UIImage *)jet:(UIColor *)color { return color ? [self named:@"splash" color:color] : [self named:@"splash"]; }
++ (UIImage *)envelope:(UIColor *)color { return [self named:@"envelope" color:color]; }
++ (UIImage *)checks:(UIColor *)color { return [self named:@"checks" color:color]; }
++ (UIImage *)house:(UIColor *)color { return [self named:@"house" color:color]; }
++ (UIImage *)slidersColored:(UIColor *)color { return [self named:@"sliders" color:color]; }
++ (UIImage *)hiddenPhoto { return [self named:@"hidden" color:[FGTheme muted]]; }
 
 + (UIImage *)dot:(UIColor *)color {
-	return [self draw:CGSizeMake(22, 22) template:NO block:^{
-		[color setFill];
-		[[UIBezierPath bezierPathWithOvalInRect:CGRectMake(5, 5, 12, 12)] fill];
-	}];
+	UIGraphicsBeginImageContextWithOptions(CGSizeMake(22, 22), NO, 0);
+	[color setFill];
+	[[UIBezierPath bezierPathWithOvalInRect:CGRectMake(5, 5, 12, 12)] fill];
+	UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
+	UIGraphicsEndImageContext();
+	return [img imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
 }
 
 + (UIColor *)rightNowColor { return [UIColor colorWithRed:0.46 green:0.49 blue:1 alpha:1]; }
 + (UIColor *)readColor { return [UIColor colorWithRed:0.33 green:0.74 blue:0.92 alpha:1]; }
-
-+ (UIImage *)stroked:(CGSize)size width:(CGFloat)width color:(nullable UIColor *)color path:(void (^)(UIBezierPath *p))build {
-	return [self draw:size template:color == nil block:^{
-		[(color ?: [UIColor blackColor]) set];
-		UIBezierPath *p = [UIBezierPath bezierPath];
-		build(p);
-		p.lineWidth = width;
-		p.lineCapStyle = kCGLineCapRound;
-		p.lineJoinStyle = kCGLineJoinRound;
-		[p stroke];
-	}];
-}
-
-+ (UIImage *)up {
-	return [self stroked:CGSizeMake(22, 22) width:2.2 color:nil path:^(UIBezierPath *p) {
-		[p moveToPoint:CGPointMake(3, 2.5)]; [p addLineToPoint:CGPointMake(19, 2.5)];
-		[p moveToPoint:CGPointMake(11, 20)]; [p addLineToPoint:CGPointMake(11, 7)];
-		[p moveToPoint:CGPointMake(5, 13)]; [p addLineToPoint:CGPointMake(11, 7)]; [p addLineToPoint:CGPointMake(17, 13)];
-	}];
-}
-
-+ (UIImage *)bubble {
-	return [self stroked:CGSizeMake(24, 22) width:2 color:nil path:^(UIBezierPath *p) {
-		[p appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(2, 2, 20, 14) cornerRadius:5]];
-		[p moveToPoint:CGPointMake(7, 16)]; [p addLineToPoint:CGPointMake(6, 20.5)]; [p addLineToPoint:CGPointMake(12, 16)];
-	}];
-}
-
-+ (UIImage *)person {
-	return [self stroked:CGSizeMake(22, 22) width:2 color:nil path:^(UIBezierPath *p) {
-		[p appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(7, 2, 8, 8)]];
-		[p moveToPoint:CGPointMake(3, 20)];
-		[p addCurveToPoint:CGPointMake(19, 20) controlPoint1:CGPointMake(4, 11) controlPoint2:CGPointMake(18, 11)];
-	}];
-}
-
-+ (void)cross:(UIBezierPath *)p { [p moveToPoint:CGPointMake(3, 3)]; [p addLineToPoint:CGPointMake(21, 21)]; }
-
-+ (UIImage *)pushpin:(BOOL)crossed {
-	return [self stroked:CGSizeMake(24, 24) width:2 color:nil path:^(UIBezierPath *p) {
-		[p moveToPoint:CGPointMake(8, 3)]; [p addLineToPoint:CGPointMake(16, 3)];
-		[p moveToPoint:CGPointMake(9, 3)]; [p addLineToPoint:CGPointMake(9, 9)]; [p addLineToPoint:CGPointMake(6, 14)];
-		[p addLineToPoint:CGPointMake(18, 14)]; [p addLineToPoint:CGPointMake(15, 9)]; [p addLineToPoint:CGPointMake(15, 3)];
-		[p moveToPoint:CGPointMake(12, 14)]; [p addLineToPoint:CGPointMake(12, 21)];
-		if (crossed) [self cross:p];
-	}];
-}
-
-+ (UIImage *)bell:(BOOL)crossed {
-	return [self stroked:CGSizeMake(24, 24) width:2 color:nil path:^(UIBezierPath *p) {
-		[p moveToPoint:CGPointMake(4, 17)]; [p addLineToPoint:CGPointMake(20, 17)];
-		[p moveToPoint:CGPointMake(6, 17)]; [p addLineToPoint:CGPointMake(6, 10)];
-		[p addArcWithCenter:CGPointMake(12, 10) radius:6 startAngle:M_PI endAngle:0 clockwise:YES];
-		[p addLineToPoint:CGPointMake(18, 17)];
-		[p moveToPoint:CGPointMake(10, 20.5)]; [p addLineToPoint:CGPointMake(14, 20.5)];
-		if (crossed) [self cross:p];
-	}];
-}
-
-+ (UIImage *)trash {
-	return [self stroked:CGSizeMake(24, 24) width:2 color:nil path:^(UIBezierPath *p) {
-		[p moveToPoint:CGPointMake(4, 6)]; [p addLineToPoint:CGPointMake(20, 6)];
-		[p moveToPoint:CGPointMake(9, 6)]; [p addLineToPoint:CGPointMake(9, 3)]; [p addLineToPoint:CGPointMake(15, 3)]; [p addLineToPoint:CGPointMake(15, 6)];
-		[p moveToPoint:CGPointMake(6, 6)]; [p addLineToPoint:CGPointMake(7, 21)]; [p addLineToPoint:CGPointMake(17, 21)]; [p addLineToPoint:CGPointMake(18, 6)];
-		[p moveToPoint:CGPointMake(10, 10)]; [p addLineToPoint:CGPointMake(10, 17)];
-		[p moveToPoint:CGPointMake(14, 10)]; [p addLineToPoint:CGPointMake(14, 17)];
-	}];
-}
-
-+ (UIImage *)envelope:(UIColor *)color {
-	return [self stroked:CGSizeMake(22, 22) width:1.8 color:color path:^(UIBezierPath *p) {
-		[p appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(2, 4.5, 18, 13) cornerRadius:2.5]];
-		[p moveToPoint:CGPointMake(3, 6.5)]; [p addLineToPoint:CGPointMake(11, 12)]; [p addLineToPoint:CGPointMake(19, 6.5)];
-	}];
-}
-
-+ (UIImage *)checks:(UIColor *)color {
-	return [self stroked:CGSizeMake(24, 22) width:2 color:color path:^(UIBezierPath *p) {
-		[p moveToPoint:CGPointMake(2, 12)]; [p addLineToPoint:CGPointMake(6.5, 16.5)]; [p addLineToPoint:CGPointMake(15.5, 6)];
-		[p moveToPoint:CGPointMake(10.5, 15)]; [p addLineToPoint:CGPointMake(12, 16.5)]; [p addLineToPoint:CGPointMake(21.5, 6)];
-	}];
-}
-
-+ (UIImage *)house:(UIColor *)color {
-	return [self stroked:CGSizeMake(22, 22) width:1.8 color:color path:^(UIBezierPath *p) {
-		[p moveToPoint:CGPointMake(2, 11)]; [p addLineToPoint:CGPointMake(11, 3)]; [p addLineToPoint:CGPointMake(20, 11)];
-		[p moveToPoint:CGPointMake(5, 9)]; [p addLineToPoint:CGPointMake(5, 19)]; [p addLineToPoint:CGPointMake(17, 19)]; [p addLineToPoint:CGPointMake(17, 9)];
-	}];
-}
-
-+ (UIImage *)slidersColored:(UIColor *)color {
-	UIImage *mask = [self sliders];
-	return [self draw:mask.size template:NO block:^{
-		[color setFill];
-		CGRect r = CGRectMake(0, 0, mask.size.width, mask.size.height);
-		UIRectFill(r);
-		[mask drawInRect:r blendMode:kCGBlendModeDestinationIn alpha:1];
-	}];
-}
-
-// Crossed-out eye, for a photo hidden until it is tapped.
-+ (UIImage *)hiddenPhoto {
-	return [self draw:CGSizeMake(64, 64) template:NO block:^{
-		[[FGTheme muted] setStroke];
-		UIBezierPath *p = [UIBezierPath bezierPath];
-		[p moveToPoint:CGPointMake(16, 32)];
-		[p addQuadCurveToPoint:CGPointMake(48, 32) controlPoint:CGPointMake(32, 14)];
-		[p addQuadCurveToPoint:CGPointMake(16, 32) controlPoint:CGPointMake(32, 50)];
-		[p appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(27, 27, 10, 10)]];
-		[p moveToPoint:CGPointMake(18, 46)]; [p addLineToPoint:CGPointMake(46, 18)];
-		p.lineWidth = 2.5; p.lineCapStyle = kCGLineCapRound; [p stroke];
-	}];
-}
-
-// Right Now: a splash of three drops.
-+ (UIImage *)jet:(UIColor *)color {
-	return [self draw:CGSizeMake(24, 24) template:color == nil block:^{
-		[(color ?: [UIColor blackColor]) setFill];
-		CGContextRef c = UIGraphicsGetCurrentContext();
-		CGFloat drops[3][4] = {{16.37, 7.63, 1.05, -2.356}, {5.65, 6.6, 0.66, -3.019}, {17.4, 18.35, 0.66, -1.693}};   // centre x, y, scale, tilt
-		for (int i = 0; i < 3; i++) {
-			CGContextSaveGState(c);
-			CGContextTranslateCTM(c, drops[i][0], drops[i][1]);
-			CGContextRotateCTM(c, drops[i][3]);
-			CGContextScaleCTM(c, drops[i][2], drops[i][2]);
-			UIBezierPath *p = [UIBezierPath bezierPath];
-			[p moveToPoint:CGPointMake(0, -14)];
-			[p addCurveToPoint:CGPointMake(4.4, 0) controlPoint1:CGPointMake(1.2, -9) controlPoint2:CGPointMake(4.4, -4)];
-			[p addArcWithCenter:CGPointZero radius:4.4 startAngle:0 endAngle:M_PI clockwise:YES];
-			[p addCurveToPoint:CGPointMake(0, -14) controlPoint1:CGPointMake(-4.4, -4) controlPoint2:CGPointMake(-1.2, -9)];
-			[p closePath];
-			[p fill];
-			CGContextRestoreGState(c);
-		}
-	}];
-}
 
 @end
 

@@ -37,6 +37,8 @@ Grindr only sends push notifications to its own app, so Free Grind Retro offers 
 - **Real-time notifications**: the app keeps running in the background with a silent audio session, its WebSocket stays open and every message is notified immediately; the inbox is also checked every minute in case the connection dropped. Costs battery; iOS may still close the app when memory runs low (1 GB iPhones).
 - **Notifications** (periodic): iOS wakes the app for background fetch (every 15 minutes or more, at the system's discretion), it checks the inbox and notifies new messages.
 
+The sound is iOS's, Free Grind's or none (**Me → Notification sound**). Muted conversations never notify.
+
 Account creation is not available, as in Open Grind: create the account in the official app or on web.grindr.com.
 
 ## Install
@@ -55,6 +57,8 @@ GitHub Actions (`.github/workflows/build.yml`) builds the Rust core for `aarch64
 
 - [Open Grind](https://git.opengrind.org/open-grind/open-grind) and [grindr.rs](https://git.opengrind.org/open-grind/grindr.rs), Open Grind Governance and contributors (MIT): API library, sign-in flows (`Resources/oauth_init.js`), endpoint reference.
 - [Free Grind](https://github.com/imaoreo/free-grind) by imaoreo (MIT): name, icon, colors, album and photo-saving features.
+- Interface icons (`Resources/ic-*`): [Phosphor Icons](https://phosphoricons.com) (MIT); the Right Now splash is Open Grind's.
+- Notification sound (`Resources/free_grind_message.caf`): Free Grind's.
 - App icons (`Resources/disguise-*`): Open Grind's discreet icons, CC0, with glyphs from
   Boxicons, coolicons, Phosphor Icons, Tabler Icons (MIT), Material Design Icons, Google Material Icons, Remix Icon, Noto Emoji (Apache 2.0),
   [Solar](https://www.figma.com/community/file/1166831539721848736) by 480 Design, [Streamline Core](https://streamlinehq.com), [Twemoji](https://github.com/jdecked/twemoji) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)),

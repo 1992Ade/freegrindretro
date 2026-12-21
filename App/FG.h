@@ -261,6 +261,11 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 - (void)enterBackground;
 - (void)enterForeground;
 - (void)rememberName:(NSString *)name forProfile:(NSString *)profileId;
+- (void)rememberMuted:(BOOL)muted conversation:(NSString *)conversationId;
+// Sound: @"" iOS's, @"freegrind" Free Grind's, @"none".
++ (NSArray<NSArray<NSString *> *> *)sounds;
++ (NSString *)soundName;
++ (void)useSound:(NSString *)sound;        // stores it and plays it once
 // App icon badge = unread messages + taps received since Interest was last opened.
 - (void)setUnreadMessages:(NSInteger)count;
 - (void)updateTaps:(NSArray *)taps;
@@ -377,8 +382,10 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 @interface FGDisplaySettingsViewController : UITableViewController
 @end
 
-// Small icons drawn in code (no SF Symbols on iOS 12).
+// Phosphor icons kept as pictures (no SF Symbols on iOS 12).
 @interface FGIcons : NSObject
++ (UIImage *)named:(NSString *)name;
++ (NSAttributedString *)text:(NSString *)name color:(UIColor *)color font:(UIFont *)font;   // inside a text
 + (UIImage *)pin;                          // location
 + (UIImage *)sliders;
 + (UIImage *)terminal;

@@ -120,6 +120,11 @@ NSString *FGLocalized(NSString *key) {
 	self.online.hidden = YES;
 	self.title.attributedText = nil;
 	self.detail.attributedText = nil;
+	// A styled text leaves its first font behind.
+	self.title.font = [UIFont systemFontOfSize:16 weight:UIFontWeightMedium];
+	self.title.textColor = [FGTheme text];
+	self.detail.font = [FGRowCell detailFont];
+	self.detail.textColor = [FGTheme muted];
 	self.accessoryView = nil;
 	self.accessoryType = UITableViewCellAccessoryNone;
 }

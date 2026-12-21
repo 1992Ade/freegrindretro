@@ -1,4 +1,5 @@
 #import "FG.h"
+#import <AudioToolbox/AudioToolbox.h>
 #import <objc/runtime.h>
 #import <UserNotifications/UserNotifications.h>
 #import <AVFoundation/AVFoundation.h>
@@ -664,7 +665,7 @@ static NSString *FGQuery(NSDictionary *params) {
 - (void)wsEvent:(NSNotification *)note {
 	if (!self.inBackground || !self.realtime) return;
 	NSString *type = note.userInfo[@"type"];
-	if (![type hasPrefix:@"chat.v1.message"]) return;
+	if (![type isEqualToString:@"chat.v1.message_sent"]) return;
 	NSDictionary *payload = note.userInfo[@"payload"];
 	if (![payload isKindOfClass:[NSDictionary class]]) return;
 	NSDictionary *m = [payload[@"payload"] isKindOfClass:[NSDictionary class]] ? payload[@"payload"] : payload;
@@ -673,6 +674,7 @@ static NSString *FGQuery(NSDictionary *params) {
 	NSString *mid = [FGUtil str:m[@"messageId"]];
 	if (!sender.length || !mid.length || [sender isEqualToString:[FGCore shared].profileId]) return;
 	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+	if ([[d stringArrayForKey:@"fg.muted"] containsObject:[FGUtil str:m[@"conversationId"]]]) return;
 	NSString *last = [d stringForKey:@"fg.notify.lastMessage"];
 	if ([last isEqualToString:mid]) return;
 	[d setObject:mid forKey:@"fg.notify.lastMessage"];
@@ -683,19 +685,56 @@ static NSString *FGQuery(NSDictionary *params) {
 	if (!text.length) {
 		NSDictionary *labels = @{@"Image": @"📷 Photo", @"ExpiringImage": @"📷 View-once photo", @"Album": @"🗂 Album",
 			@"Audio": @"🎤 Voice message", @"Video": @"🎬 Video", @"Location": @"📍 Location", @"Giphy": @"GIF", @"Gaymoji": @"Gaymoji"};
-		text = labels[msgType] ?: @"New message";
+		text = L(labels[msgType] ?: @"New message");
 	}
 	NSString *name = [d dictionaryForKey:@"fg.names"][sender];
 	UNMutableNotificationContent *content = [UNMutableNotificationContent new];
 	content.title = name.length ? name : L(@"Free Grind");
 	content.body = text;
-	content.sound = [UNNotificationSound defaultSound];
+	content.sound = [FGNotifier sound];
 	content.threadIdentifier = [FGUtil str:m[@"conversationId"]];
 	content.userInfo = @{@"conversationId": [FGUtil str:m[@"conversationId"]]};
 	[[UNUserNotificationCenter currentNotificationCenter] addNotificationRequest:
 		[UNNotificationRequest requestWithIdentifier:mid content:content trigger:nil] withCompletionHandler:nil];
 	NSUserDefaults *dd = [NSUserDefaults standardUserDefaults];
 	[self setUnreadMessages:[dd integerForKey:@"fg.badge.messages"] + 1];
+}
+
+- (void)rememberMuted:(BOOL)muted conversation:(NSString *)conversationId {
+	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+	NSArray *known = [d stringArrayForKey:@"fg.muted"] ?: @[];
+	if (!conversationId.length || [known containsObject:conversationId] == muted) return;
+	NSMutableArray *list = [known mutableCopy];
+	if (muted) [list addObject:conversationId]; else [list removeObject:conversationId];
+	[d setObject:list forKey:@"fg.muted"];
+}
+
+#pragma mark Sound
+
++ (NSArray<NSArray<NSString *> *> *)sounds { return @[@[@"", @"iOS sound"], @[@"freegrind", @"Free Grind sound"], @[@"none", @"Silent"]]; }
+
++ (NSString *)soundName {
+	NSString *now = [[NSUserDefaults standardUserDefaults] stringForKey:@"fg.sound"] ?: @"";
+	for (NSArray *s in [self sounds]) if ([s[0] isEqualToString:now]) return L(s[1]);
+	return @"";
+}
+
++ (nullable UNNotificationSound *)sound {
+	NSString *now = [[NSUserDefaults standardUserDefaults] stringForKey:@"fg.sound"];
+	if ([now isEqualToString:@"none"]) return nil;
+	if ([now isEqualToString:@"freegrind"]) return [UNNotificationSound soundNamed:@"free_grind_message.caf"];
+	return [UNNotificationSound defaultSound];
+}
+
++ (void)useSound:(NSString *)sound {
+	[[NSUserDefaults standardUserDefaults] setObject:sound forKey:@"fg.sound"];
+	if ([sound isEqualToString:@"none"]) return;
+	static SystemSoundID heard;
+	if (!heard) {
+		NSURL *file = [[NSBundle mainBundle] URLForResource:@"free_grind_message" withExtension:@"caf"];
+		if (file) AudioServicesCreateSystemSoundID((__bridge CFURLRef)file, &heard);
+	}
+	AudioServicesPlayAlertSound([sound isEqualToString:@"freegrind"] ? heard : 1007);   // 1007: iOS's usual message sound
 }
 
 - (BOOL)enabled { return [[NSUserDefaults standardUserDefaults] boolForKey:@"fg.notify"]; }
@@ -774,7 +813,7 @@ static NSString *FGQuery(NSDictionary *params) {
 				content.title = [FGUtil str:data[@"name"]].length ? [FGUtil str:data[@"name"]] : L(@"Free Grind Retro");
 				NSString *text = [FGUtil str:[FGUtil value:data path:@"preview.text"]];
 				content.body = text.length ? text : L(@"New message");
-				content.sound = [UNNotificationSound defaultSound];
+				content.sound = [FGNotifier sound];
 				content.threadIdentifier = cid;
 				content.userInfo = @{@"conversationId": cid};
 				UNNotificationRequest *req = [UNNotificationRequest requestWithIdentifier:[NSString stringWithFormat:@"%@-%@", cid, activity]

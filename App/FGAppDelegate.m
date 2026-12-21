@@ -119,49 +119,7 @@
 	self.window.rootViewController = tabs;
 }
 
-// Simple drawn tab icons (no SF Symbols on iOS 12).
-- (UIImage *)tabIcon:(NSInteger)index {
-	CGSize size = CGSizeMake(26, 26);
-	UIGraphicsBeginImageContextWithOptions(size, NO, 0);
-	[[UIColor blackColor] setStroke];
-	[[UIColor blackColor] setFill];
-	UIBezierPath *p;
-	switch (index) {
-		case 0: { // grid
-			for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) {
-				[[UIBezierPath bezierPathWithRoundedRect:CGRectMake(2 + c * 8, 2 + r * 8, 6, 6) cornerRadius:1.5] fill];
-			}
-			break;
-		}
-		case 1: // Right Now
-			[[FGIcons jet:[UIColor blackColor]] drawInRect:CGRectMake(1, 1, 24, 24)];
-			break;
-		case 2: { // flame
-			p = [UIBezierPath bezierPath];
-			[p moveToPoint:CGPointMake(13, 2)];
-			[p addCurveToPoint:CGPointMake(13, 24) controlPoint1:CGPointMake(28, 12) controlPoint2:CGPointMake(22, 24)];
-			[p addCurveToPoint:CGPointMake(13, 2) controlPoint1:CGPointMake(4, 24) controlPoint2:CGPointMake(-2, 12)];
-			p.lineWidth = 2; [p stroke];
-			break;
-		}
-		case 3: { // bubble
-			p = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(2, 3, 22, 16) cornerRadius:6];
-			p.lineWidth = 2; [p stroke];
-			UIBezierPath *tail = [UIBezierPath bezierPath];
-			[tail moveToPoint:CGPointMake(7, 19)]; [tail addLineToPoint:CGPointMake(6, 24)]; [tail addLineToPoint:CGPointMake(12, 19)];
-			tail.lineWidth = 2; [tail stroke];
-			break;
-		}
-		default: { // person
-			[[UIBezierPath bezierPathWithOvalInRect:CGRectMake(8, 2, 10, 10)] fill];
-			p = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(3, 14, 20, 10) byRoundingCorners:UIRectCornerTopLeft | UIRectCornerTopRight cornerRadii:CGSizeMake(10, 10)];
-			[p fill];
-		}
-	}
-	UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
-	UIGraphicsEndImageContext();
-	return [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-}
+- (UIImage *)tabIcon:(NSInteger)index { return [FGIcons named:@[@"tab-grid", @"tab-splash", @"tab-fire", @"tab-chat", @"tab-user"][index]]; }
 
 - (void)showSignIn {
 	UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:[FGSignInViewController new]];
@@ -221,7 +179,17 @@
 - (void)userNotificationCenter:(UNUserNotificationCenter *)center didReceiveNotificationResponse:(UNNotificationResponse *)response
 	withCompletionHandler:(void (^)(void))completionHandler {
 	UITabBarController *tabs = (UITabBarController *)self.window.rootViewController;
-	if ([tabs isKindOfClass:[UITabBarController class]]) tabs.selectedIndex = 3;
+	if ([tabs isKindOfClass:[UITabBarController class]]) {
+		tabs.selectedIndex = 3;
+		// Straight to the conversation of the notification ("<id>:<id>").
+		NSString *mine = [FGCore shared].profileId, *other = nil;
+		NSArray *ids = [[FGUtil str:response.notification.request.content.userInfo[@"conversationId"]] componentsSeparatedByString:@":"];
+		if (ids.count == 2 && [ids containsObject:mine ?: @""]) other = [ids[0] isEqualToString:mine] ? ids[1] : ids[0];
+		if (other.length) {
+			UINavigationController *nav = tabs.selectedViewController;
+			[FGActions openChat:nav profile:other name:[[NSUserDefaults standardUserDefaults] dictionaryForKey:@"fg.names"][other]];
+		}
+	}
 	completionHandler();
 }
 

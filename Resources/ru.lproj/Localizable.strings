@@ -488,3 +488,7 @@
 "About me" = "Обо мне";
 "Height (cm)" = "Рост (см)";
 "Weight (kg)" = "Вес (кг)";
+"Notification sound" = "Звук уведомлений";
+"iOS sound" = "Звук iOS";
+"Free Grind sound" = "Звук Free Grind";
+"Silent" = "Без звука";

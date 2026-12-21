@@ -50,7 +50,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	return @[
 		@[@"View my profile", @"Edit profile", @"Private photos", @"My albums"],
 		@[@"Account & privacy", @"Change password", @"Change email", @"Blocked profiles", @"Hidden profiles"],
-		@[@"Notifications", @"Real-time notifications"],
+		@[@"Notifications", @"Real-time notifications", @"Notification sound"],
 		@[@"Display", @"Language", @"Saved phrases", @"App icon", @"App lock", @"Clear image cache", @"Check for updates", @"About Free Grind Retro"],
 		@[@"Sign out"],
 	];
@@ -100,6 +100,8 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		cell.accessoryView = s;
 		cell.selectionStyle = UITableViewCellSelectionStyleNone;
 		cell.detailTextLabel.text = L(@"Touch ID / passcode");
+	} else if ([title isEqualToString:@"Notification sound"]) {
+		cell.detailTextLabel.text = [FGNotifier soundName];
 	} else if ([title isEqualToString:@"App icon"]) {
 		cell.detailTextLabel.text = [FGAppIconViewController currentName];
 	} else if ([title isEqualToString:@"Language"]) {
@@ -114,6 +116,19 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 }
 
 - (void)lockToggled:(UISwitch *)s { [FGAppLock setEnabled:s.on]; }
+
+- (void)pickSound {
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Notification sound") message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+	for (NSArray *s in [FGNotifier sounds]) {
+		BOOL on = [L(s[1]) isEqualToString:[FGNotifier soundName]];
+		[a addAction:[UIAlertAction actionWithTitle:on ? [@"✓ " stringByAppendingString:L(s[1])] : L(s[1]) style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+			[FGNotifier useSound:s[0]];
+			[self.tableView reloadData];
+		}]];
+	}
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+	[FGActions present:a from:self];
+}
 
 - (void)pickLanguage {
 	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Language") message:nil preferredStyle:UIAlertControllerStyleActionSheet];
@@ -212,6 +227,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	else if ([title isEqualToString:@"Display"]) vc = [[FGDisplaySettingsViewController alloc] initWithStyle:UITableViewStyleGrouped];
 	else if ([title isEqualToString:@"Clear image cache"]) { [self clearCache]; return; }
 	else if ([title isEqualToString:@"Check for updates"]) { [self checkUpdates]; return; }
+	else if ([title isEqualToString:@"Notification sound"]) { [self pickSound]; return; }
 	else if ([title isEqualToString:@"Language"]) { [self pickLanguage]; return; }
 	else if ([title isEqualToString:@"Saved phrases"]) vc = [[FGPhrasesViewController alloc] initWithStyle:UITableViewStyleGrouped];
 	else if ([title isEqualToString:@"App icon"]) vc = [[FGAppIconViewController alloc] initWithCollectionViewLayout:[UICollectionViewFlowLayout new]];

@@ -885,10 +885,13 @@ static NSString *const FGState = @"fgState";   // on messages being sent: "sendi
 	if ([m[FGState] isEqual:@"sending"]) meta = [L(@"Sending…") mutableCopy];
 	if ([m[FGState] isEqual:@"failed"]) meta = [[@"⚠️ " stringByAppendingString:L(@"Not sent, tap to try again")] mutableCopy];
 	if ([m[@"reactions"] isKindOfClass:[NSArray class]] && [m[@"reactions"] count]) [meta appendString:@"  🔥"];
-	NSMutableAttributedString *line = [[NSMutableAttributedString alloc] initWithString:meta attributes:@{NSForegroundColorAttributeName: [FGTheme muted]}];
+	UIFont *tiny = [UIFont systemFontOfSize:10];
+	NSMutableAttributedString *line = [[NSMutableAttributedString alloc] initWithString:meta attributes:@{NSFontAttributeName: tiny, NSForegroundColorAttributeName: [FGTheme muted]}];
 	if ([self showsReadAt:indexPath.row]) {
-		[line appendAttributedString:[[NSAttributedString alloc] initWithString:[NSString stringWithFormat:@"  ✓✓ %@", L(@"Read")]
-			attributes:@{NSForegroundColorAttributeName: [FGIcons readColor]}]];
+		[line appendAttributedString:[[NSAttributedString alloc] initWithString:@"  "]];
+		[line appendAttributedString:[FGIcons text:@"checks" color:[FGIcons readColor] font:[UIFont systemFontOfSize:12]]];
+		[line appendAttributedString:[[NSAttributedString alloc] initWithString:[@" " stringByAppendingString:L(@"Read")]
+			attributes:@{NSFontAttributeName: tiny, NSForegroundColorAttributeName: [FGIcons readColor]}]];
 	}
 	cell.time.attributedText = line;
 	cell.time.textAlignment = mine ? NSTextAlignmentRight : NSTextAlignmentLeft;

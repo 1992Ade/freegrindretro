@@ -334,6 +334,7 @@
 			if ([seen containsObject:[FGUtil str:d[@"conversationId"]]]) continue;
 			[self.all addObject:d];
 			NSDictionary *other = FGDicts(d[@"participants"]).firstObject;
+			[[FGNotifier shared] rememberMuted:FGFlag(d[@"muted"]) conversation:[FGUtil str:d[@"conversationId"]]];
 			[[FGNotifier shared] rememberName:[FGUtil str:d[@"name"]] forProfile:[FGUtil str:other[@"profileId"]]];
 		}
 		id next = [FGUtil value:json path:@"nextPage"];
@@ -385,19 +386,28 @@
 	cell.onPicture = ^{ [FGActions openProfile:me.navigationController profile:pid]; };
 	NSString *name = [FGUtil str:d[@"name"]];
 	NSInteger unread = (NSInteger)FGInt(d[@"unreadCount"]);
-	NSMutableString *title = [NSMutableString stringWithString:name.length ? name : L(@"Someone")];
-	if (FGFlag(d[@"pinned"])) [title insertString:@"📌 " atIndex:0];
-	if (FGFlag(d[@"muted"])) [title appendString:@" 🔕"];
-	cell.title.text = title;
-	cell.title.font = [UIFont systemFontOfSize:16 weight:unread ? UIFontWeightBold : UIFontWeightMedium];
+	UIFont *font = [UIFont systemFontOfSize:16 weight:unread ? UIFontWeightBold : UIFontWeightMedium];
+	NSDictionary *titleStyle = @{NSFontAttributeName: font, NSForegroundColorAttributeName: [FGTheme text]};
+	NSMutableAttributedString *title = [NSMutableAttributedString new];
+	if (FGFlag(d[@"pinned"])) {
+		[title appendAttributedString:[FGIcons text:@"pushpin-on" color:[FGTheme accent] font:font]];
+		[title appendAttributedString:[[NSAttributedString alloc] initWithString:@" " attributes:titleStyle]];
+	}
+	[title appendAttributedString:[[NSAttributedString alloc] initWithString:name.length ? name : L(@"Someone") attributes:titleStyle]];
+	if (FGFlag(d[@"muted"])) {
+		[title appendAttributedString:[[NSAttributedString alloc] initWithString:@" " attributes:titleStyle]];
+		[title appendAttributedString:[FGIcons text:@"bell-off" color:[FGTheme muted] font:font]];
+	}
+	cell.title.attributedText = title;
 	cell.online.hidden = ![FGUtil isOnline:other[@"onlineUntil"]];
 
 	NSMutableAttributedString *detail = [NSMutableAttributedString new];
-	NSDictionary *plain = @{NSForegroundColorAttributeName: unread ? [FGTheme text] : [FGTheme muted]};
+	UIFont *small = [UIFont systemFontOfSize:13];
+	NSDictionary *plain = @{NSFontAttributeName: small, NSForegroundColorAttributeName: unread ? [FGTheme text] : [FGTheme muted]};
 	if ([FGReadStates lastIsMine:d]) {
 		BOOL read = [[self.reads read:d] boolValue];
-		[detail appendAttributedString:[[NSAttributedString alloc] initWithString:read ? @"✓✓ " : @"✓ "
-			attributes:@{NSForegroundColorAttributeName: read ? [FGIcons readColor] : [FGTheme muted]}]];
+		[detail appendAttributedString:[FGIcons text:read ? @"checks" : @"check" color:read ? [FGIcons readColor] : [FGTheme muted] font:small]];
+		[detail appendAttributedString:[[NSAttributedString alloc] initWithString:@" " attributes:plain]];
 	}
 	NSString *preview = [[self previewText:d] stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
 	if (preview.length > 70) preview = [[preview substringToIndex:[preview rangeOfComposedCharacterSequenceAtIndex:69].location] stringByAppendingString:@"…"];
@@ -470,6 +480,7 @@
 		[self tool:[FGIcons pushpin:NO] label:L(@"Pin") action:@selector(bulkPin)], flex(),
 		[self tool:[FGIcons pushpin:YES] label:L(@"Unpin") action:@selector(bulkUnpin)], flex(),
 		[self tool:[FGIcons bell:YES] label:L(@"Mute") action:@selector(bulkMute)], flex(),
+		[self tool:[FGIcons bell:NO] label:L(@"Unmute") action:@selector(bulkUnmute)], flex(),
 		[self tool:[[FGIcons checks:[FGIcons readColor]] imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal] label:L(@"Mark as read") action:@selector(bulkRead)], flex(), trash];
 }
 
@@ -502,6 +513,7 @@
 - (void)bulkPin { [self bulk:^(NSString *cid, FGJSONBlock done) { [FGAPI pinConversation:cid pinned:YES completion:done]; }]; }
 - (void)bulkUnpin { [self bulk:^(NSString *cid, FGJSONBlock done) { [FGAPI pinConversation:cid pinned:NO completion:done]; }]; }
 - (void)bulkMute { [self bulk:^(NSString *cid, FGJSONBlock done) { [FGAPI muteConversation:cid muted:YES completion:done]; }]; }
+- (void)bulkUnmute { [self bulk:^(NSString *cid, FGJSONBlock done) { [FGAPI muteConversation:cid muted:NO completion:done]; }]; }
 - (void)bulkRead { [self bulk:^(NSString *cid, FGJSONBlock done) { [FGAPI markRead:cid messageId:nil]; done(nil, 200, nil); }]; }
 
 - (void)bulkDelete {
