@@ -34,6 +34,13 @@ for path in binaries:
     print(f"{path}")
     for lib in libs:
         name = lib.name
+        if name.startswith("@rpath/") and lib.command != lief.MachO.LoadCommand.TYPE.ID_DYLIB:
+            # Must be in the app's Frameworks folder.
+            app = path.split(".app/")[0] + ".app"
+            if ".app/" in path and not os.path.exists(os.path.join(app, "Frameworks", name[len("@rpath/"):])):
+                print("  library STRONG", name, "(not in the app)")
+                bad = True
+            continue
         if name.startswith("@") or lib.command == lief.MachO.LoadCommand.TYPE.ID_DYLIB:
             continue
         stem = name[:-6] if name.endswith(".dylib") else name

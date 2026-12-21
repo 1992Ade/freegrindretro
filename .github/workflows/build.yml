@@ -70,13 +70,13 @@ jobs:
           import re
           text = open("packages.txt").read()
           for name, url, checksum in re.findall(r'name: "(\w+)",\s*url: "([^"]+)",\s*checksum: "([0-9a-f]{64})"', text):
-              if name in ("AgoraRtcKit", "Agoraffmpeg", "AgoraSoundTouch", "aosl", "AgoraInfra_iOS"):
+              if name in ("AgoraRtcKit", "Agorafdkaac", "Agoraffmpeg", "AgoraSoundTouch", "aosl"):
                   print(name, url, checksum)
           EOF
           cat wanted.txt
           while read -r name url checksum; do get "$name" "$url" "$checksum"; done < wanted.txt
           mkdir -p Frameworks
-          for name in AgoraRtcKit Agoraffmpeg AgoraSoundTouch aosl; do
+          for name in AgoraRtcKit Agorafdkaac Agoraffmpeg AgoraSoundTouch aosl; do
             src=$(find . -path ./Frameworks -prune -o -type d -name "$name.framework" -print | grep -v -i -E "simulator|maccatalyst|macos" | head -1)
             test -n "$src"
             cp -R "$src" Frameworks/
@@ -129,9 +129,9 @@ jobs:
         run: |
           python3 -m venv /tmp/venv && /tmp/venv/bin/pip -q install lief
           app=Payload/FreeGrindRetro.app
-          /tmp/venv/bin/python tools/check-ios12.py "$THEOS/sdks/iPhoneOS12.4.sdk" "$app/FreeGrindRetro" \
-            "$app"/Frameworks/*.framework/AgoraRtcKit "$app"/Frameworks/*.framework/Agoraffmpeg \
-            "$app"/Frameworks/*.framework/AgoraSoundTouch "$app"/Frameworks/*.framework/aosl
+list=("$app/FreeGrindRetro")
+          for f in "$app"/Frameworks/*.framework; do list+=("$f/$(basename "$f" .framework)"); done
+          /tmp/venv/bin/python tools/check-ios12.py "$THEOS/sdks/iPhoneOS12.4.sdk" "${list[@]}"
 
       - uses: actions/upload-artifact@v4
         with:
