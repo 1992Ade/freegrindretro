@@ -129,7 +129,7 @@ jobs:
         run: |
           python3 -m venv /tmp/venv && /tmp/venv/bin/pip -q install lief
           app=Payload/FreeGrindRetro.app
-list=("$app/FreeGrindRetro")
+          list=("$app/FreeGrindRetro")
           for f in "$app"/Frameworks/*.framework; do list+=("$f/$(basename "$f" .framework)"); done
           /tmp/venv/bin/python tools/check-ios12.py "$THEOS/sdks/iPhoneOS12.4.sdk" "${list[@]}"
 
