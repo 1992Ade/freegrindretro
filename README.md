@@ -19,7 +19,7 @@ A big thank you to the developers of **[Open Grind](https://git.opengrind.org/op
 
 I update Free Grind Retro **from time to time**, following Open Grind's progress. There is no schedule and no promise.
 
-Ideally, the Open Grind or Free Grind teams would maintain a light version for old iPhones themselves: they know the subject far better than I do. If they are interested, everything here is theirs to reuse.
+Ideally, the Open Grind or Free Grind teams would maintain a light version for old iPhones themselves: they know the subject far better than I do. If they are interested, everything here is theirs to reuse ([MIT licence](LICENSE), like their own projects).
 
 ## Tested on, and reporting a problem
 
@@ -123,3 +123,7 @@ GitHub Actions (`.github/workflows/build.yml`) builds the Rust core for `aarch64
 - License texts: [`licenses/`](licenses).
 
 Not affiliated with or endorsed by Grindr LLC. Using an unofficial client may break Grindr's Terms of Service; your account could be restricted.
+
+## License
+
+My code is under the [MIT licence](LICENSE): use it, change it and share it, keeping the notice. The parts listed in the credits (core library, icons, sound, Agora's kit) keep their own licences.

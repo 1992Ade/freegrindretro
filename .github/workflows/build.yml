@@ -1,11 +1,11 @@
 name: Build the .ipa
 
-# Native client for iOS 12+ (jailbreak + AppSync). Rust core (grindr crate
-# from Open Grind) + Objective-C UIKit app built with Theos.
+# Rust core (Open Grind's grindr crate) + Objective-C app built with Theos,
+# for iOS 12 and later. Every push that touches the app publishes a release.
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'licenses/**']
+    paths-ignore: ['**.md', LICENSE, 'licenses/**', '.github/ISSUE_TEMPLATE/**']
   workflow_dispatch:
 
 permissions:
@@ -50,7 +50,6 @@ jobs:
             npx --yes esbuild@0.25.0 Resources/google-relay.js --target=ios12 --outfile=/tmp/relay.js
             mv /tmp/relay.js Resources/google-relay.js
           fi
-          ls -la Resources
 
       # Video calls: Agora's kit, the same version as the official app (iOS 9+).
       - name: Fetch the video call frameworks
@@ -83,8 +82,6 @@ jobs:
             f="Frameworks/$name.framework"
             rm -rf "$f/Headers" "$f/Modules" "$f/_CodeSignature" "$f/PrivateHeaders"
             lipo "$f/$name" -thin arm64 -output "$f/$name.arm64" 2>/dev/null && mv "$f/$name.arm64" "$f/$name" || true
-            lipo -info "$f/$name"
-            otool -L "$f/$name" | grep "@rpath" || true
           done
           du -sh Frameworks
 
@@ -112,13 +109,12 @@ jobs:
       - name: Package the .ipa
         run: |
           version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)
-          rm -rf Payload && mkdir Payload
+          mkdir Payload
           cp -R "$APP" Payload/
           mkdir -p Payload/FreeGrindRetro.app/Frameworks
           cp -R /tmp/agora/Frameworks/*.framework Payload/FreeGrindRetro.app/Frameworks/
           for f in Payload/FreeGrindRetro.app/Frameworks/*.framework; do ldid -S "$f/$(basename "$f" .framework)"; done
           ldid -S Payload/FreeGrindRetro.app/FreeGrindRetro
-          otool -l Payload/FreeGrindRetro.app/FreeGrindRetro | grep -A3 -E "LC_VERSION_MIN_IPHONEOS|LC_BUILD_VERSION" | head -8
           out="FreeGrindRetro-${version}.ipa"
           zip -qry "$out" Payload
           echo "IPA=$out" >> "$GITHUB_ENV"
@@ -132,11 +128,6 @@ jobs:
           list=("$app/FreeGrindRetro")
           for f in "$app"/Frameworks/*.framework; do list+=("$f/$(basename "$f" .framework)"); done
           /tmp/venv/bin/python tools/check-ios12.py "$THEOS/sdks/iPhoneOS12.4.sdk" "${list[@]}"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ${{ env.IPA }}
-          path: ${{ env.IPA }}
 
       # One release per version; pushing again with the same version replaces its file.
       - name: Publish the release
