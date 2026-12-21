@@ -16,6 +16,7 @@ char *fg_sign_in_third_party(const char *provider, const char *token, const char
 void fg_sign_out(void);
 char *fg_profile_id(void);
 char *fg_request(const char *method, const char *path, const char *bodyJson);
+char *fg_request_public(const char *method, const char *path, const char *body_json);   // signed out
 char *fg_upload(const char *method, const char *path, const char *contentType,
                 const uint8_t *data, size_t len, int32_t sign);
 uint8_t *fg_fetch_media(const char *url, int32_t video, size_t *outLen);

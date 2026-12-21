@@ -1,4 +1,8 @@
+<img src="Resources/AppIcon60x60@3x.png" width="96" align="right" alt="Free Grind Retro">
+
 # Free Grind Retro (iOS 12+)
+
+**[Download the .ipa](../../releases/latest)**
 
 Native, unofficial Grindr client for old iPhones (iPhone 5s, 6, 6 Plus… on iOS 12), for jailbroken devices with AppSync Unified.
 
@@ -11,15 +15,17 @@ It is not a port of the Free Grind / Open Grind interface: those run in a WebVie
 
 | Area | What works |
 |---|---|
-| Sign-in | Email and password, Google, Apple, Facebook (the same web flows as Open Grind) |
-| Browse | Nearby grid, location on a map (drop a pin to move there, or use GPS; saved places), infinite scroll, filters (online, photo, face, album, new, Right Now, favorites, age), 3–5 columns |
-| Profiles | Photos, details, distance, tap, favorite, private note, block, report |
-| **Shared albums** | Albums a profile shared with you, listed on their profile and opened from chat (Free Grind feature, absent from Open Grind) |
+| Sign-in | Email and password (and forgotten password), Google, Apple, Facebook (the same web flows as Open Grind, repaired for iOS 12's old WebKit) |
+| Explorer | Nearby grid with distance and last connection on each tile, location on a map (drop a pin, or use GPS; saved places), filters, 3–5 columns. One tap opens the profile, two taps the conversation, the arrow goes back to the top |
+| Terminal | Open Grind's command center: `#ID` profile, `?filters`, `/screen`, `@geohash` |
+| Profiles | Photos, details, distance, tap, favorite, private note, ID to copy, block, hide, report |
+| **Shared albums** | Albums a profile shared with you, on their profile and in a grid in Messages, with the time left and shortcuts to the profile and the conversation |
 | **Photo saving** | Save public profile photos and ordinary chat photos to Photos (Free Grind feature) |
-| Chats | Inbox with pin, mute, delete; real-time conversation; text, photo, view-once photo, voice message, GIF (GIPHY), gaymoji, album sharing, location; unsend, delete for me, react; voice and video playback |
+| Messages | Icon filters (unread, favorites, online, Right Now, distance, position, read by the other person); pin, mute, mark as read, delete several at once |
+| Conversation | Text, up to 10 photos at once, view-once photos, voice messages, GIF (GIPHY), gaymoji, album sharing with a duration, location, saved phrases; replies with quote, reactions, translation, read receipts, typing status, unsend. A received view-once photo can be seen again until the conversation is closed |
 | Interest | Taps received, viewers |
-| Right Now | Nearby feed; create, edit and hide your post (text, photo, hosting, location sharing) |
-| Me | Edit profile, profile photos (add, order, remove), albums (create, rename, delete, add photos), account and privacy settings (incognito, hide views, approximate distance…), blocked list |
+| Right Now | Feed with sort, age, position and hosting filters; create, edit and hide your post |
+| Me | Edit profile, photos, albums, account and privacy settings, change password or email, blocked and hidden lists, app lock, language, 24 app icons |
 | Notifications | Real time or periodic (see below) |
 
 Not saved on purpose: view-once photos and the content of albums other people share with you stay in the app, as their senders intended.
@@ -35,19 +41,24 @@ Account creation is not available, as in Open Grind: create the account in the o
 
 ## Install
 
-1. Jailbreak and AppSync: see the main README of this repository.
-2. Download `FreeGrindRetro-<version>.ipa` from the [free-grind-retro release](../../releases/tag/free-grind-retro).
+1. Jailbreak and AppSync: follow the tutorial of [Versions for iOS 12](https://github.com/1992Ade/Versions_for_iOS12_Jailbreak_and_AppSync#readme).
+2. Download `FreeGrindRetro-<version>.ipa` from the [latest release](../../releases/latest).
 3. Open it in Filza and install.
 
 The same .ipa also installs with TrollStore on iOS 14–17 (no jailbreak needed); both notification modes work there too.
 
 ## Build
 
-GitHub Actions (`.github/workflows/free-grind-retro.yml`) builds the Rust core for `aarch64-apple-ios` with an iOS 12.0 deployment target, fetches Open Grind's Google sign-in relay, builds the app with Theos (iOS 16.5 SDK, deployment target 12.0) and publishes the `.ipa`.
+GitHub Actions (`.github/workflows/build.yml`) builds the Rust core for `aarch64-apple-ios` with an iOS 12.0 deployment target, fetches Open Grind's Google sign-in relay (rewritten for iOS 12's JavaScript with esbuild), builds the app with Theos (iOS 16.5 SDK, deployment target 12.0) and publishes the `.ipa`.
 
 ## Credits
 
 - [Open Grind](https://git.opengrind.org/open-grind/open-grind) and [grindr.rs](https://git.opengrind.org/open-grind/grindr.rs), Open Grind Governance and contributors (MIT): API library, sign-in flows (`Resources/oauth_init.js`), endpoint reference.
 - [Free Grind](https://github.com/imaoreo/free-grind) by imaoreo (MIT): name, icon, colors, album and photo-saving features.
+- App icons (`Resources/disguise-*`): Open Grind's discreet icons, CC0, with glyphs from
+  Boxicons, coolicons, Phosphor Icons, Tabler Icons (MIT), Material Design Icons, Google Material Icons, Remix Icon, Noto Emoji (Apache 2.0),
+  [Solar](https://www.figma.com/community/file/1166831539721848736) by 480 Design, [Streamline Core](https://streamlinehq.com), [Twemoji](https://github.com/jdecked/twemoji) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)),
+  a fishing pole by [Delapouite](https://game-icons.net), modified ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)) and Health Icons (CC0). Details in Open Grind's [ARTWORK.md](https://github.com/VityaSchel/open-grind/blob/main/ARTWORK.md).
+- License texts: [`licenses/`](licenses).
 
 Not affiliated with or endorsed by Grindr LLC. Using an unofficial client may break Grindr's Terms of Service; your account could be restricted.

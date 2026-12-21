@@ -1,0 +1,554 @@
+#import "FG.h"
+#import <Photos/Photos.h>
+
+// Shared pieces: app language, rows with a fixed-size picture, icon filter
+// bar, multi-photo picker, saved phrases, actions on a profile, event journal.
+
+#pragma mark - Language
+
+static NSBundle *FGLanguageBundle;
+static BOOL FGLanguageLoaded;
+
+NSString *FGLocalized(NSString *key) {
+	if (!FGLanguageLoaded) {
+		FGLanguageLoaded = YES;
+		NSString *code = [FGLanguage current];
+		NSString *path = code.length ? [[NSBundle mainBundle] pathForResource:code ofType:@"lproj"] : nil;
+		FGLanguageBundle = path ? [NSBundle bundleWithPath:path] : nil;
+	}
+	return [(FGLanguageBundle ?: [NSBundle mainBundle]) localizedStringForKey:key value:key table:nil];
+}
+
+@implementation FGLanguage
+
++ (NSArray<NSArray<NSString *> *> *)all {
+	return @[@[@"en", @"English"], @[@"fr", @"Français"], @[@"de", @"Deutsch"], @[@"es", @"Español"], @[@"it", @"Italiano"],
+		@[@"pt", @"Português"], @[@"ru", @"Русский"], @[@"zh-Hans", @"简体中文"]];
+}
+
++ (NSString *)current { return [[NSUserDefaults standardUserDefaults] stringForKey:@"fg.lang"] ?: @""; }
+
++ (void)setCurrent:(NSString *)code {
+	[[NSUserDefaults standardUserDefaults] setObject:code forKey:@"fg.lang"];
+	FGLanguageLoaded = NO;
+}
+
++ (NSString *)currentName {
+	for (NSArray *l in [self all]) if ([l[0] isEqualToString:[self current]]) return l[1];
+	return L(@"System");
+}
+
++ (NSString *)code {
+	NSString *chosen = [self current];
+	if (chosen.length) return chosen;
+	return [NSBundle mainBundle].preferredLocalizations.firstObject ?: @"en";
+}
+
+@end
+
+#pragma mark - Row with a picture
+
+@implementation FGRowCell
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier {
+	if ((self = [super initWithStyle:UITableViewCellStyleDefault reuseIdentifier:identifier])) {
+		self.backgroundColor = [FGTheme surface];
+		UIView *sel = [UIView new];
+		sel.backgroundColor = [FGTheme surface2];
+		self.selectedBackgroundView = sel;
+		_picture = [UIImageView new];
+		_picture.contentMode = UIViewContentModeScaleAspectFill;
+		_picture.clipsToBounds = YES;
+		_picture.backgroundColor = [FGTheme surface2];
+		_picture.layer.cornerRadius = 28;
+		_picture.userInteractionEnabled = YES;
+		[_picture addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(pictureTapped)]];
+		[self.contentView addSubview:_picture];
+		_online = [UIView new];
+		_online.backgroundColor = [FGTheme online];
+		_online.layer.cornerRadius = 7;
+		_online.layer.borderWidth = 2;
+		_online.layer.borderColor = [FGTheme surface].CGColor;
+		_online.userInteractionEnabled = NO;
+		_online.hidden = YES;
+		[self.contentView addSubview:_online];
+		_title = [UILabel new];
+		_title.textColor = [FGTheme text];
+		_title.font = [UIFont systemFontOfSize:16 weight:UIFontWeightMedium];
+		[self.contentView addSubview:_title];
+		_detail = [UILabel new];
+		_detail.textColor = [FGTheme muted];
+		_detail.font = [FGRowCell detailFont];
+		_detail.numberOfLines = 0;
+		[self.contentView addSubview:_detail];
+		_badge = [UILabel new];
+		_badge.textAlignment = NSTextAlignmentCenter;
+		_badge.font = [UIFont systemFontOfSize:12 weight:UIFontWeightBold];
+		_badge.backgroundColor = [FGTheme accent];
+		_badge.textColor = [FGTheme accentText];
+		_badge.layer.cornerRadius = 11;
+		_badge.clipsToBounds = YES;
+		[self.contentView addSubview:_badge];
+		_media = [UIImageView new];
+		_media.contentMode = UIViewContentModeScaleAspectFill;
+		_media.clipsToBounds = YES;
+		_media.layer.cornerRadius = 8;
+		_media.backgroundColor = [FGTheme surface2];
+		_media.userInteractionEnabled = YES;
+		_media.hidden = YES;
+		[_media addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(mediaTapped)]];
+		[self.contentView addSubview:_media];
+	}
+	return self;
+}
+
++ (UIFont *)detailFont { return [UIFont systemFontOfSize:13]; }
+
++ (instancetype)dequeue:(UITableView *)table {
+	FGRowCell *cell = [table dequeueReusableCellWithIdentifier:@"fgrow"];
+	if (!cell) cell = [[FGRowCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"fgrow"];
+	return cell;
+}
+
+- (void)prepareForReuse {
+	[super prepareForReuse];
+	self.onPicture = nil;
+	self.onMedia = nil;
+	self.media.hidden = YES;
+	self.media.image = nil;
+	self.badge.text = nil;
+	self.online.hidden = YES;
+	self.title.attributedText = nil;
+	self.detail.attributedText = nil;
+	self.accessoryView = nil;
+	self.accessoryType = UITableViewCellAccessoryNone;
+}
+
+// Same size for every picture, whatever the photo's shape.
+- (void)layoutSubviews {
+	[super layoutSubviews];
+	CGFloat w = self.contentView.bounds.size.width, h = self.contentView.bounds.size.height, side = 56, x = 12;
+	CGFloat top = MIN((h - side) / 2, 12);
+	self.picture.frame = CGRectMake(x, top, side, side);
+	self.online.frame = CGRectMake(x + side - 14, top + side - 14, 14, 14);
+	CGFloat left = x + side + 12, right = w - 10;
+	if (!self.media.hidden) {
+		self.media.frame = CGRectMake(right - 64, 12, 64, MIN(h - 24, 84));
+		right -= 74;
+	}
+	CGFloat bw = 0;
+	if (self.badge.text.length) {
+		bw = MAX(22, [self.badge sizeThatFits:CGSizeMake(80, 22)].width + 12);
+		self.badge.hidden = NO;
+		self.badge.frame = CGRectMake(right - bw, (h - 22) / 2, bw, 22);
+		bw += 8;
+	} else self.badge.hidden = YES;
+	CGFloat tw = right - left - bw;
+	CGFloat dh = MIN(ceil([self.detail sizeThatFits:CGSizeMake(tw, CGFLOAT_MAX)].height), h - 34);
+	CGFloat y = MAX(8, (h - 21 - 2 - dh) / 2);
+	self.title.frame = CGRectMake(left, y, tw, 21);
+	self.detail.frame = CGRectMake(left, y + 23, tw, MAX(0, dh));
+}
+
++ (CGFloat)heightForDetail:(NSString *)detail width:(CGFloat)width media:(BOOL)media {
+	CGFloat tw = width - 80 - 10 - (media ? 74 : 0) - 24;
+	CGRect r = [detail boundingRectWithSize:CGSizeMake(tw, 90) options:NSStringDrawingUsesLineFragmentOrigin
+		attributes:@{NSFontAttributeName: [self detailFont]} context:nil];
+	return MAX(media ? 96 : 80, ceil(r.size.height) + 23 + 22);
+}
+
+- (void)pictureTapped {
+	if (self.isEditing) return;
+	if (self.onPicture) self.onPicture();
+}
+
+- (void)mediaTapped { if (self.onMedia) self.onMedia(); }
+
+@end
+
+#pragma mark - Filter bar
+
+@interface FGChipBar ()
+@property (nonatomic, strong) UIScrollView *scroll;
+@end
+
+@implementation FGChipBar
+
+- (instancetype)initWithFrame:(CGRect)frame {
+	if ((self = [super initWithFrame:frame])) {
+		self.backgroundColor = [FGTheme background];
+		_scroll = [[UIScrollView alloc] initWithFrame:self.bounds];
+		_scroll.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+		_scroll.showsHorizontalScrollIndicator = NO;
+		[self addSubview:_scroll];
+	}
+	return self;
+}
+
+- (void)setChips:(NSArray<NSDictionary *> *)chips {
+	_chips = [chips copy];
+	for (UIView *v in self.scroll.subviews) [v removeFromSuperview];
+	CGFloat x = 10, h = 34;
+	NSInteger i = 0;
+	for (NSDictionary *c in chips) {
+		BOOL on = [c[@"on"] boolValue];
+		NSString *title = c[@"title"];
+		UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+		if (c[@"icon"]) [b setImage:c[@"icon"] forState:UIControlStateNormal];
+		CGFloat w = 44;
+		if (title.length) {
+			UIFont *font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
+			b.titleLabel.font = font;
+			[b setTitle:title forState:UIControlStateNormal];
+			[b setTitleColor:on ? [FGTheme text] : [FGTheme muted] forState:UIControlStateNormal];
+			w = ceil([title sizeWithAttributes:@{NSFontAttributeName: font}].width) + 24 + (c[@"icon"] ? 28 : 0);
+			if (c[@"icon"]) { b.titleEdgeInsets = UIEdgeInsetsMake(0, 6, 0, 0); b.imageEdgeInsets = UIEdgeInsetsMake(0, -2, 0, 0); }
+		}
+		b.frame = CGRectMake(x, (self.bounds.size.height - h) / 2, w, h);
+		b.layer.cornerRadius = h / 2;
+		b.layer.borderWidth = 1;
+		b.layer.borderColor = (on ? [FGTheme accent] : [FGTheme border]).CGColor;
+		b.backgroundColor = on ? [FGTheme surface2] : [UIColor clearColor];
+		b.tag = i++;
+		b.accessibilityLabel = c[@"label"] ?: title;
+		b.accessibilityTraits = UIAccessibilityTraitButton | (on ? UIAccessibilityTraitSelected : 0);
+		[b addTarget:self action:@selector(tapped:) forControlEvents:UIControlEventTouchUpInside];
+		[self.scroll addSubview:b];
+		x += w + 7;
+	}
+	self.scroll.contentSize = CGSizeMake(x + 3, self.bounds.size.height);
+}
+
+- (void)tapped:(UIButton *)b { if (self.onTap) self.onTap(b.tag); }
+
+@end
+
+#pragma mark - Actions shared by the grid, chats, albums and profiles
+
+@implementation FGActions
+
++ (void)openChat:(UINavigationController *)nav profile:(NSString *)profileId name:(NSString *)name {
+	if (!profileId.length || !nav) return;
+	for (UIViewController *vc in nav.viewControllers) {
+		if ([vc isKindOfClass:[FGChatViewController class]] && [((FGChatViewController *)vc).profileId isEqualToString:profileId]) {
+			[nav popToViewController:vc animated:YES];
+			return;
+		}
+	}
+	[nav pushViewController:[[FGChatViewController alloc] initWithConversationId:nil profileId:profileId name:name] animated:YES];
+}
+
++ (void)openProfile:(UINavigationController *)nav profile:(NSString *)profileId {
+	if (!profileId.length || !nav) return;
+	[nav pushViewController:[[FGProfileViewController alloc] initWithProfileId:profileId] animated:YES];
+}
+
++ (void)present:(UIAlertController *)alert from:(UIViewController *)vc {
+	// Action sheets need an anchor on iPad.
+	UIPopoverPresentationController *pop = alert.popoverPresentationController;
+	if (pop) {
+		pop.sourceView = vc.view;
+		pop.sourceRect = CGRectMake(CGRectGetMidX(vc.view.bounds), CGRectGetMidY(vc.view.bounds), 1, 1);
+		pop.permittedArrowDirections = 0;
+	}
+	[vc presentViewController:alert animated:YES completion:nil];
+}
+
++ (void)confirm:(NSString *)title message:(NSString *)message button:(NSString *)button from:(UIViewController *)vc action:(void (^)(void))action {
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+	[a addAction:[UIAlertAction actionWithTitle:button style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) { action(); }]];
+	[vc presentViewController:a animated:YES completion:nil];
+}
+
++ (void)block:(NSString *)profileId name:(NSString *)name from:(UIViewController *)vc done:(void (^)(void))done {
+	[self confirm:[NSString stringWithFormat:L(@"Block %@?"), name.length ? name : L(@"this profile")]
+		message:L(@"You won't see each other anymore, and your conversation disappears.") button:L(@"Block") from:vc action:^{
+		[FGAPI block:profileId on:YES completion:^(id json, NSInteger s, NSError *e) {
+			if (e) [FGUtil alert:vc title:L(@"Block failed") message:e.localizedDescription];
+			else if (done) done();
+		}];
+	}];
+}
+
++ (void)hide:(NSString *)profileId from:(UIViewController *)vc {
+	[FGAPI hide:profileId on:YES completion:^(id json, NSInteger s, NSError *e) {
+		[FGUtil alert:vc title:e ? L(@"Hide failed") : L(@"Hidden") message:e ? e.localizedDescription : L(@"Unhide it in Me → Hidden profiles.")];
+	}];
+}
+
++ (void)report:(NSString *)profileId from:(UIViewController *)vc {
+	NSArray *reasons = @[@[@"Spam", @"SPAM"], @[@"Harassment or bullying", @"HARASSMENT_BULLYING"], @[@"Hate or discrimination", @"HATE_DISCRIMINATION"],
+		@[@"Nudity in public photos", @"NUDITY_PORNOGRAPHY"], @[@"Underage", @"UNDERAGE"], @[@"Impersonation", @"IMPERSONATION"],
+		@[@"Illegal activity", @"ILLEGAL_ACTIVITY"], @[@"Serious incident in person", @"SERIOUS_IN_PERSON_INCIDENT"]];
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Report") message:L(@"Why are you reporting this profile?") preferredStyle:UIAlertControllerStyleActionSheet];
+	for (NSArray *r in reasons) {
+		[a addAction:[UIAlertAction actionWithTitle:L(r[0]) style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+			[FGAPI report:profileId reason:r[1] comment:@"" completion:^(id j, NSInteger s, NSError *e) {
+				[FGUtil alert:vc title:e ? L(@"Report failed") : L(@"Report sent") message:e.localizedDescription];
+			}];
+		}]];
+	}
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+	[self present:a from:vc];
+}
+
+@end
+
+#pragma mark - Saved phrases (kept on the iPhone, no limit)
+
+@implementation FGPhrases
+
++ (NSArray<NSString *> *)all { return [[NSUserDefaults standardUserDefaults] stringArrayForKey:@"fg.phrases"] ?: @[]; }
++ (void)save:(NSArray<NSString *> *)list { [[NSUserDefaults standardUserDefaults] setObject:list forKey:@"fg.phrases"]; }
+
++ (void)add:(NSString *)phrase {
+	NSString *t = [phrase stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+	if (!t.length || [[self all] containsObject:t]) return;
+	[self save:[[self all] arrayByAddingObject:t]];
+}
+
+@end
+
+@implementation FGPhrasesViewController
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.title = L(@"Saved phrases");
+	self.tableView.backgroundColor = [FGTheme background];
+	self.tableView.rowHeight = UITableViewAutomaticDimension;
+	self.tableView.estimatedRowHeight = 52;
+	self.navigationItem.rightBarButtonItems = @[
+		[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd target:self action:@selector(add)], self.editButtonItem];
+}
+
+- (void)edit:(NSString *)text done:(void (^)(NSString *text))done {
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Saved phrase") message:nil preferredStyle:UIAlertControllerStyleAlert];
+	[a addTextFieldWithConfigurationHandler:^(UITextField *f) { f.text = text; f.autocapitalizationType = UITextAutocapitalizationTypeSentences; }];
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Save") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { done(a.textFields.firstObject.text ?: @""); }]];
+	[self presentViewController:a animated:YES completion:nil];
+}
+
+- (void)add { [self edit:nil done:^(NSString *text) { [FGPhrases add:text]; [self.tableView reloadData]; }]; }
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return [FGPhrases all].count; }
+
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+	return [FGPhrases all].count ? L(@"Tap a phrase to put it in your message. They stay on this iPhone, as many as you like.")
+		: L(@"No saved phrases. Add one with +, or press and hold a message in a chat.");
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)ip {
+	UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"p"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"p"];
+	cell.backgroundColor = [FGTheme surface];
+	cell.textLabel.textColor = [FGTheme text];
+	cell.textLabel.numberOfLines = 0;
+	cell.textLabel.text = [FGPhrases all][ip.row];
+	return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)ip {
+	[tableView deselectRowAtIndexPath:ip animated:YES];
+	NSString *phrase = [FGPhrases all][ip.row];
+	if (self.onPick) {
+		self.onPick(phrase);
+		[self.navigationController popViewControllerAnimated:YES];
+		return;
+	}
+	[self edit:phrase done:^(NSString *text) {
+		NSMutableArray *list = [[FGPhrases all] mutableCopy];
+		NSUInteger i = [list indexOfObject:phrase];
+		if (i == NSNotFound || !text.length) return;
+		list[i] = text;
+		[FGPhrases save:list];
+		[self.tableView reloadData];
+	}];
+}
+
+- (void)tableView:(UITableView *)tableView commitEditingStyle:(UITableViewCellEditingStyle)style forRowAtIndexPath:(NSIndexPath *)ip {
+	NSMutableArray *list = [[FGPhrases all] mutableCopy];
+	[list removeObjectAtIndex:ip.row];
+	[FGPhrases save:list];
+	[tableView reloadData];
+}
+
+- (BOOL)tableView:(UITableView *)tableView canMoveRowAtIndexPath:(NSIndexPath *)ip { return YES; }
+
+- (void)tableView:(UITableView *)tableView moveRowAtIndexPath:(NSIndexPath *)from toIndexPath:(NSIndexPath *)to {
+	NSMutableArray *list = [[FGPhrases all] mutableCopy];
+	NSString *p = list[from.row];
+	[list removeObjectAtIndex:from.row];
+	[list insertObject:p atIndex:to.row];
+	[FGPhrases save:list];
+}
+
+@end
+
+#pragma mark - Several photos from the library (iOS 12 only picks one at a time)
+
+@interface FGLibraryPicker ()
+@property (nonatomic, strong) PHFetchResult<PHAsset *> *assets;
+@property (nonatomic, strong) NSMutableArray<PHAsset *> *picked;
+@property (nonatomic, strong) PHCachingImageManager *images;
+@property (nonatomic) NSInteger limit;
+@property (nonatomic, copy) void (^completion)(NSArray<NSData *> *jpegs);
+@end
+
+@implementation FGLibraryPicker
+
++ (void)presentFrom:(UIViewController *)vc limit:(NSInteger)limit completion:(void (^)(NSArray<NSData *> *jpegs))completion {
+	[PHPhotoLibrary requestAuthorization:^(PHAuthorizationStatus status) {
+		dispatch_async(dispatch_get_main_queue(), ^{
+			if (status == PHAuthorizationStatusDenied || status == PHAuthorizationStatusRestricted) {
+				[FGUtil alert:vc title:L(@"No access to Photos") message:L(@"Allow it in Settings → Privacy → Photos.")];
+				return;
+			}
+			UICollectionViewFlowLayout *layout = [UICollectionViewFlowLayout new];
+			layout.minimumInteritemSpacing = 2;
+			layout.minimumLineSpacing = 2;
+			CGFloat side = floor((MIN(vc.view.bounds.size.width, vc.view.bounds.size.height) - 6) / 4);
+			layout.itemSize = CGSizeMake(side, side);
+			FGLibraryPicker *p = [[FGLibraryPicker alloc] initWithCollectionViewLayout:layout];
+			p.limit = limit;
+			p.completion = completion;
+			UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:p];
+			nav.modalPresentationStyle = UIModalPresentationFullScreen;
+			[vc presentViewController:nav animated:YES completion:nil];
+		});
+	}];
+}
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.picked = [NSMutableArray array];
+	self.images = [PHCachingImageManager new];
+	self.collectionView.backgroundColor = [FGTheme background];
+	self.collectionView.alwaysBounceVertical = YES;
+	[self.collectionView registerClass:[UICollectionViewCell class] forCellWithReuseIdentifier:@"a"];
+	PHFetchOptions *o = [PHFetchOptions new];
+	o.sortDescriptors = @[[NSSortDescriptor sortDescriptorWithKey:@"creationDate" ascending:NO]];
+	self.assets = [PHAsset fetchAssetsWithMediaType:PHAssetMediaTypeImage options:o];
+	self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemCancel target:self action:@selector(cancel)];
+	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:L(@"Add") style:UIBarButtonItemStyleDone target:self action:@selector(finish)];
+	[self refresh];
+}
+
+- (void)refresh {
+	self.title = [NSString stringWithFormat:@"%lu / %ld", (unsigned long)self.picked.count, (long)self.limit];
+	self.navigationItem.rightBarButtonItem.enabled = self.picked.count > 0;
+}
+
+- (void)cancel { [self dismissViewControllerAnimated:YES completion:nil]; }
+
+- (NSInteger)collectionView:(UICollectionView *)cv numberOfItemsInSection:(NSInteger)section { return self.assets.count; }
+
+- (UICollectionViewCell *)collectionView:(UICollectionView *)cv cellForItemAtIndexPath:(NSIndexPath *)ip {
+	UICollectionViewCell *cell = [cv dequeueReusableCellWithReuseIdentifier:@"a" forIndexPath:ip];
+	UIImageView *iv = [cell.contentView viewWithTag:7];
+	UILabel *mark = [cell.contentView viewWithTag:8];
+	if (!iv) {
+		iv = [[UIImageView alloc] initWithFrame:cell.contentView.bounds];
+		iv.tag = 7;
+		iv.contentMode = UIViewContentModeScaleAspectFill;
+		iv.clipsToBounds = YES;
+		[cell.contentView addSubview:iv];
+		mark = [[UILabel alloc] initWithFrame:CGRectMake(cell.contentView.bounds.size.width - 26, 4, 22, 22)];
+		mark.tag = 8;
+		mark.textAlignment = NSTextAlignmentCenter;
+		mark.font = [UIFont systemFontOfSize:13 weight:UIFontWeightBold];
+		mark.backgroundColor = [FGTheme accent];
+		mark.textColor = [FGTheme accentText];
+		mark.layer.cornerRadius = 11;
+		mark.clipsToBounds = YES;
+		[cell.contentView addSubview:mark];
+	}
+	PHAsset *asset = self.assets[ip.item];
+	iv.image = nil;
+	NSInteger stamp = cell.tag + 1;
+	cell.tag = stamp;
+	CGFloat px = cell.bounds.size.width * [UIScreen mainScreen].scale;
+	[self.images requestImageForAsset:asset targetSize:CGSizeMake(px, px) contentMode:PHImageContentModeAspectFill options:nil
+		resultHandler:^(UIImage *image, NSDictionary *info) { if (cell.tag == stamp && image) iv.image = image; }];
+	NSUInteger i = [self.picked indexOfObject:asset];
+	mark.hidden = i == NSNotFound;
+	mark.text = i == NSNotFound ? nil : [NSString stringWithFormat:@"%lu", (unsigned long)i + 1];
+	return cell;
+}
+
+- (void)collectionView:(UICollectionView *)cv didSelectItemAtIndexPath:(NSIndexPath *)ip {
+	PHAsset *asset = self.assets[ip.item];
+	if ([self.picked containsObject:asset]) [self.picked removeObject:asset];
+	else if ((NSInteger)self.picked.count < self.limit) [self.picked addObject:asset];
+	else return;
+	[self refresh];
+	[UIView performWithoutAnimation:^{ [cv reloadItemsAtIndexPaths:cv.indexPathsForVisibleItems]; }];
+}
+
+- (void)finish {
+	self.navigationItem.rightBarButtonItem.enabled = NO;
+	self.title = L(@"Loading…");
+	NSArray *assets = [self.picked copy];
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+		NSMutableArray *out = [NSMutableArray array];
+		PHImageRequestOptions *o = [PHImageRequestOptions new];
+		o.synchronous = YES;
+		o.networkAccessAllowed = YES;   // photos kept in iCloud
+		o.deliveryMode = PHImageRequestOptionsDeliveryModeHighQualityFormat;
+		o.resizeMode = PHImageRequestOptionsResizeModeExact;
+		for (PHAsset *asset in assets) {
+			@autoreleasepool {
+				CGFloat s = MIN(1, 1600.0 / MAX(1, MAX(asset.pixelWidth, asset.pixelHeight)));
+				[[PHImageManager defaultManager] requestImageForAsset:asset targetSize:CGSizeMake(round(asset.pixelWidth * s), round(asset.pixelHeight * s))
+					contentMode:PHImageContentModeAspectFit options:o resultHandler:^(UIImage *image, NSDictionary *info) {
+					NSData *jpeg = image ? UIImageJPEGRepresentation(image, 0.85) : nil;
+					if (jpeg) [out addObject:jpeg];
+				}];
+			}
+		}
+		dispatch_async(dispatch_get_main_queue(), ^{
+			[self dismissViewControllerAnimated:YES completion:^{ if (out.count) self.completion(out); }];
+		});
+	});
+}
+
+@end
+
+#pragma mark - Journal of events this app does not know yet
+// Kept on the iPhone; used to learn the names of new Grindr events (incoming
+// video calls). Known events (messages, taps…) are never written.
+
+@implementation FGJournal
+
++ (NSString *)path {
+	return [[NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject
+		stringByAppendingPathComponent:@"FreeGrindRetro"] stringByAppendingPathComponent:@"events.txt"];
+}
+
++ (BOOL)knows:(NSString *)type {
+	static NSSet *known;
+	if (!known) known = [NSSet setWithArray:@[@"chat.v1.message_sent", @"chat.v1.message_deleted", @"chat.v1.refresh_dynamic", @"chat.v1.conversation.delete",
+		@"chat.v1.conversation.update", @"chat.v1.conversation_read", @"chat.v1.typing_status", @"chat.v1.message.send.response", @"chat.v1.cache_bomb.inbox", @"rightnow.v1.request", @"tap.v1.tap_sent"]];
+	return !type.length || [type hasPrefix:@"fg."] || [known containsObject:type];
+}
+
++ (void)record:(NSString *)type payload:(id)payload {
+	if ([self knows:type]) return;
+	NSMutableArray *lines = [[self lines] mutableCopy];
+	NSDateFormatter *f = [NSDateFormatter new];
+	f.dateFormat = @"yyyy-MM-dd HH:mm:ss";
+	NSString *json = [NSJSONSerialization isValidJSONObject:payload] ? [FGUtil jsonString:payload] : @"";
+	if (json.length > 800) json = [json substringToIndex:800];
+	[lines addObject:[NSString stringWithFormat:@"%@  %@  %@", [f stringFromDate:[NSDate date]], type, json]];
+	while (lines.count > 100) [lines removeObjectAtIndex:0];
+	[[lines componentsJoinedByString:@"\n"] writeToFile:[self path] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+}
+
++ (NSArray<NSString *> *)lines {
+	NSString *text = [NSString stringWithContentsOfFile:[self path] encoding:NSUTF8StringEncoding error:nil];
+	return text.length ? [text componentsSeparatedByString:@"\n"] : @[];
+}
+
++ (void)clear { [[NSFileManager defaultManager] removeItemAtPath:[self path] error:nil]; }
+
+@end

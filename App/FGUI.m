@@ -73,14 +73,142 @@
 	}];
 }
 
-+ (UIImage *)bolt:(UIColor *)color {
-	return [self draw:CGSizeMake(22, 22) template:NO block:^{
-		[color setFill];
++ (UIColor *)rightNowColor { return [UIColor colorWithRed:0.46 green:0.49 blue:1 alpha:1]; }
++ (UIColor *)readColor { return [UIColor colorWithRed:0.33 green:0.74 blue:0.92 alpha:1]; }
+
++ (UIImage *)stroked:(CGSize)size width:(CGFloat)width color:(nullable UIColor *)color path:(void (^)(UIBezierPath *p))build {
+	return [self draw:size template:color == nil block:^{
+		[(color ?: [UIColor blackColor]) set];
 		UIBezierPath *p = [UIBezierPath bezierPath];
-		[p moveToPoint:CGPointMake(13, 1)]; [p addLineToPoint:CGPointMake(4, 13)];
-		[p addLineToPoint:CGPointMake(10, 13)]; [p addLineToPoint:CGPointMake(8, 21)];
-		[p addLineToPoint:CGPointMake(18, 8)]; [p addLineToPoint:CGPointMake(12, 8)];
-		[p closePath]; [p fill];
+		build(p);
+		p.lineWidth = width;
+		p.lineCapStyle = kCGLineCapRound;
+		p.lineJoinStyle = kCGLineJoinRound;
+		[p stroke];
+	}];
+}
+
++ (UIImage *)up {
+	return [self stroked:CGSizeMake(22, 22) width:2.2 color:nil path:^(UIBezierPath *p) {
+		[p moveToPoint:CGPointMake(3, 2.5)]; [p addLineToPoint:CGPointMake(19, 2.5)];
+		[p moveToPoint:CGPointMake(11, 20)]; [p addLineToPoint:CGPointMake(11, 7)];
+		[p moveToPoint:CGPointMake(5, 13)]; [p addLineToPoint:CGPointMake(11, 7)]; [p addLineToPoint:CGPointMake(17, 13)];
+	}];
+}
+
++ (UIImage *)bubble {
+	return [self stroked:CGSizeMake(24, 22) width:2 color:nil path:^(UIBezierPath *p) {
+		[p appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(2, 2, 20, 14) cornerRadius:5]];
+		[p moveToPoint:CGPointMake(7, 16)]; [p addLineToPoint:CGPointMake(6, 20.5)]; [p addLineToPoint:CGPointMake(12, 16)];
+	}];
+}
+
++ (UIImage *)person {
+	return [self stroked:CGSizeMake(22, 22) width:2 color:nil path:^(UIBezierPath *p) {
+		[p appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(7, 2, 8, 8)]];
+		[p moveToPoint:CGPointMake(3, 20)];
+		[p addCurveToPoint:CGPointMake(19, 20) controlPoint1:CGPointMake(4, 11) controlPoint2:CGPointMake(18, 11)];
+	}];
+}
+
++ (void)cross:(UIBezierPath *)p { [p moveToPoint:CGPointMake(3, 3)]; [p addLineToPoint:CGPointMake(21, 21)]; }
+
++ (UIImage *)pushpin:(BOOL)crossed {
+	return [self stroked:CGSizeMake(24, 24) width:2 color:nil path:^(UIBezierPath *p) {
+		[p moveToPoint:CGPointMake(8, 3)]; [p addLineToPoint:CGPointMake(16, 3)];
+		[p moveToPoint:CGPointMake(9, 3)]; [p addLineToPoint:CGPointMake(9, 9)]; [p addLineToPoint:CGPointMake(6, 14)];
+		[p addLineToPoint:CGPointMake(18, 14)]; [p addLineToPoint:CGPointMake(15, 9)]; [p addLineToPoint:CGPointMake(15, 3)];
+		[p moveToPoint:CGPointMake(12, 14)]; [p addLineToPoint:CGPointMake(12, 21)];
+		if (crossed) [self cross:p];
+	}];
+}
+
++ (UIImage *)bell:(BOOL)crossed {
+	return [self stroked:CGSizeMake(24, 24) width:2 color:nil path:^(UIBezierPath *p) {
+		[p moveToPoint:CGPointMake(4, 17)]; [p addLineToPoint:CGPointMake(20, 17)];
+		[p moveToPoint:CGPointMake(6, 17)]; [p addLineToPoint:CGPointMake(6, 10)];
+		[p addArcWithCenter:CGPointMake(12, 10) radius:6 startAngle:M_PI endAngle:0 clockwise:YES];
+		[p addLineToPoint:CGPointMake(18, 17)];
+		[p moveToPoint:CGPointMake(10, 20.5)]; [p addLineToPoint:CGPointMake(14, 20.5)];
+		if (crossed) [self cross:p];
+	}];
+}
+
++ (UIImage *)trash {
+	return [self stroked:CGSizeMake(24, 24) width:2 color:nil path:^(UIBezierPath *p) {
+		[p moveToPoint:CGPointMake(4, 6)]; [p addLineToPoint:CGPointMake(20, 6)];
+		[p moveToPoint:CGPointMake(9, 6)]; [p addLineToPoint:CGPointMake(9, 3)]; [p addLineToPoint:CGPointMake(15, 3)]; [p addLineToPoint:CGPointMake(15, 6)];
+		[p moveToPoint:CGPointMake(6, 6)]; [p addLineToPoint:CGPointMake(7, 21)]; [p addLineToPoint:CGPointMake(17, 21)]; [p addLineToPoint:CGPointMake(18, 6)];
+		[p moveToPoint:CGPointMake(10, 10)]; [p addLineToPoint:CGPointMake(10, 17)];
+		[p moveToPoint:CGPointMake(14, 10)]; [p addLineToPoint:CGPointMake(14, 17)];
+	}];
+}
+
++ (UIImage *)envelope:(UIColor *)color {
+	return [self stroked:CGSizeMake(22, 22) width:1.8 color:color path:^(UIBezierPath *p) {
+		[p appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(2, 4.5, 18, 13) cornerRadius:2.5]];
+		[p moveToPoint:CGPointMake(3, 6.5)]; [p addLineToPoint:CGPointMake(11, 12)]; [p addLineToPoint:CGPointMake(19, 6.5)];
+	}];
+}
+
++ (UIImage *)checks:(UIColor *)color {
+	return [self stroked:CGSizeMake(24, 22) width:2 color:color path:^(UIBezierPath *p) {
+		[p moveToPoint:CGPointMake(2, 12)]; [p addLineToPoint:CGPointMake(6.5, 16.5)]; [p addLineToPoint:CGPointMake(15.5, 6)];
+		[p moveToPoint:CGPointMake(10.5, 15)]; [p addLineToPoint:CGPointMake(12, 16.5)]; [p addLineToPoint:CGPointMake(21.5, 6)];
+	}];
+}
+
++ (UIImage *)house:(UIColor *)color {
+	return [self stroked:CGSizeMake(22, 22) width:1.8 color:color path:^(UIBezierPath *p) {
+		[p moveToPoint:CGPointMake(2, 11)]; [p addLineToPoint:CGPointMake(11, 3)]; [p addLineToPoint:CGPointMake(20, 11)];
+		[p moveToPoint:CGPointMake(5, 9)]; [p addLineToPoint:CGPointMake(5, 19)]; [p addLineToPoint:CGPointMake(17, 19)]; [p addLineToPoint:CGPointMake(17, 9)];
+	}];
+}
+
++ (UIImage *)slidersColored:(UIColor *)color {
+	UIImage *mask = [self sliders];
+	return [self draw:mask.size template:NO block:^{
+		[color setFill];
+		CGRect r = CGRectMake(0, 0, mask.size.width, mask.size.height);
+		UIRectFill(r);
+		[mask drawInRect:r blendMode:kCGBlendModeDestinationIn alpha:1];
+	}];
+}
+
+// Crossed-out eye, for a photo hidden until it is tapped.
++ (UIImage *)hiddenPhoto {
+	return [self draw:CGSizeMake(64, 64) template:NO block:^{
+		[[FGTheme muted] setStroke];
+		UIBezierPath *p = [UIBezierPath bezierPath];
+		[p moveToPoint:CGPointMake(16, 32)];
+		[p addQuadCurveToPoint:CGPointMake(48, 32) controlPoint:CGPointMake(32, 14)];
+		[p addQuadCurveToPoint:CGPointMake(16, 32) controlPoint:CGPointMake(32, 50)];
+		[p appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(27, 27, 10, 10)]];
+		[p moveToPoint:CGPointMake(18, 46)]; [p addLineToPoint:CGPointMake(46, 18)];
+		p.lineWidth = 2.5; p.lineCapStyle = kCGLineCapRound; [p stroke];
+	}];
+}
+
+// Right Now: a splash of three drops.
++ (UIImage *)jet:(UIColor *)color {
+	return [self draw:CGSizeMake(24, 24) template:color == nil block:^{
+		[(color ?: [UIColor blackColor]) setFill];
+		CGContextRef c = UIGraphicsGetCurrentContext();
+		CGFloat drops[3][4] = {{16.37, 7.63, 1.05, -2.356}, {5.65, 6.6, 0.66, -3.019}, {17.4, 18.35, 0.66, -1.693}};   // centre x, y, scale, tilt
+		for (int i = 0; i < 3; i++) {
+			CGContextSaveGState(c);
+			CGContextTranslateCTM(c, drops[i][0], drops[i][1]);
+			CGContextRotateCTM(c, drops[i][3]);
+			CGContextScaleCTM(c, drops[i][2], drops[i][2]);
+			UIBezierPath *p = [UIBezierPath bezierPath];
+			[p moveToPoint:CGPointMake(0, -14)];
+			[p addCurveToPoint:CGPointMake(4.4, 0) controlPoint1:CGPointMake(1.2, -9) controlPoint2:CGPointMake(4.4, -4)];
+			[p addArcWithCenter:CGPointZero radius:4.4 startAngle:0 endAngle:M_PI clockwise:YES];
+			[p addCurveToPoint:CGPointMake(0, -14) controlPoint1:CGPointMake(-4.4, -4) controlPoint2:CGPointMake(-1.2, -9)];
+			[p closePath];
+			[p fill];
+			CGContextRestoreGState(c);
+		}
 	}];
 }
 
@@ -187,101 +315,313 @@ static UIView *FGLockCover;
 @end
 
 #pragma mark - Terminal
+// The same commands as Open Grind's command center:
+//   #12345           open a profile by its ID
+//   ?online=true&…   filter the grid (list values by number or by name)
+//   /messages        go to a screen
+//   @u09tvw          move to a geohash
+// plus !journal: events this app does not know yet.
 
-@interface FGTerminalViewController () <UITextFieldDelegate>
-@property (nonatomic, strong) UITextField *profileId;
-@property (nonatomic, strong) UISegmentedControl *method;
-@property (nonatomic, strong) UITextField *path;
-@property (nonatomic, strong) UITextView *body;
-@property (nonatomic, strong) UITextView *output;
+@interface FGTerminalViewController () <UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate>
+@property (nonatomic, strong) UITextField *command;
+@property (nonatomic, strong) UITableView *table;
+@property (nonatomic, strong) NSArray<NSDictionary *> *rows;   // title, detail, error, run
 @end
 
 @implementation FGTerminalViewController
-
-- (UITextView *)mono:(BOOL)editable {
-	UITextView *t = [UITextView new];
-	t.translatesAutoresizingMaskIntoConstraints = NO;
-	t.backgroundColor = [FGTheme surface2];
-	t.textColor = [FGTheme text];
-	t.font = [UIFont fontWithName:@"Menlo" size:12] ?: [UIFont systemFontOfSize:12];
-	t.layer.cornerRadius = 10;
-	t.editable = editable;
-	t.keyboardAppearance = UIKeyboardAppearanceDark;
-	t.autocorrectionType = UITextAutocorrectionTypeNo;
-	t.autocapitalizationType = UITextAutocapitalizationTypeNone;
-	return t;
-}
 
 - (void)viewDidLoad {
 	[super viewDidLoad];
 	self.title = L(@"Terminal");
 	self.view.backgroundColor = [FGTheme background];
-
-	UILabel *h1 = [FGTheme label:13 weight:UIFontWeightSemibold color:[FGTheme muted]];
-	h1.text = L(@"OPEN A PROFILE BY ID");
-	self.profileId = [FGTheme field:L(@"Profile ID")];
-	self.profileId.keyboardType = UIKeyboardTypeNumberPad;
-	UIButton *open = [FGTheme primaryButton:L(@"Open profile")];
-	[open addTarget:self action:@selector(openProfile) forControlEvents:UIControlEventTouchUpInside];
-
-	UILabel *h2 = [FGTheme label:13 weight:UIFontWeightSemibold color:[FGTheme muted]];
-	h2.text = L(@"API REQUEST (YOUR ACCOUNT)");
-	self.method = [[UISegmentedControl alloc] initWithItems:@[@"GET", @"POST", @"PUT", @"PATCH", @"DELETE"]];
-	self.method.selectedSegmentIndex = 0;
-	self.path = [FGTheme field:@"/v3/me/prefs/settings"];
-	self.path.delegate = self;
-	self.path.returnKeyType = UIReturnKeySend;
-	self.body = [self mono:YES];
-	[self.body.heightAnchor constraintEqualToConstant:60].active = YES;
-	UIButton *send = [FGTheme secondaryButton:L(@"Send")];
-	[send addTarget:self action:@selector(send) forControlEvents:UIControlEventTouchUpInside];
-	self.output = [self mono:NO];
-
-	UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[h1, self.profileId, open, h2, self.method, self.path, self.body, send, self.output]];
-	stack.axis = UILayoutConstraintAxisVertical;
-	stack.spacing = 10;
-	stack.translatesAutoresizingMaskIntoConstraints = NO;
-	[stack setCustomSpacing:24 afterView:open];
-	[self.view addSubview:stack];
+	self.command = [FGTheme field:L(@"Type a command…")];
+	self.command.translatesAutoresizingMaskIntoConstraints = NO;
+	self.command.font = [UIFont fontWithName:@"Menlo" size:15] ?: [UIFont systemFontOfSize:15];
+	self.command.autocorrectionType = UITextAutocorrectionTypeNo;
+	self.command.autocapitalizationType = UITextAutocapitalizationTypeNone;
+	self.command.smartQuotesType = UITextSmartQuotesTypeNo;
+	self.command.keyboardType = UIKeyboardTypeASCIICapable;
+	self.command.returnKeyType = UIReturnKeyGo;
+	self.command.clearButtonMode = UITextFieldViewModeAlways;
+	self.command.delegate = self;
+	[self.command addTarget:self action:@selector(changed) forControlEvents:UIControlEventEditingChanged];
+	[self.view addSubview:self.command];
+	self.table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
+	self.table.translatesAutoresizingMaskIntoConstraints = NO;
+	self.table.dataSource = self;
+	self.table.delegate = self;
+	self.table.tableFooterView = [UIView new];
+	self.table.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+	[self.view addSubview:self.table];
 	UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
 	[NSLayoutConstraint activateConstraints:@[
-		[stack.topAnchor constraintEqualToAnchor:safe.topAnchor constant:12],
-		[stack.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:14],
-		[stack.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-14],
-		[stack.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-10],
+		[self.command.topAnchor constraintEqualToAnchor:safe.topAnchor constant:12],
+		[self.command.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:14],
+		[self.command.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-14],
+		[self.table.topAnchor constraintEqualToAnchor:self.command.bottomAnchor constant:10],
+		[self.table.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+		[self.table.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+		[self.table.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
 	]];
-	[self.output setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisVertical];
+	[self changed];
 }
 
-- (BOOL)textFieldShouldReturn:(UITextField *)textField { [self send]; return YES; }
+- (void)viewDidAppear:(BOOL)animated { [super viewDidAppear:animated]; [self.command becomeFirstResponder]; }
 
-- (void)openProfile {
-	NSString *pid = [self.profileId.text stringByTrimmingCharactersInSet:[[NSCharacterSet decimalDigitCharacterSet] invertedSet]];
-	if (!pid.length) return;
-	[self.view endEditing:YES];
-	[self.navigationController pushViewController:[[FGProfileViewController alloc] initWithProfileId:pid] animated:YES];
+- (NSDictionary *)row:(NSString *)title detail:(nullable NSString *)detail run:(nullable void (^)(void))run {
+	return @{@"title": title, @"detail": detail ?: @"", @"run": run ? [run copy] : [NSNull null]};
 }
 
-- (void)send {
-	[self.view endEditing:YES];
-	NSString *path = [self.path.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-	if (![path hasPrefix:@"/"]) { self.output.text = L(@"The path starts with /, e.g. /v3/me/prefs/settings"); return; }
-	NSString *method = [self.method titleForSegmentAtIndex:self.method.selectedSegmentIndex];
-	id body = nil;
-	if (self.body.text.length) {
-		body = [FGUtil parseJSON:self.body.text];
-		if (!body) { self.output.text = L(@"The body is not valid JSON."); return; }
-	}
-	self.output.text = @"…";
-	[[FGCore shared] request:method path:path body:body completion:^(id json, NSInteger status, NSError *error) {
-		NSString *pretty = @"";
-		if (json) {
-			NSData *d = [NSJSONSerialization dataWithJSONObject:json options:NSJSONWritingPrettyPrinted error:nil];
-			pretty = d ? [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] : [json description];
+- (void)fill:(NSString *)text { self.command.text = text; [self changed]; [self.command becomeFirstResponder]; }
+
+- (void)changed {
+	NSString *q = [self.command.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]] ?: @"";
+	__weak typeof(self) me = self;
+	if (!q.length) {
+		NSMutableArray *rows = [NSMutableArray array];
+		for (NSArray *s in @[@[@"#", @"Open a profile by its ID", @"#123456789"], @[@"?", @"Filter the grid", @"?online=true&ageMin=25&position=top"],
+			@[@"/", @"Go to a screen", @"/messages"], @[@"@", @"Move to a geohash", @"@u09tvw"]]) {
+			[rows addObject:[self row:[NSString stringWithFormat:@"%@   %@", s[0], L(s[1])] detail:s[2] run:^{ [me fill:s[0]]; }]];
 		}
-		self.output.text = [NSString stringWithFormat:@"HTTP %ld%@\n\n%@", (long)status,
-			error ? [@" — " stringByAppendingString:error.localizedDescription] : @"", pretty];
+		[rows addObject:[self row:[@"!   " stringByAppendingString:L(@"Journal of unknown events")] detail:@"!journal" run:^{ [me fill:@"!journal"]; }]];
+		self.rows = rows;
+	} else {
+		NSString *arg = [q substringFromIndex:1];
+		switch ([q characterAtIndex:0]) {
+			case '#': self.rows = [self profileRows:arg]; break;
+			case '?': self.rows = [self filterRows:arg]; break;
+			case '/': self.rows = [self screenRows:arg]; break;
+			case '@': self.rows = [self placeRows:arg]; break;
+			case '!': self.rows = [self journalRows]; break;
+			default:
+				// A bare number is an ID too.
+				self.rows = [q rangeOfCharacterFromSet:[NSCharacterSet decimalDigitCharacterSet].invertedSet].location == NSNotFound
+					? [self profileRows:q] : @[[self row:L(@"Unknown command") detail:@"#  ?  /  @" run:nil]];
+		}
+	}
+	[self.table reloadData];
+}
+
+- (NSArray *)profileRows:(NSString *)arg {
+	if (!arg.length) return @[[self row:L(@"Type the ID of the profile") detail:@"#123456789" run:nil]];
+	if ([arg rangeOfCharacterFromSet:[NSCharacterSet decimalDigitCharacterSet].invertedSet].location != NSNotFound) return @[[self row:L(@"An ID only has digits") detail:nil run:nil]];
+	__weak typeof(self) me = self;
+	return @[[self row:[NSString stringWithFormat:L(@"Open profile %@"), arg] detail:nil run:^{ [FGActions openProfile:me.navigationController profile:arg]; }]];
+}
+
+- (NSArray *)screenRows:(NSString *)arg {
+	NSArray *screens = @[@[@"explorer", @"Explorer"], @[@"right-now", @"Right Now"], @[@"interest", @"Interest"], @[@"messages", @"Chats"], @[@"me", @"Me"]];
+	NSMutableArray *rows = [NSMutableArray array];
+	__weak typeof(self) me = self;
+	[screens enumerateObjectsUsingBlock:^(NSArray *s, NSUInteger i, BOOL *stop) {
+		if (arg.length && ![s[0] hasPrefix:arg.lowercaseString] && ![L(s[1]).lowercaseString hasPrefix:arg.lowercaseString]) return;
+		[rows addObject:[self row:L(s[1]) detail:[@"/" stringByAppendingString:s[0]] run:^{
+			UITabBarController *tabs = me.tabBarController;
+			[me.navigationController popToRootViewControllerAnimated:NO];
+			tabs.selectedIndex = i;
+		}]];
 	}];
+	return rows.count ? rows : @[[self row:L(@"Unknown screen") detail:nil run:nil]];
+}
+
+- (NSArray *)placeRows:(NSString *)arg {
+	__weak typeof(self) me = self;
+	NSMutableArray *rows = [NSMutableArray array];
+	NSString *hash = arg.lowercaseString;
+	NSCharacterSet *bad = [NSCharacterSet characterSetWithCharactersInString:@"0123456789bcdefghjkmnpqrstuvwxyz"].invertedSet;
+	if (hash.length && hash.length <= 12 && [hash rangeOfCharacterFromSet:bad].location == NSNotFound) {
+		CLLocationCoordinate2D c = [FGUtil coordinateForGeohash:hash];
+		[rows addObject:[self row:[NSString stringWithFormat:L(@"Move to %@"), hash] detail:[NSString stringWithFormat:@"%.4f, %.4f", c.latitude, c.longitude] run:^{
+			[[FGLocation shared] setManualLatitude:c.latitude longitude:c.longitude name:hash];
+			[me backToGrid];
+		}]];
+	} else if (hash.length) {
+		[rows addObject:[self row:L(@"Not a valid geohash") detail:nil run:nil]];
+	}
+	NSString *now = [FGLocation shared].geohash;
+	if (now.length) {
+		[rows addObject:[self row:L(@"Copy my current position") detail:now run:^{
+			[UIPasteboard generalPasteboard].string = now;
+			[FGUtil alert:me title:L(@"Copied") message:now];
+		}]];
+	}
+	return rows;
+}
+
+- (NSArray *)journalRows {
+	NSArray *lines = [FGJournal lines];
+	if (!lines.count) return @[[self row:L(@"No unknown event so far") detail:nil run:nil]];
+	__weak typeof(self) me = self;
+	NSMutableArray *rows = [NSMutableArray array];
+	[rows addObject:[self row:L(@"Copy everything") detail:nil run:^{
+		[UIPasteboard generalPasteboard].string = [lines componentsJoinedByString:@"\n"];
+		[FGUtil alert:me title:L(@"Copied") message:nil];
+	}]];
+	[rows addObject:[self row:L(@"Clear") detail:nil run:^{ [FGJournal clear]; [me changed]; }]];
+	for (NSString *l in lines.reverseObjectEnumerator) [rows addObject:[self row:l detail:nil run:nil]];
+	return rows;
+}
+
+- (void)backToGrid {
+	[[NSNotificationCenter defaultCenter] postNotificationName:@"FGGridReload" object:nil];
+	[self.navigationController popViewControllerAnimated:YES];
+}
+
+#pragma mark Filters
+
+// Key typed -> stored key, with Open Grind's spellings.
+- (NSDictionary *)booleanKeys {
+	return @{@"onlineonly": @"onlineOnly", @"online": @"onlineOnly", @"favorites": @"favorites", @"favorite": @"favorites", @"fav": @"favorites",
+		@"rightnow": @"rightNow", @"right-now": @"rightNow", @"rn": @"rightNow", @"fresh": @"fresh", @"notrecentlychatted": @"notRecentlyChatted",
+		@"haventchattedtoday": @"notRecentlyChatted", @"photoonly": @"photoOnly", @"hasphotos": @"photoOnly", @"faceonly": @"faceOnly",
+		@"facepics": @"faceOnly", @"face": @"faceOnly", @"hasalbum": @"hasAlbum", @"hasalbums": @"hasAlbum", @"album": @"hasAlbum", @"albums": @"hasAlbum"};
+}
+
+- (NSDictionary *)listKeys {
+	return @{@"sexualpositions": @"sexualPositions", @"positions": @"sexualPositions", @"position": @"sexualPositions", @"tribes": @"tribes", @"tribe": @"tribes",
+		@"bodytypes": @"bodyTypes", @"bodytype": @"bodyTypes", @"body": @"bodyTypes", @"relationshipstatuses": @"relationshipStatuses",
+		@"relationshipstatus": @"relationshipStatuses", @"relationship": @"relationshipStatuses", @"nsfwpics": @"nsfwPics", @"nsfw": @"nsfwPics",
+		@"lookingfor": @"lookingFor", @"looking": @"lookingFor", @"meetat": @"meetAt", @"meet": @"meetAt", @"sexualhealth": @"sexualHealth", @"health": @"sexualHealth"};
+}
+
+// key -> stored min key, max key, min, max, multiplier
+- (NSDictionary *)rangeKeys {
+	return @{@"age": @[@"ageMin", @"ageMax", @18, @99, @1], @"height": @[@"heightCmMin", @"heightCmMax", @121, @241, @1],
+		@"weight": @[@"weightGramsMin", @"weightGramsMax", @41, @272, @1000]};
+}
+
+- (NSArray *)filterRows:(NSString *)arg {
+	__weak typeof(self) me = self;
+	if (!arg.length) return @[[self row:L(@"Type a query") detail:@"?online=true&age=25-40&position=top,versatile" run:nil],
+		[self row:L(@"Remove all filters") detail:nil run:^{ [FGFiltersViewController store:@{}]; [me backToGrid]; }]];
+	NSMutableDictionary *draft = [NSMutableDictionary dictionary];
+	NSMutableArray *rows = [NSMutableArray array];
+	NSInteger valid = 0, invalid = 0;
+	for (NSString *part in [arg componentsSeparatedByString:@"&"]) {
+		if (!part.length) continue;
+		NSRange eq = [part rangeOfString:@"="];
+		NSString *key = eq.location == NSNotFound ? part : [part substringToIndex:eq.location];
+		NSString *value = eq.location == NSNotFound ? @"" : [part substringFromIndex:eq.location + 1];
+		value = value.stringByRemovingPercentEncoding ?: value;
+		NSString *problem = [self apply:key.lowercaseString value:value to:draft];
+		problem ? invalid++ : valid++;
+		[rows addObject:[self row:[NSString stringWithFormat:@"%@ %@ = %@", problem ? @"✗" : @"✓", key, value] detail:problem run:nil]];
+	}
+	if (valid && !invalid) {
+		[rows insertObject:[self row:[NSString stringWithFormat:L(@"Apply %ld filter(s)"), (long)valid] detail:nil run:^{
+			[FGFiltersViewController store:draft];
+			[me backToGrid];
+		}] atIndex:0];
+	} else if (invalid) {
+		[rows insertObject:[self row:L(@"Fix the filters marked ✗ to apply") detail:nil run:nil] atIndex:0];
+	}
+	return rows;
+}
+
+// Returns what is wrong, or nil.
+- (nullable NSString *)apply:(NSString *)key value:(NSString *)value to:(NSMutableDictionary *)draft {
+	NSString *v = [value stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]].lowercaseString;
+	NSString *boolean = [self booleanKeys][key];
+	if (boolean) {
+		if ([@[@"true", @"1"] containsObject:v]) draft[boolean] = @YES;
+		else if (![@[@"false", @"0"] containsObject:v]) return L(@"Expected true or false");
+		return nil;
+	}
+	for (NSString *name in [self rangeKeys]) {
+		NSArray *r = [self rangeKeys][name];
+		double lo = [r[2] doubleValue], hi = [r[3] doubleValue], k = [r[4] doubleValue];
+		NSArray *ends = nil;
+		if ([key isEqualToString:name]) {
+			ends = [v componentsSeparatedByString:@"-"];
+			if (ends.count != 2) return L(@"Use min-max, e.g. 25-40");
+		} else if ([key isEqualToString:[r[0] lowercaseString]]) ends = @[v, @""];
+		else if ([key isEqualToString:[r[1] lowercaseString]]) ends = @[@"", v];
+		if (!ends) continue;
+		BOOL raw = ![key isEqualToString:name] && k > 1;   // weightGramsMin takes grams
+		BOOL any = NO;
+		for (int i = 0; i < 2; i++) {
+			if (![ends[i] length]) continue;
+			if ([ends[i] rangeOfCharacterFromSet:[NSCharacterSet decimalDigitCharacterSet].invertedSet].location != NSNotFound) return L(@"Not a number");
+			double n = [ends[i] doubleValue] / (raw ? k : 1);
+			if (n < lo || n > hi) return [NSString stringWithFormat:L(@"Between %.0f and %.0f"), lo * (raw ? k : 1), hi * (raw ? k : 1)];
+			draft[r[i]] = @((NSInteger)llround(n * k));
+			any = YES;
+		}
+		return any ? nil : L(@"No value");
+	}
+	NSMutableArray *parts = [NSMutableArray array];
+	for (NSString *x in [v componentsSeparatedByString:@","]) {
+		NSString *t = [x stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+		if (t.length) [parts addObject:t];
+	}
+	NSString *list = [self listKeys][key];
+	if (list) {
+		NSArray *options = nil;
+		for (NSArray *l in [FGFiltersViewController lists]) if ([l[0] isEqualToString:list]) options = l[2];
+		NSMutableArray *ids = [NSMutableArray array];
+		for (NSString *t in parts) {
+			id found = nil;
+			for (NSArray *o in options) {
+				if ([[o[0] stringValue] isEqualToString:t] || [[o[1] lowercaseString] isEqualToString:t] || [L(o[1]).lowercaseString isEqualToString:t]) found = o[0];
+			}
+			if (!found) return [NSString stringWithFormat:L(@"Unknown value: %@"), t];
+			[ids addObject:found];
+		}
+		if (!ids.count) return L(@"No value");
+		draft[list] = ids;
+		return nil;
+	}
+	if ([key isEqualToString:@"genders"] || [key isEqualToString:@"gender"]) {
+		NSMutableArray *ids = [NSMutableArray array];
+		for (NSString *t in parts) {
+			if ([t rangeOfCharacterFromSet:[NSCharacterSet decimalDigitCharacterSet].invertedSet].location != NSNotFound) return L(@"Genders take numbers");
+			[ids addObject:@(t.integerValue)];
+		}
+		if (!ids.count) return L(@"No value");
+		draft[@"genders"] = ids;
+		return nil;
+	}
+	if ([key isEqualToString:@"tags"] || [key isEqualToString:@"tag"]) {
+		if (!parts.count) return L(@"No value");
+		draft[@"tags"] = parts;
+		return nil;
+	}
+	return L(@"Unknown filter");
+}
+
+#pragma mark Table
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return self.rows.count; }
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)ip {
+	UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"r"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"r"];
+	NSDictionary *r = self.rows[ip.row];
+	BOOL active = r[@"run"] != [NSNull null];
+	cell.backgroundColor = [FGTheme background];
+	cell.textLabel.numberOfLines = 0;
+	cell.textLabel.text = r[@"title"];
+	cell.textLabel.font = [UIFont systemFontOfSize:15];
+	cell.textLabel.textColor = active ? [FGTheme text] : [FGTheme muted];
+	cell.detailTextLabel.text = r[@"detail"];
+	cell.detailTextLabel.font = [UIFont fontWithName:@"Menlo" size:12] ?: [UIFont systemFontOfSize:12];
+	cell.detailTextLabel.textColor = [FGTheme muted];
+	cell.selectionStyle = active ? UITableViewCellSelectionStyleGray : UITableViewCellSelectionStyleNone;
+	return cell;
+}
+
+- (void)run:(NSDictionary *)row {
+	if (row[@"run"] == [NSNull null]) return;
+	((void (^)(void))row[@"run"])();
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)ip {
+	[tableView deselectRowAtIndexPath:ip animated:YES];
+	[self run:self.rows[ip.row]];
+}
+
+- (BOOL)textFieldShouldReturn:(UITextField *)textField {
+	if (self.command.text.length) for (NSDictionary *r in self.rows) if (r[@"run"] != [NSNull null]) { [self run:r]; break; }
+	return NO;
 }
 
 @end
@@ -289,6 +629,7 @@ static UIView *FGLockCover;
 #pragma mark - Private photos (chat media drawer)
 
 @interface FGPrivatePhotosViewController () <UIImagePickerControllerDelegate, UINavigationControllerDelegate>
+@property (nonatomic, strong) NSMutableArray<NSDictionary *> *picked;
 @property (nonatomic, strong) NSArray *media;
 @property (nonatomic) BOOL viewOnce;
 @end
@@ -310,6 +651,7 @@ static UIView *FGLockCover;
 	[self.collectionView registerClass:[UICollectionViewCell class] forCellWithReuseIdentifier:@"c"];
 	CGFloat side = floor((self.view.bounds.size.width - 16) / 3);
 	((UICollectionViewFlowLayout *)self.collectionViewLayout).itemSize = CGSizeMake(side, side);
+	self.picked = [NSMutableArray array];
 	if (self.onPick) {
 		UISegmentedControl *mode = [[UISegmentedControl alloc] initWithItems:@[L(@"Photo"), L(@"View once")]];
 		mode.selectedSegmentIndex = 0;
@@ -320,6 +662,17 @@ static UIView *FGLockCover;
 }
 
 - (void)modeChanged:(UISegmentedControl *)s { self.viewOnce = s.selectedSegmentIndex == 1; }
+
+- (void)refreshPicked {
+	self.navigationItem.rightBarButtonItem = self.picked.count
+		? [[UIBarButtonItem alloc] initWithTitle:[NSString stringWithFormat:L(@"Send (%lu)"), (unsigned long)self.picked.count] style:UIBarButtonItemStyleDone target:self action:@selector(sendPicked)] : nil;
+	[self.collectionView reloadData];
+}
+
+- (void)sendPicked {
+	self.onPick([self.picked copy], self.viewOnce);
+	[self.navigationController popViewControllerAnimated:YES];
+}
 
 - (void)load {
 	[FGAPI drawer:^(id json, NSInteger s, NSError *e) {
@@ -367,6 +720,21 @@ static UIView *FGLockCover;
 		plus.hidden = YES;
 		[iv fg_setURL:[FGUtil str:self.media[ip.item - 1][@"url"]] placeholder:nil];
 	}
+	NSUInteger rank = ip.item == 0 ? NSNotFound : [self.picked indexOfObject:self.media[ip.item - 1]];
+	UILabel *mark = [cell.contentView viewWithTag:9];
+	if (!mark) {
+		mark = [[UILabel alloc] initWithFrame:CGRectMake(cell.contentView.bounds.size.width - 30, 6, 24, 24)];
+		mark.tag = 9;
+		mark.textAlignment = NSTextAlignmentCenter;
+		mark.font = [UIFont systemFontOfSize:13 weight:UIFontWeightBold];
+		mark.backgroundColor = [FGTheme accent];
+		mark.textColor = [FGTheme accentText];
+		mark.layer.cornerRadius = 12;
+		mark.clipsToBounds = YES;
+		[cell.contentView addSubview:mark];
+	}
+	mark.hidden = rank == NSNotFound;
+	mark.text = rank == NSNotFound ? nil : [NSString stringWithFormat:@"%lu", (unsigned long)rank + 1];
 	return cell;
 }
 
@@ -374,7 +742,7 @@ static UIView *FGLockCover;
 	if (ip.item == 0) {
 		UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Add a photo") message:nil preferredStyle:UIAlertControllerStyleActionSheet];
 		[a addAction:[UIAlertAction actionWithTitle:L(@"Photo library") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-			[self pick:UIImagePickerControllerSourceTypePhotoLibrary];
+			[FGLibraryPicker presentFrom:self limit:FGMaxPhotos completion:^(NSArray<NSData *> *jpegs) { [self upload:jpegs]; }];
 		}]];
 		if ([UIImagePickerController isSourceTypeAvailable:UIImagePickerControllerSourceTypeCamera]) {
 			[a addAction:[UIAlertAction actionWithTitle:L(@"Camera") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
@@ -387,8 +755,9 @@ static UIView *FGLockCover;
 	}
 	NSDictionary *m = self.media[ip.item - 1];
 	if (self.onPick) {
-		self.onPick(m, self.viewOnce);
-		[self.navigationController popViewControllerAnimated:YES];
+		if ([self.picked containsObject:m]) [self.picked removeObject:m];
+		else if (self.picked.count < FGMaxPhotos) [self.picked addObject:m];
+		[self refreshPicked];
 		return;
 	}
 	UIAlertController *a = [UIAlertController alertControllerWithTitle:nil message:nil preferredStyle:UIAlertControllerStyleActionSheet];
@@ -422,13 +791,25 @@ static UIView *FGLockCover;
 	[image drawInRect:CGRectMake(0, 0, size.width, size.height)];
 	UIImage *scaled = UIGraphicsGetImageFromCurrentImageContext() ?: image;
 	UIGraphicsEndImageContext();
-	NSString *title = self.title;
-	self.title = L(@"Uploading…");
-	[FGAPI uploadChatImage:UIImageJPEGRepresentation(scaled, 0.85) completion:^(id json, NSInteger st, NSError *e) {
-		self.title = title;
+	NSData *jpeg = UIImageJPEGRepresentation(scaled, 0.85);
+	if (jpeg) [self upload:@[jpeg]];
+}
+
+// One after the other, so the photos keep their order.
+- (void)upload:(NSArray<NSData *> *)jpegs {
+	if (!jpegs.count) { self.navigationItem.prompt = nil; [self load]; return; }
+	self.navigationItem.prompt = [NSString stringWithFormat:L(@"Uploading… %lu left"), (unsigned long)jpegs.count];
+	[FGAPI uploadChatImage:jpegs.firstObject completion:^(id json, NSInteger st, NSError *e) {
 		NSNumber *mediaId = [FGUtil value:json path:@"mediaId"];
-		if (e || !mediaId) { [FGUtil alert:self title:L(@"Upload failed") message:e.localizedDescription]; return; }
-		[FGAPI saveToDrawer:mediaId completion:^(id j, NSInteger s2, NSError *e2) { [self load]; }];
+		if (e || !mediaId) {
+			self.navigationItem.prompt = nil;
+			[self load];
+			[FGUtil alert:self title:L(@"Upload failed") message:e.localizedDescription];
+			return;
+		}
+		[FGAPI saveToDrawer:mediaId completion:^(id j, NSInteger s2, NSError *e2) {
+			[self upload:[jpegs subarrayWithRange:NSMakeRange(1, jpegs.count - 1)]];
+		}];
 	}];
 }
 
@@ -485,7 +866,7 @@ static UIView *FGLockCover;
 	[self.navigationController pushViewController:[[FGProfileViewController alloc] initWithProfileId:self.ids[indexPath.row]] animated:YES];
 }
 
-- (NSString *)tableView:(UITableView *)tableView titleForDeleteConfirmationButtonForRowAtIndexPath:(NSIndexPath *)indexPath { return @"Unhide"; }
+- (NSString *)tableView:(UITableView *)tableView titleForDeleteConfirmationButtonForRowAtIndexPath:(NSIndexPath *)indexPath { return L(@"Unhide"); }
 
 - (void)tableView:(UITableView *)tableView commitEditingStyle:(UITableViewCellEditingStyle)style forRowAtIndexPath:(NSIndexPath *)indexPath {
 	NSString *pid = self.ids[indexPath.row];
@@ -544,7 +925,7 @@ static UIView *FGLockCover;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-	return section == 2 ? @"Off: the GIF button is hidden and the app never contacts GIPHY." : nil;
+	return section == 2 ? L(@"GIF search off: the button is hidden and the app never contacts GIPHY.") : nil;
 }
 
 - (NSArray<NSString *> *)chatKeys { return @[@"fg.giphy.off", @"fg.reads.off", @"fg.typing.off"]; }

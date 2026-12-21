@@ -1,32 +1,6 @@
 #import "FG.h"
 
-static UIImage *FGAvatarPlaceholder(void) {
-	static UIImage *img;
-	if (!img) {
-		UIGraphicsBeginImageContextWithOptions(CGSizeMake(52, 52), YES, 0);
-		[[FGTheme surface2] setFill];
-		UIRectFill(CGRectMake(0, 0, 52, 52));
-		img = UIGraphicsGetImageFromCurrentImageContext();
-		UIGraphicsEndImageContext();
-	}
-	return img;
-}
-
-static UITableViewCell *FGPersonCell(UITableView *tv) {
-	UITableViewCell *cell = [tv dequeueReusableCellWithIdentifier:@"person"];
-	if (!cell) {
-		cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"person"];
-		cell.backgroundColor = [FGTheme surface];
-		cell.textLabel.textColor = [FGTheme text];
-		cell.detailTextLabel.textColor = [FGTheme muted];
-		cell.detailTextLabel.numberOfLines = 2;
-		cell.imageView.layer.cornerRadius = 26;
-		cell.imageView.clipsToBounds = YES;
-		cell.imageView.contentMode = UIViewContentModeScaleAspectFill;
-		cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-	}
-	return cell;
-}
+// In every list: the picture opens the profile, the text opens the conversation.
 
 #pragma mark - Taps and views
 
@@ -42,14 +16,14 @@ static UITableViewCell *FGPersonCell(UITableView *tv) {
 - (void)viewDidLoad {
 	[super viewDidLoad];
 	self.tableView.backgroundColor = [FGTheme background];
-	self.tableView.rowHeight = 68;
+	self.tableView.rowHeight = 80;
+	self.tableView.separatorInset = UIEdgeInsetsMake(0, 80, 0, 0);
 	self.segment = [[UISegmentedControl alloc] initWithItems:@[L(@"Taps"), L(@"Viewed me")]];
 	self.segment.selectedSegmentIndex = 0;
 	[self.segment addTarget:self action:@selector(switched) forControlEvents:UIControlEventValueChanged];
 	self.navigationItem.titleView = self.segment;
 	self.refreshControl = [UIRefreshControl new];
 	[self.refreshControl addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
-	[self reload];
 }
 
 - (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self reload]; }
@@ -64,17 +38,18 @@ static UITableViewCell *FGPersonCell(UITableView *tv) {
 
 - (void)reload {
 	[FGAPI taps:^(id json, NSInteger s, NSError *e) {
+		[self.refreshControl endRefreshing];
+		if (e) return;
 		self.taps = FGDicts([FGUtil value:json path:@"profiles"]);
 		if (self.view.window) [[FGNotifier shared] markTapsSeen];
-		[self.refreshControl endRefreshing];
 		[self.tableView reloadData];
 	}];
 	[FGAPI views:^(id json, NSInteger s, NSError *e) {
-		NSArray *profiles = FGDicts([FGUtil value:json path:@"profiles"]);
-		self.views = profiles;
-		NSArray *previews = [FGUtil value:json path:@"previews"];
-		self.viewsNote = [previews isKindOfClass:[NSArray class]] && previews.count && !profiles.count
-			? [NSString stringWithFormat:L(@"%lu people viewed you. Grindr only shows who with a subscription."), (unsigned long)previews.count] : nil;
+		if (e) return;
+		self.views = FGDicts([FGUtil value:json path:@"profiles"]);
+		NSUInteger previews = FGDicts([FGUtil value:json path:@"previews"]).count;
+		self.viewsNote = previews && !self.views.count
+			? [NSString stringWithFormat:L(@"%lu people viewed you. Grindr only shows who with a subscription."), (unsigned long)previews] : nil;
 		[self.tableView reloadData];
 	}];
 }
@@ -84,51 +59,62 @@ static UITableViewCell *FGPersonCell(UITableView *tv) {
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return self.list.count; }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-	if (self.segment.selectedSegmentIndex == 1) return self.viewsNote;
-	return self.taps.count ? nil : @"No taps yet.";
+	if (self.segment.selectedSegmentIndex == 1) return self.viewsNote ?: (self.views.count ? nil : L(@"No views yet."));
+	return self.taps.count ? nil : L(@"No taps yet.");
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-	UITableViewCell *cell = FGPersonCell(tableView);
+	FGRowCell *cell = [FGRowCell dequeue:tableView];
 	NSDictionary *p = self.list[indexPath.row];
 	NSString *hash = [FGUtil str:p[@"profileImageMediaHash"]];
-	[cell.imageView fg_setURL:hash.length ? [FGUtil thumbURL:hash] : nil placeholder:FGAvatarPlaceholder()];
+	[cell.picture fg_setURL:hash.length ? [FGUtil thumbURL:hash] : nil placeholder:nil];
+	NSString *pid = [FGUtil str:p[@"profileId"]];
+	__weak typeof(self) me = self;
+	cell.onPicture = ^{ [FGActions openProfile:me.navigationController profile:pid]; };
+	cell.online.hidden = ![FGUtil isOnline:p[@"onlineUntil"]];
 	NSString *name = [FGUtil str:p[@"displayName"]];
-	cell.textLabel.text = name.length ? name : L(@"Someone");
-	NSMutableArray *detail = [NSMutableArray array];
+	if (!name.length) name = L(@"Someone");
+	NSMutableArray *what = [NSMutableArray array], *meta = [NSMutableArray array];
 	if (self.segment.selectedSegmentIndex == 0) {
 		// Tap types: 0 friendly, 1 hot, 2 looking (3 = none).
-		NSArray *kinds = @[[@"👋 " stringByAppendingString:L(@"Friendly")], [@"🔥 " stringByAppendingString:L(@"Hot")], [@"😈 " stringByAppendingString:L(@"Looking")]];
-		id raw = p[@"tapType"];
-		NSInteger t = [raw respondsToSelector:@selector(integerValue)] ? FGInt(raw) : -1;
-		NSString *kind = (t >= 0 && t < (NSInteger)kinds.count) ? kinds[t] : @"Tap";
-		cell.textLabel.text = [NSString stringWithFormat:@"%@ — %@", kind, cell.textLabel.text];
-		if (FGFlag(p[@"isMutual"])) [detail addObject:@"mutual"];
-		[detail addObject:[FGUtil agoText:p[@"timestamp"]]];
+		NSArray *emoji = @[@"👋", @"🔥", @"😈"], *kinds = @[L(@"Friendly"), L(@"Hot"), L(@"Looking")];
+		NSInteger t = p[@"tapType"] ? (NSInteger)FGInt(p[@"tapType"]) : -1;
+		BOOL known = t >= 0 && t < (NSInteger)kinds.count;
+		cell.title.text = known ? [NSString stringWithFormat:@"%@ %@", emoji[t], name] : name;
+		[what addObject:known ? kinds[t] : L(@"Tap")];
+		if (FGFlag(p[@"isMutual"])) [what addObject:L(@"mutual")];
+		[meta addObject:[FGUtil agoText:p[@"timestamp"]]];
 	} else {
-		[detail addObject:[NSString stringWithFormat:L(@"Viewed %@ ago"), [FGUtil agoText:p[@"lastViewed"]]]];
-		if (FGInt(p[@"viewedCount"]) > 1) [detail addObject:[NSString stringWithFormat:L(@"%@ times"), p[@"viewedCount"]]];
+		cell.title.text = name;
+		// viewedCount is {totalCount, maxDisplayCount}.
+		id count = p[@"viewedCount"];
+		long long n = [count isKindOfClass:[NSDictionary class]] ? FGInt(count[@"totalCount"]) : FGInt(count);
+		[what addObject:n > 1 ? [NSString stringWithFormat:L(@"Viewed you %lld times"), n] : L(@"Viewed you")];
+		[meta addObject:[FGUtil agoText:p[@"lastViewed"]]];
 	}
 	NSString *dist = [FGUtil distanceText:p[@"distance"]];
-	if (dist.length) [detail addObject:dist];
-	if ([FGUtil isOnline:p[@"onlineUntil"]]) [detail addObject:@"online"];
-	cell.detailTextLabel.text = [detail componentsJoinedByString:@" · "];
+	if (dist.length) [meta addObject:dist];
+	cell.detail.text = [NSString stringWithFormat:@"%@\n%@", [what componentsJoinedByString:@" · "], [meta componentsJoinedByString:@" · "]];
+	NSInteger unread = (NSInteger)FGInt(p[@"unreadMessageCount"]);
+	if (unread) cell.badge.text = [NSString stringWithFormat:@"%ld", (long)unread];
 	return cell;
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
 	[tableView deselectRowAtIndexPath:indexPath animated:YES];
-	NSString *pid = [FGUtil str:self.list[indexPath.row][@"profileId"]];
-	[self.navigationController pushViewController:[[FGProfileViewController alloc] initWithProfileId:pid] animated:YES];
+	NSDictionary *p = self.list[indexPath.row];
+	[FGActions openChat:self.navigationController profile:[FGUtil str:p[@"profileId"]] name:[FGUtil str:p[@"displayName"]]];
 }
 
 @end
 
-#pragma mark - Right Now (read the nearby feed)
+#pragma mark - Right Now
 
 @interface FGRightNowViewController ()
-@property (nonatomic, strong) NSArray *posts;
+@property (nonatomic, strong) NSArray<NSDictionary *> *posts;
 @property (nonatomic, copy) NSString *note;
+@property (nonatomic, strong) FGChipBar *bar;
+@property (nonatomic, copy) NSString *shownFilters;
 @end
 
 @implementation FGRightNowViewController
@@ -136,12 +122,84 @@ static UITableViewCell *FGPersonCell(UITableView *tv) {
 - (void)viewDidLoad {
 	[super viewDidLoad];
 	self.tableView.backgroundColor = [FGTheme background];
-	self.tableView.estimatedRowHeight = 90;
-	self.tableView.rowHeight = UITableViewAutomaticDimension;
+	self.tableView.separatorInset = UIEdgeInsetsMake(0, 80, 0, 0);
 	self.refreshControl = [UIRefreshControl new];
 	[self.refreshControl addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
+	self.navigationItem.titleView = [[UIImageView alloc] initWithImage:[FGIcons jet:[FGIcons rightNowColor]]];
 	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:L(@"My post") style:UIBarButtonItemStylePlain target:self action:@selector(compose)];
+	self.bar = [[FGChipBar alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 48)];
+	__weak typeof(self) me = self;
+	self.bar.onTap = ^(NSInteger i) { [me chipTapped:i]; };
+	self.tableView.tableHeaderView = self.bar;
+}
+
+- (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self refreshChips]; [self reload]; }
+
+#pragma mark Filters (sort, age, position, hosting, as in Open Grind)
+
+- (NSDictionary *)filters { return [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"fg.rn.filters"] ?: @{}; }
+
+- (void)set:(NSDictionary *)changes {
+	NSMutableDictionary *f = [[self filters] mutableCopy];
+	[changes enumerateKeysAndObjectsUsingBlock:^(NSString *k, id v, BOOL *stop) { if (v == [NSNull null]) [f removeObjectForKey:k]; else f[k] = v; }];
+	[[NSUserDefaults standardUserDefaults] setObject:f forKey:@"fg.rn.filters"];
+	[self refreshChips];
 	[self reload];
+}
+
+- (void)refreshChips {
+	NSDictionary *f = [self filters];
+	BOOL near = [f[@"sort"] isEqual:@"DISTANCE"];
+	NSInteger lo = (NSInteger)FGInt(f[@"ageMin"]), hi = (NSInteger)FGInt(f[@"ageMax"]);
+	NSUInteger positions = [f[@"positions"] count];
+	id hosting = f[@"hosting"];
+	self.bar.chips = @[
+		@{@"title": near ? L(@"Nearest") : L(@"Newest"), @"on": @YES},
+		@{@"title": lo || hi ? [NSString stringWithFormat:@"%ld–%ld", (long)(lo ?: 18), (long)(hi ?: 99)] : L(@"Age"), @"on": @(lo || hi)},
+		@{@"title": positions ? [NSString stringWithFormat:@"%@ (%lu)", L(@"Position"), (unsigned long)positions] : L(@"Position"), @"on": @(positions > 0)},
+		@{@"icon": [FGIcons house:hosting ? [FGTheme accent] : [FGTheme muted]], @"title": !hosting ? L(@"Hosting") : FGFlag(hosting) ? L(@"Can host") : L(@"Can't host"), @"on": @(hosting != nil)},
+	];
+}
+
+- (void)chipTapped:(NSInteger)i {
+	NSDictionary *f = [self filters];
+	if (i == 0) {
+		[self set:@{@"sort": [f[@"sort"] isEqual:@"DISTANCE"] ? @"NEWEST" : @"DISTANCE"}];
+	} else if (i == 1) {
+		UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Age") message:L(@"Leave empty for any") preferredStyle:UIAlertControllerStyleAlert];
+		[a addTextFieldWithConfigurationHandler:^(UITextField *t) { t.keyboardType = UIKeyboardTypeNumberPad; t.placeholder = L(@"Minimum age"); t.text = [FGUtil str:f[@"ageMin"]]; }];
+		[a addTextFieldWithConfigurationHandler:^(UITextField *t) { t.keyboardType = UIKeyboardTypeNumberPad; t.placeholder = L(@"Maximum age"); t.text = [FGUtil str:f[@"ageMax"]]; }];
+		[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+		[a addAction:[UIAlertAction actionWithTitle:L(@"OK") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+			NSInteger lo = a.textFields[0].text.integerValue, hi = a.textFields[1].text.integerValue;
+			if (lo) lo = MAX(18, MIN(99, lo));
+			if (hi) hi = MAX(18, MIN(99, hi));
+			if (lo && hi && lo > hi) { NSInteger t = lo; lo = hi; hi = t; }
+			[self set:@{@"ageMin": lo ? @(lo) : [NSNull null], @"ageMax": hi ? @(hi) : [NSNull null]}];
+		}]];
+		[self presentViewController:a animated:YES completion:nil];
+	} else if (i == 2) {
+		FGChecklistViewController *c = [[FGChecklistViewController alloc] initWithTitle:L(@"Position") options:[FGFiltersViewController lists].firstObject[2]
+			selected:f[@"positions"] ?: @[] onChange:^(NSArray *selected) {
+			NSMutableDictionary *n = [[self filters] mutableCopy];
+			n[@"positions"] = [selected copy];
+			[[NSUserDefaults standardUserDefaults] setObject:n forKey:@"fg.rn.filters"];
+		}];
+		[self.navigationController pushViewController:c animated:YES];
+	} else {
+		id h = f[@"hosting"];
+		[self set:@{@"hosting": !h ? @YES : FGFlag(h) ? @NO : [NSNull null]}];
+	}
+}
+
+- (NSDictionary *)query {
+	NSDictionary *f = [self filters];
+	NSMutableDictionary *q = [NSMutableDictionary dictionary];
+	q[@"sort"] = [f[@"sort"] isEqual:@"DISTANCE"] ? @"DISTANCE" : @"NEWEST";
+	if (f[@"hosting"]) q[@"hosting"] = FGFlag(f[@"hosting"]) ? (__bridge id)kCFBooleanTrue : (__bridge id)kCFBooleanFalse;
+	if (f[@"ageMin"] || f[@"ageMax"]) { q[@"ageMin"] = f[@"ageMin"] ?: @18; q[@"ageMax"] = f[@"ageMax"] ?: @99; }
+	if ([f[@"positions"] count]) q[@"sexualPositions"] = f[@"positions"];
+	return q;
 }
 
 - (void)compose {
@@ -152,56 +210,86 @@ static UITableViewCell *FGPersonCell(UITableView *tv) {
 }
 
 - (void)reload {
-	[FGAPI rightNowFeed:^(id json, NSInteger s, NSError *e) {
+	NSDictionary *query = [self query];
+	NSString *key = [query description];
+	self.shownFilters = key;
+	[FGAPI rightNowFeed:query completion:^(id json, NSInteger s, NSError *e) {
 		[self.refreshControl endRefreshing];
+		if (![self.shownFilters isEqualToString:key]) return;   // answer to older filters
 		NSMutableArray *posts = [NSMutableArray array];
 		for (NSDictionary *item in FGDicts([FGUtil value:json path:@"items"])) {
 			NSString *type = [FGUtil str:item[@"type"]];
-			if ([type containsString:@"post"] && ![type containsString:@"locked"] && [item[@"data"] isKindOfClass:[NSDictionary class]]) {
-				[posts addObject:item[@"data"]];
-			}
+			if ([type containsString:@"post"] && ![type containsString:@"locked"] && [item[@"data"] isKindOfClass:[NSDictionary class]]) [posts addObject:item[@"data"]];
 		}
 		self.posts = posts;
-		self.note = e ? e.localizedDescription : (posts.count ? nil : @"No Right Now posts nearby.");
+		self.note = e ? e.localizedDescription : (posts.count ? nil : L(@"No Right Now posts with these filters."));
 		[self.tableView reloadData];
 	}];
+}
+
+- (NSDictionary *)profileOf:(NSDictionary *)post { return [post[@"profile"] isKindOfClass:[NSDictionary class]] ? post[@"profile"] : post; }
+
+// The photo joined to the post, if any: {thumb, full}.
+- (nullable NSDictionary *)photoOf:(NSDictionary *)post {
+	NSDictionary *d = FGDicts(post[@"media"]).firstObject;
+	if ([d[@"data"] isKindOfClass:[NSDictionary class]]) d = d[@"data"];
+	NSString *thumb = [FGUtil str:d[@"thumbnailUrl"]], *full = [FGUtil str:d[@"fullImageUrl"]];
+	if (!thumb.length && !full.length) return nil;
+	return @{@"thumb": thumb.length ? thumb : full, @"full": full.length ? full : thumb, @"blur": @(FGFlag(d[@"shouldBlur"]))};
+}
+
+- (NSString *)detailOf:(NSDictionary *)post {
+	NSMutableArray *lines = [NSMutableArray array], *meta = [NSMutableArray array];
+	NSString *text = [FGUtil str:post[@"text"]];
+	if (text.length) [lines addObject:text];
+	NSString *dist = [FGUtil distanceText:post[@"distance"] ?: [self profileOf:post][@"distance"]];
+	if (dist.length) [meta addObject:dist];
+	if (FGFlag(post[@"hosting"])) [meta addObject:L(@"Can host")];
+	NSString *ago = [FGUtil agoText:post[@"posted"]];
+	if (ago.length) [meta addObject:ago];
+	if (meta.count) [lines addObject:[meta componentsJoinedByString:@" · "]];
+	return [lines componentsJoinedByString:@"\n"];
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return self.posts.count; }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section { return self.note; }
 
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)ip {
+	NSDictionary *post = self.posts[ip.row];
+	return [FGRowCell heightForDetail:[self detailOf:post] width:tableView.bounds.size.width media:[self photoOf:post] != nil];
+}
+
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-	UITableViewCell *cell = FGPersonCell(tableView);
-	cell.detailTextLabel.numberOfLines = 4;
-	NSDictionary *post = self.posts[indexPath.row];
-	NSDictionary *profile = [post[@"profile"] isKindOfClass:[NSDictionary class]] ? post[@"profile"] : post;
+	FGRowCell *cell = [FGRowCell dequeue:tableView];
+	NSDictionary *post = self.posts[indexPath.row], *profile = [self profileOf:post];
 	NSString *hash = [FGUtil str:profile[@"mediaHash"]];
-	[cell.imageView fg_setURL:hash.length ? [FGUtil thumbURL:hash] : nil placeholder:FGAvatarPlaceholder()];
+	[cell.picture fg_setURL:hash.length ? [FGUtil thumbURL:hash] : nil placeholder:nil];
+	NSString *pid = [FGUtil str:profile[@"profileId"]];
+	__weak typeof(self) me = self;
+	cell.onPicture = ^{ [FGActions openProfile:me.navigationController profile:pid]; };
 	NSMutableArray *head = [NSMutableArray array];
 	NSString *name = [FGUtil str:profile[@"displayName"]];
-	[head addObject:name.length ? name : @"Someone"];
-	if (profile[@"age"] && profile[@"age"] != [NSNull null]) [head addObject:[FGUtil str:profile[@"age"]]];
-	cell.textLabel.text = [head componentsJoinedByString:@", "];
-	NSMutableArray *detail = [NSMutableArray array];
-	NSString *text = [FGUtil str:post[@"text"]];
-	if (text.length) [detail addObject:text];
-	NSMutableArray *meta = [NSMutableArray array];
-	NSString *dist = [FGUtil distanceText:post[@"distance"] ?: profile[@"distance"]];
-	if (dist.length) [meta addObject:dist];
-	if (post[@"hosting"] && FGFlag(post[@"hosting"])) [meta addObject:@"can host"];
-	if (post[@"posted"]) [meta addObject:[FGUtil agoText:post[@"posted"]]];
-	if (meta.count) [detail addObject:[meta componentsJoinedByString:@" · "]];
-	cell.detailTextLabel.text = [detail componentsJoinedByString:@"\n"];
+	[head addObject:name.length ? name : L(@"Someone")];
+	if (FGInt(profile[@"age"]) > 0) [head addObject:[FGUtil str:profile[@"age"]]];
+	cell.title.text = [head componentsJoinedByString:@", "];
+	cell.online.hidden = ![FGUtil isOnline:post[@"onlineUntil"]];
+	cell.detail.text = [self detailOf:post];
+	NSDictionary *photo = [self photoOf:post];
+	if (photo) {
+		cell.media.hidden = NO;
+		// Photos Grindr marks as explicit are only shown once tapped.
+		[cell.media fg_setURL:FGFlag(photo[@"blur"]) ? nil : photo[@"thumb"] placeholder:FGFlag(photo[@"blur"]) ? [FGIcons hiddenPhoto] : nil];
+		cell.onMedia = ^{ [me presentViewController:[[FGPhotoViewer alloc] initWithURLs:@[photo[@"full"]] index:0 allowSave:NO] animated:YES completion:nil]; };
+	}
+	[cell setNeedsLayout];
 	return cell;
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
 	[tableView deselectRowAtIndexPath:indexPath animated:YES];
-	NSDictionary *post = self.posts[indexPath.row];
-	NSDictionary *profile = [post[@"profile"] isKindOfClass:[NSDictionary class]] ? post[@"profile"] : post;
-	NSString *pid = [FGUtil str:profile[@"profileId"]];
-	if (pid.length) [self.navigationController pushViewController:[[FGProfileViewController alloc] initWithProfileId:pid] animated:YES];
+	NSDictionary *profile = [self profileOf:self.posts[indexPath.row]];
+	[FGActions openChat:self.navigationController profile:[FGUtil str:profile[@"profileId"]] name:[FGUtil str:profile[@"displayName"]]];
 }
 
 @end
@@ -219,7 +307,7 @@ static UITableViewCell *FGPersonCell(UITableView *tv) {
 	[super viewDidLoad];
 	self.title = L(@"Blocked");
 	self.tableView.backgroundColor = [FGTheme background];
-	self.tableView.rowHeight = 60;
+	self.tableView.rowHeight = 80;
 	self.details = [NSMutableDictionary dictionary];
 	[FGAPI blocks:^(id json, NSInteger s, NSError *e) {
 		// {"blocking": [{profileId, blockedTime}]}, newest first.
@@ -248,20 +336,19 @@ static UITableViewCell *FGPersonCell(UITableView *tv) {
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-	UITableViewCell *cell = FGPersonCell(tableView);
-	cell.accessoryType = UITableViewCellAccessoryNone;
+	FGRowCell *cell = [FGRowCell dequeue:tableView];
 	NSDictionary *b = self.profiles[indexPath.row];
 	NSString *pid = [FGUtil str:b[@"profileId"]];
 	NSDictionary *p = self.details[pid];
 	NSString *name = [FGUtil str:p[@"displayName"]];
-	cell.textLabel.text = name.length && ![name isEqualToString:@"4"] ? name : L(@"Blocked profile");
+	cell.title.text = name.length && ![name isEqualToString:@"4"] ? name : L(@"Blocked profile");
 	NSString *hash = [FGUtil str:FGDicts(p[@"medias"]).firstObject[@"mediaHash"]];
-	[cell.imageView fg_setURL:hash.length ? [FGUtil thumbURL:hash] : nil placeholder:FGAvatarPlaceholder()];
-	cell.detailTextLabel.text = [NSString stringWithFormat:L(@"ID %@ · blocked %@ ago"), pid, [FGUtil agoText:b[@"blockedTime"]]];
+	[cell.picture fg_setURL:hash.length ? [FGUtil thumbURL:hash] : nil placeholder:nil];
+	cell.detail.text = [NSString stringWithFormat:L(@"ID %@ · blocked %@ ago"), pid, [FGUtil agoText:b[@"blockedTime"]]];
 	return cell;
 }
 
-- (NSString *)tableView:(UITableView *)tableView titleForDeleteConfirmationButtonForRowAtIndexPath:(NSIndexPath *)indexPath { return @"Unblock"; }
+- (NSString *)tableView:(UITableView *)tableView titleForDeleteConfirmationButtonForRowAtIndexPath:(NSIndexPath *)indexPath { return L(@"Unblock"); }
 
 - (void)tableView:(UITableView *)tableView commitEditingStyle:(UITableViewCellEditingStyle)style forRowAtIndexPath:(NSIndexPath *)indexPath {
 	NSDictionary *blocked = self.profiles[indexPath.row];
@@ -271,92 +358,6 @@ static UITableViewCell *FGPersonCell(UITableView *tv) {
 		[self.profiles removeObject:blocked];
 		[self.tableView reloadData];
 	}];
-}
-
-@end
-
-#pragma mark - Albums shared with me
-
-@interface FGReceivedAlbumsViewController ()
-@property (nonatomic, strong) NSMutableArray *albums;
-@property (nonatomic, copy) NSString *note;
-@end
-
-@implementation FGReceivedAlbumsViewController
-
-- (void)viewDidLoad {
-	[super viewDidLoad];
-	self.title = L(@"Shared with me");
-	self.tableView.backgroundColor = [FGTheme background];
-	self.tableView.rowHeight = 68;
-	self.refreshControl = [UIRefreshControl new];
-	[self.refreshControl addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
-	[self reload];
-}
-
-- (void)reload {
-	[FGAPI albumsSharedWithMe:^(id json, NSInteger s, NSError *e) {
-		[self.refreshControl endRefreshing];
-		NSArray *list = [FGUtil value:json path:@"sharedAlbums"];
-		self.albums = [FGDicts(list) mutableCopy];
-		self.note = e ? e.localizedDescription : (self.albums.count ? L(@"Swipe left to remove an album from your list.") : L(@"Nobody has shared an album with you."));
-		[self.tableView reloadData];
-	}];
-}
-
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return self.albums.count; }
-
-- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section { return self.note; }
-
-- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-	UITableViewCell *cell = FGPersonCell(tableView);
-	NSDictionary *a = self.albums[indexPath.row];
-	NSDictionary *profile = [a[@"profile"] isKindOfClass:[NSDictionary class]] ? a[@"profile"] : @{};
-	NSString *cover = [FGUtil str:[FGUtil value:a path:@"coverContent.location"]];
-	NSString *avatar = [FGUtil str:profile[@"profileUrl"]];
-	[cell.imageView fg_setURL:cover.length ? cover : (avatar.length ? avatar : nil) placeholder:FGAvatarPlaceholder()];
-	NSString *owner = [FGUtil str:profile[@"name"]];
-	NSString *name = [FGUtil str:a[@"name"]];
-	cell.textLabel.text = [NSString stringWithFormat:@"%@%@", owner.length ? owner : L(@"Someone"),
-		name.length ? [@" — " stringByAppendingString:name] : @""];
-	NSMutableArray *detail = [NSMutableArray array];
-	NSInteger photos = FGInt(a[@"imageCount"]), videos = FGInt(a[@"videoCount"]);
-	if (photos) [detail addObject:[NSString stringWithFormat:L(@"%ld photo%@"), (long)photos, photos > 1 ? @"s" : @""]];
-	if (videos) [detail addObject:[NSString stringWithFormat:L(@"%ld video%@"), (long)videos, videos > 1 ? @"s" : @""]];
-	if (FGFlag(a[@"hasUnseenContent"])) [detail addObject:@"new"];
-	if (a[@"expiresAt"]) [detail addObject:[NSString stringWithFormat:L(@"expires in %@"), [FGUtil agoText:@(2 * [[NSDate date] timeIntervalSince1970] * 1000 - FGDbl(a[@"expiresAt"]))]]];
-	if (a[@"albumViewable"] && !FGFlag(a[@"albumViewable"])) [detail addObject:@"not viewable"];
-	cell.detailTextLabel.text = [detail componentsJoinedByString:@" · "];
-	return cell;
-}
-
-- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-	[tableView deselectRowAtIndexPath:indexPath animated:YES];
-	NSDictionary *a = self.albums[indexPath.row];
-	NSString *owner = [FGUtil str:[FGUtil value:a path:@"profile.name"]];
-	FGAlbumViewController *vc = [[FGAlbumViewController alloc] initWithAlbumId:[FGUtil str:a[@"albumId"]]
-		title:owner.length ? owner : [FGUtil str:a[@"name"]] mine:NO];
-	[self.navigationController pushViewController:vc animated:YES];
-}
-
-- (NSArray<UITableViewRowAction *> *)tableView:(UITableView *)tableView editActionsForRowAtIndexPath:(NSIndexPath *)indexPath {
-	NSDictionary *a = self.albums[indexPath.row];
-	NSString *albumId = [FGUtil str:a[@"albumId"]];
-	NSString *ownerId = [FGUtil str:a[@"ownerProfileId"]];
-	UITableViewRowAction *remove = [UITableViewRowAction rowActionWithStyle:UITableViewRowActionStyleDestructive title:L(@"Remove")
-		handler:^(UITableViewRowAction *x, NSIndexPath *ip) {
-		[FGAPI removeShareFromMe:albumId completion:^(id j, NSInteger s, NSError *e) {
-			if (e && s != 403) { [FGUtil alert:self title:L(@"Failed") message:e.localizedDescription]; return; }
-			[self.albums removeObject:a];
-			[self.tableView reloadData];
-		}];
-	}];
-	UITableViewRowAction *profile = [UITableViewRowAction rowActionWithStyle:UITableViewRowActionStyleNormal title:L(@"Profile")
-		handler:^(UITableViewRowAction *x, NSIndexPath *ip) {
-		if (ownerId.length) [self.navigationController pushViewController:[[FGProfileViewController alloc] initWithProfileId:ownerId] animated:YES];
-	}];
-	profile.backgroundColor = [FGTheme border];
-	return @[remove, profile];
 }
 
 @end

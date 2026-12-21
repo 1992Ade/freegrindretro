@@ -4,9 +4,12 @@
 
 @interface FGProfileCell : UICollectionViewCell
 @property (nonatomic, strong) UIImageView *photo;
+@property (nonatomic, strong) CAGradientLayer *shade;
 @property (nonatomic, strong) UILabel *name;
+@property (nonatomic, strong) UILabel *meta;        // last seen and distance, above the name
 @property (nonatomic, strong) UIView *dot;
 @property (nonatomic, strong) UILabel *badge;
+@property (nonatomic, strong) UIImageView *mark;    // Right Now
 @end
 
 @implementation FGProfileCell
@@ -16,28 +19,26 @@
 		self.contentView.backgroundColor = [FGTheme surface2];
 		self.contentView.layer.cornerRadius = 6;
 		self.contentView.clipsToBounds = YES;
-		_photo = [[UIImageView alloc] initWithFrame:self.contentView.bounds];
-		_photo.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+		_photo = [UIImageView new];
 		_photo.contentMode = UIViewContentModeScaleAspectFill;
 		_photo.clipsToBounds = YES;
 		[self.contentView addSubview:_photo];
-
-		CAGradientLayer *shade = [CAGradientLayer layer];
-		shade.colors = @[(id)[UIColor clearColor].CGColor, (id)[[UIColor blackColor] colorWithAlphaComponent:0.75].CGColor];
-		shade.frame = CGRectMake(0, frame.size.height * 0.55, frame.size.width, frame.size.height * 0.45);
-		[self.contentView.layer addSublayer:shade];
-
-		_dot = [[UIView alloc] initWithFrame:CGRectMake(6, frame.size.height - 15, 8, 8)];
+		_shade = [CAGradientLayer layer];
+		_shade.colors = @[(id)[UIColor clearColor].CGColor, (id)[[UIColor blackColor] colorWithAlphaComponent:0.8].CGColor];
+		[self.contentView.layer addSublayer:_shade];
+		_dot = [UIView new];
 		_dot.layer.cornerRadius = 4;
 		_dot.backgroundColor = [FGTheme online];
 		[self.contentView addSubview:_dot];
-
-		_name = [[UILabel alloc] initWithFrame:CGRectMake(18, frame.size.height - 20, frame.size.width - 22, 18)];
-		_name.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+		_meta = [UILabel new];
+		_meta.textColor = [UIColor colorWithWhite:1 alpha:0.85];
+		_meta.adjustsFontSizeToFitWidth = YES;
+		_meta.minimumScaleFactor = 0.75;
+		[self.contentView addSubview:_meta];
+		_name = [UILabel new];
 		_name.textColor = [UIColor whiteColor];
 		[self.contentView addSubview:_name];
-
-		_badge = [[UILabel alloc] initWithFrame:CGRectMake(frame.size.width - 24, 4, 20, 18)];
+		_badge = [UILabel new];
 		_badge.backgroundColor = [FGTheme accent];
 		_badge.textColor = [FGTheme accentText];
 		_badge.font = [UIFont systemFontOfSize:11 weight:UIFontWeightBold];
@@ -45,8 +46,39 @@
 		_badge.layer.cornerRadius = 9;
 		_badge.clipsToBounds = YES;
 		[self.contentView addSubview:_badge];
+		_mark = [[UIImageView alloc] initWithImage:[FGIcons jet:[FGIcons rightNowColor]]];
+		_mark.contentMode = UIViewContentModeScaleAspectFit;
+		[self.contentView addSubview:_mark];
 	}
 	return self;
+}
+
+- (void)layoutSubviews {
+	[super layoutSubviews];
+	CGFloat w = self.contentView.bounds.size.width, h = self.contentView.bounds.size.height;
+	BOOL small = w < 80;
+	CGFloat pad = small ? 4 : 6, line = small ? 13 : 16;
+	self.photo.frame = self.contentView.bounds;
+	[CATransaction begin];
+	[CATransaction setDisableActions:YES];
+	self.shade.frame = CGRectMake(0, h * 0.5, w, h * 0.5);
+	[CATransaction commit];
+	self.name.font = [UIFont systemFontOfSize:small ? 10 : 12 weight:UIFontWeightSemibold];
+	self.meta.font = [UIFont systemFontOfSize:small ? 9 : 11];
+	CGFloat bottom = h - 4;
+	if (self.name.text.length) {
+		self.name.frame = CGRectMake(pad, bottom - line, w - 2 * pad, line);
+		bottom -= line;
+	} else self.name.frame = CGRectZero;
+	CGFloat x = pad;
+	if (!self.dot.hidden) {
+		self.dot.frame = CGRectMake(pad, bottom - line / 2 - 4, 8, 8);
+		x += 11;
+	}
+	self.meta.frame = CGRectMake(x, bottom - line, w - x - pad, line);
+	CGFloat bw = MAX(18, [self.badge sizeThatFits:CGSizeMake(60, 18)].width + 8);
+	self.badge.frame = CGRectMake(w - bw - 4, 4, bw, 18);
+	self.mark.frame = CGRectMake(4, 4, small ? 14 : 18, small ? 14 : 18);
 }
 
 - (void)configure:(NSDictionary *)p {
@@ -54,15 +86,20 @@
 	NSString *url = [FGUtil str:p[@"primaryImageUrl"]];
 	if (!url.length && hash.length) url = [FGUtil thumbURL:hash];
 	[self.photo fg_setURL:url placeholder:nil];
-	NSString *name = [FGUtil str:p[@"displayName"]];
-	if (!name.length) name = [FGUtil distanceText:p[@"distanceMeters"]];
-	self.name.text = name;
+	self.name.text = [FGUtil str:p[@"displayName"]];
 	BOOL online = [FGUtil isOnline:p[@"onlineUntil"]];
 	self.dot.hidden = !online;
-	self.name.frame = CGRectMake(online ? 18 : 6, self.name.frame.origin.y, self.bounds.size.width - 22, 18);
-	NSInteger unread = FGInt(p[@"unreadCount"]);
+	NSMutableArray *meta = [NSMutableArray array];
+	if (!online && FGDbl(p[@"lastOnline"]) > 0) [meta addObject:[FGUtil agoText:p[@"lastOnline"]]];
+	NSString *distance = [FGUtil distanceText:p[@"distanceMeters"]];
+	if (distance.length) [meta addObject:distance];
+	self.meta.text = [meta componentsJoinedByString:@" · "];
+	NSString *rn = [FGUtil str:p[@"rightNow"]];
+	self.mark.hidden = !rn.length || [rn isEqualToString:@"NOT_ACTIVE"];
+	NSInteger unread = (NSInteger)FGInt(p[@"unreadCount"]);
 	self.badge.hidden = unread == 0;
 	self.badge.text = [NSString stringWithFormat:@"%ld", (long)unread];
+	[self setNeedsLayout];
 }
 
 @end
@@ -75,6 +112,7 @@
 @property (nonatomic) NSInteger nextPage;
 @property (nonatomic) BOOL loading;
 @property (nonatomic, strong) UILabel *empty;
+@property (nonatomic) BOOL topShown;
 @end
 
 @implementation FGGridViewController
@@ -99,6 +137,12 @@
 	[refresh addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
 	self.grid.refreshControl = refresh;
 	[self.view addSubview:self.grid];
+	// One tap opens the profile, two taps the conversation.
+	UITapGestureRecognizer *twice = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(doubleTapped:)];
+	twice.numberOfTapsRequired = 2;
+	twice.delaysTouchesBegan = YES;
+	[self.grid addGestureRecognizer:twice];
+	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(startOver) name:@"FGGridReload" object:nil];
 
 	self.empty = [FGTheme label:15 weight:UIFontWeightRegular color:[FGTheme muted]];
 	self.empty.numberOfLines = 0;
@@ -113,13 +157,47 @@
 
 	// Top bar: location pin on the left, quick filters in the middle,
 	// terminal and full filters on the right.
-	self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithImage:[FGIcons pin] style:UIBarButtonItemStylePlain target:self action:@selector(location)];
+	[self refreshLeft];
 	self.navigationItem.rightBarButtonItems = @[
 		[[UIBarButtonItem alloc] initWithImage:[FGIcons sliders] style:UIBarButtonItemStylePlain target:self action:@selector(filters)],
 		[[UIBarButtonItem alloc] initWithImage:[FGIcons terminal] style:UIBarButtonItemStylePlain target:self action:@selector(terminal)],
 	];
 	[self buildQuickFilters];
 	[[FGLocation shared] refresh:^(NSString *geohash) { [self reload]; }];
+}
+
+- (void)refreshLeft {
+	UIBarButtonItem *pin = [[UIBarButtonItem alloc] initWithImage:[FGIcons pin] style:UIBarButtonItemStylePlain target:self action:@selector(location)];
+	pin.tintColor = [FGLocation shared].manual ? [FGTheme accent] : [FGTheme text];
+	UIBarButtonItem *top = [[UIBarButtonItem alloc] initWithImage:[FGIcons up] style:UIBarButtonItemStylePlain target:self action:@selector(scrollToTop)];
+	top.accessibilityLabel = L(@"Back to top");
+	self.navigationItem.leftBarButtonItems = self.topShown ? @[pin, top] : @[pin];
+}
+
+// The arrow appears next to the pin once the grid is scrolled down.
+- (void)scrollViewDidScroll:(UIScrollView *)scrollView {
+	BOOL down = scrollView.contentOffset.y > scrollView.bounds.size.height * 0.8;
+	if (down == self.topShown) return;
+	self.topShown = down;
+	[self refreshLeft];
+}
+
+- (void)scrollToTop {
+	[self.grid setContentOffset:CGPointMake(0, -self.grid.adjustedContentInset.top) animated:YES];
+}
+
+- (void)startOver {
+	[self refreshLeft];
+	[self refreshQuickFilters];
+	[self.grid setContentOffset:CGPointMake(0, -self.grid.adjustedContentInset.top) animated:NO];
+	[self reload];
+}
+
+- (void)doubleTapped:(UITapGestureRecognizer *)g {
+	NSIndexPath *ip = [self.grid indexPathForItemAtPoint:[g locationInView:self.grid]];
+	if (!ip || ip.item >= (NSInteger)self.profiles.count) return;
+	NSDictionary *p = self.profiles[ip.item];
+	[FGActions openChat:self.navigationController profile:[FGUtil str:p[@"profileId"]] name:[FGUtil str:p[@"displayName"]]];
 }
 
 - (void)location {
@@ -132,23 +210,25 @@
 - (void)viewWillAppear:(BOOL)animated {
 	[super viewWillAppear:animated];
 	// Yellow pin = moved to a chosen place.
-	self.navigationItem.leftBarButtonItem.tintColor = [FGLocation shared].manual ? [FGTheme accent] : [FGTheme text];
+	[self refreshLeft];
 	[self refreshQuickFilters];
 }
 
-// Quick filters: favorites (star), online (green dot), Right Now (bolt).
+// Quick filters: favorites (star), online (green dot), Right Now (splash).
 - (NSArray *)quickKeys { return @[@"favorites", @"onlineOnly", @"rightNow"]; }
 
 - (void)buildQuickFilters {
 	UIStackView *bar = [UIStackView new];
 	bar.spacing = 6;
-	bar.frame = CGRectMake(0, 0, 150, 32);
+	// Narrow screens (iPhone 5s, SE) share the bar with five buttons.
+	CGFloat chip = [UIScreen mainScreen].bounds.size.width <= 320 ? 34 : 44;
+	bar.frame = CGRectMake(0, 0, 3 * chip + 12, 32);
 	for (NSUInteger i = 0; i < self.quickKeys.count; i++) {
 		UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
 		b.tag = 100 + i;
 		b.layer.cornerRadius = 15;
 		b.layer.borderWidth = 1;
-		[b.widthAnchor constraintEqualToConstant:44].active = YES;
+		[b.widthAnchor constraintEqualToConstant:chip].active = YES;
 		[b.heightAnchor constraintEqualToConstant:30].active = YES;
 		[b addTarget:self action:@selector(quickTapped:) forControlEvents:UIControlEventTouchUpInside];
 		[bar addArrangedSubview:b];
@@ -164,7 +244,7 @@
 		UIButton *b = [bar viewWithTag:100 + i];
 		BOOL on = [f[self.quickKeys[i]] boolValue];
 		UIImage *icon = i == 0 ? [FGIcons star:on] : i == 1 ? [FGIcons dot:on ? [FGTheme online] : [FGTheme muted]]
-			: [FGIcons bolt:on ? [UIColor colorWithRed:0.35 green:0.75 blue:1 alpha:1] : [FGTheme muted]];
+			: [FGIcons jet:on ? [FGIcons rightNowColor] : [FGTheme muted]];
 		[b setImage:icon forState:UIControlStateNormal];
 		b.backgroundColor = on ? [FGTheme surface2] : [UIColor clearColor];
 		b.layer.borderColor = (on ? [FGTheme accent] : [FGTheme border]).CGColor;
@@ -271,7 +351,7 @@
 	NSDictionary *f = [self stored];
 	NSMutableDictionary *q = [NSMutableDictionary dictionary];
 	for (NSArray *t in [self toggles]) if ([f[t[0]] boolValue]) q[t[0]] = (__bridge id)kCFBooleanTrue;
-	NSMutableArray *listKeys = [NSMutableArray arrayWithObject:@"genders"];
+	NSMutableArray *listKeys = [NSMutableArray arrayWithObjects:@"genders", @"tags", nil];
 	for (NSArray *l in [self lists]) [listKeys addObject:l[0]];
 	for (NSString *k in listKeys) { id v = f[k]; if ([v isKindOfClass:[NSArray class]] && [v count]) q[k] = v; }
 	NSArray *bounds = @[@[@"age", @18, @99], @[@"heightCm", @121, @241], @[@"weightGrams", @40823, @272156]];
@@ -288,7 +368,7 @@
 }
 
 + (NSArray *)toggles {
-	return @[@[@"favorites", @"★ Favorites"], @[@"onlineOnly", @"● Online now"], @[@"rightNow", @"⚡ Right Now"],
+	return @[@[@"favorites", @"★ Favorites"], @[@"onlineOnly", @"● Online now"], @[@"rightNow", @"Right Now"],
 		@[@"photoOnly", @"With photos"], @[@"faceOnly", @"Face photos"], @[@"hasAlbum", @"Has albums"],
 		@[@"notRecentlyChatted", @"Haven't chatted today"], @[@"fresh", @"New faces"]];
 }
@@ -357,11 +437,11 @@
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-	return section == 2 ? @"Grindr may reserve some filters to subscribers and ignore them for free accounts." : nil;
+	return section == 2 ? L(@"Grindr may reserve some filters to subscribers and ignore them for free accounts.") : nil;
 }
 
 - (NSString *)summary:(NSArray *)selected options:(NSArray *)options {
-	if (!selected.count) return @"Any";
+	if (!selected.count) return L(@"Any");
 	NSMutableArray *names = [NSMutableArray array];
 	for (NSArray *o in options) if ([selected containsObject:o[0]]) [names addObject:L(o[1])];
 	return names.count > 2 ? [NSString stringWithFormat:L(@"%lu selected"), (unsigned long)names.count] : [names componentsJoinedByString:@", "];
@@ -468,9 +548,7 @@
 	[super viewDidLoad];
 	self.view.backgroundColor = [FGTheme background];
 	self.isMe = [self.profileId isEqualToString:[FGCore shared].profileId];
-	if (!self.isMe) {
-		self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"•••" style:UIBarButtonItemStylePlain target:self action:@selector(more)];
-	}
+	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"•••" style:UIBarButtonItemStylePlain target:self action:@selector(more)];
 
 	self.scroll = [[UIScrollView alloc] initWithFrame:self.view.bounds];
 	self.scroll.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -568,22 +646,14 @@
 	[self.stack addArrangedSubview:title];
 
 	NSMutableArray *meta = [NSMutableArray array];
-	if ([FGUtil isOnline:p[@"onlineUntil"]]) [meta addObject:@"Online"];
+	if ([FGUtil isOnline:p[@"onlineUntil"]]) [meta addObject:L(@"Online")];
 	else if (p[@"lastSeen"]) [meta addObject:[NSString stringWithFormat:L(@"Seen %@ ago"), [FGUtil agoText:p[@"lastSeen"]]]];
 	NSString *dist = [FGUtil distanceText:p[@"distance"]];
 	if (dist.length) [meta addObject:dist];
 	if (meta.count) [self.stack addArrangedSubview:[self line:[meta componentsJoinedByString:@" · "] size:14 color:[FGTheme muted]]];
-	UIButton *idButton = [UIButton buttonWithType:UIButtonTypeSystem];
-	[idButton setTitle:[NSString stringWithFormat:L(@"ID %@  ·  copy"), self.profileId] forState:UIControlStateNormal];
-	[idButton setTitleColor:[FGTheme muted] forState:UIControlStateNormal];
-	idButton.titleLabel.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightRegular];
-	idButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-	[idButton addTarget:self action:@selector(copyId:) forControlEvents:UIControlEventTouchUpInside];
-	[self.stack addArrangedSubview:idButton];
-
 	UIStackView *actions = [UIStackView new];
 	actions.axis = UILayoutConstraintAxisHorizontal;
-	actions.distribution = UIStackViewDistributionFillEqually;
+	actions.distribution = UIStackViewDistributionFill;
 	actions.spacing = 8;
 	if (self.isMe) {
 		// My own profile, as others see it: edit instead of chat/tap/block.
@@ -593,17 +663,22 @@
 		[photos addTarget:self action:@selector(myPhotos) forControlEvents:UIControlEventTouchUpInside];
 		[actions addArrangedSubview:edit];
 		[actions addArrangedSubview:photos];
+		[photos.widthAnchor constraintEqualToAnchor:edit.widthAnchor].active = YES;
 	}
 	UIButton *chat = [FGTheme primaryButton:L(@"Message")];
 	[chat addTarget:self action:@selector(chat) forControlEvents:UIControlEventTouchUpInside];
 	UIButton *tap = [FGTheme secondaryButton:L(@"Tap")];
 	[tap addTarget:self action:@selector(tap) forControlEvents:UIControlEventTouchUpInside];
-	UIButton *fav = [FGTheme secondaryButton:self.favorite ? L(@"★ Saved") : L(@"☆ Save")];
+	UIButton *fav = [FGTheme secondaryButton:@""];
+	[fav setImage:[FGIcons star:self.favorite] forState:UIControlStateNormal];
+	fav.accessibilityLabel = L(@"Favorite");
+	[fav.widthAnchor constraintEqualToConstant:56].active = YES;
 	[fav addTarget:self action:@selector(toggleFavorite:) forControlEvents:UIControlEventTouchUpInside];
 	if (!self.isMe) {
 		[actions addArrangedSubview:chat];
 		[actions addArrangedSubview:tap];
 		[actions addArrangedSubview:fav];
+		[tap.widthAnchor constraintEqualToAnchor:chat.widthAnchor].active = YES;
 	}
 	[self.stack addArrangedSubview:actions];
 
@@ -614,18 +689,18 @@
 	if (FGDbl(p[@"height"]) > 0) [facts addObject:[NSString stringWithFormat:L(@"Height: %.0f cm"), FGDbl(p[@"height"])]];
 	if (FGDbl(p[@"weight"]) > 0) [facts addObject:[NSString stringWithFormat:L(@"Weight: %.0f kg"), FGDbl(p[@"weight"]) / 1000.0]];
 	NSArray *tags = p[@"profileTags"];
-	if ([tags isKindOfClass:[NSArray class]] && tags.count) [facts addObject:[@"Tags: " stringByAppendingString:[tags componentsJoinedByString:@", "]]];
-	if ([p[@"rightNow"] isKindOfClass:[NSString class]] && ![p[@"rightNow"] isEqualToString:@"NOT_ACTIVE"]) [facts addObject:@"Right Now active"];
+	if ([tags isKindOfClass:[NSArray class]] && tags.count) [facts addObject:[L(@"Tags: ") stringByAppendingString:[tags componentsJoinedByString:@", "]]];
+	if ([p[@"rightNow"] isKindOfClass:[NSString class]] && ![p[@"rightNow"] isEqualToString:@"NOT_ACTIVE"]) [facts addObject:L(@"Right Now active")];
 	for (NSString *f in facts) [self.stack addArrangedSubview:[self line:f size:14 color:[FGTheme muted]]];
 
 	if (self.albums.count) {
-		UILabel *h = [self line:@"Albums shared with you" size:17 color:[FGTheme text]];
+		UILabel *h = [self line:L(@"Albums shared with you") size:17 color:[FGTheme text]];
 		h.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
 		[self.stack addArrangedSubview:h];
 		NSInteger i = 0;
 		for (NSDictionary *album in FGDicts(self.albums)) {
 			NSString *label = [FGUtil str:album[@"albumName"]];
-			if (!label.length) label = @"Album";
+			if (!label.length) label = L(@"Album");
 			NSInteger count = FGAlbumCount(album[@"contentCount"]);
 			if (count) label = [label stringByAppendingFormat:@" (%ld)", (long)count];
 			UIButton *b = [FGTheme secondaryButton:label];
@@ -656,9 +731,9 @@
 	[self presentViewController:viewer animated:YES completion:nil];
 }
 
-- (void)copyId:(UIButton *)b {
+- (void)copyId {
 	[UIPasteboard generalPasteboard].string = self.profileId;
-	[b setTitle:[NSString stringWithFormat:L(@"ID %@  ·  copied"), self.profileId] forState:UIControlStateNormal];
+	[FGUtil alert:self title:L(@"ID copied") message:self.profileId];
 }
 
 // Blocked page (like Open Grind): the profile is replaced by an Unblock
@@ -668,10 +743,10 @@
 	for (UIView *v in self.photos.subviews) [v removeFromSuperview];
 	self.pager.numberOfPages = 0;
 	self.navigationItem.rightBarButtonItem = nil;
-	UILabel *t = [self line:@"Blocked" size:22 color:[FGTheme text]];
+	UILabel *t = [self line:L(@"Blocked") size:22 color:[FGTheme text]];
 	t.font = [UIFont systemFontOfSize:22 weight:UIFontWeightBold];
 	[self.stack addArrangedSubview:t];
-	[self.stack addArrangedSubview:[self line:@"You won't see each other anymore. Go back to leave, or unblock." size:15 color:[FGTheme muted]]];
+	[self.stack addArrangedSubview:[self line:L(@"You won't see each other anymore. Go back to leave, or unblock.") size:15 color:[FGTheme muted]]];
 	UIButton *unblock = [FGTheme secondaryButton:L(@"Unblock")];
 	[unblock addTarget:self action:@selector(unblock) forControlEvents:UIControlEventTouchUpInside];
 	[self.stack addArrangedSubview:unblock];
@@ -699,13 +774,12 @@
 - (void)openAlbum:(UIButton *)b {
 	NSDictionary *album = self.albums[b.tag];
 	FGAlbumViewController *vc = [[FGAlbumViewController alloc] initWithAlbumId:[FGUtil str:album[@"albumId"]] title:[FGUtil str:album[@"albumName"]] mine:NO];
+	vc.ownerId = self.profileId;
+	vc.ownerName = [FGUtil str:self.profile[@"displayName"]];
 	[self.navigationController pushViewController:vc animated:YES];
 }
 
-- (void)chat {
-	FGChatViewController *vc = [[FGChatViewController alloc] initWithConversationId:nil profileId:self.profileId name:[FGUtil str:self.profile[@"displayName"]]];
-	[self.navigationController pushViewController:vc animated:YES];
-}
+- (void)chat { [FGActions openChat:self.navigationController profile:self.profileId name:[FGUtil str:self.profile[@"displayName"]]]; }
 
 - (void)tap {
 	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Send a tap") message:nil preferredStyle:UIAlertControllerStyleActionSheet];
@@ -727,34 +801,23 @@
 	[FGAPI favorite:self.profileId on:on completion:^(id json, NSInteger s, NSError *e) {
 		if (e) { [FGUtil alert:self title:L(@"Could not update favorites") message:e.localizedDescription]; return; }
 		self.favorite = on;
-		[b setTitle:on ? L(@"★ Saved") : L(@"☆ Save") forState:UIControlStateNormal];
+		[b setImage:[FGIcons star:on] forState:UIControlStateNormal];
 	}];
 }
 
 - (void)more {
 	UIAlertController *a = [UIAlertController alertControllerWithTitle:nil message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-	[a addAction:[UIAlertAction actionWithTitle:L(@"Private note") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self editNote]; }]];
-	[a addAction:[UIAlertAction actionWithTitle:L(@"Hide from my grid") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-		[FGAPI hide:self.profileId on:YES completion:^(id json, NSInteger s, NSError *e) {
-			[FGUtil alert:self title:e ? L(@"Hide failed") : L(@"Hidden") message:e ? e.localizedDescription : L(@"Unhide it in Me → Hidden profiles.")];
-		}];
-	}]];
-	[a addAction:[UIAlertAction actionWithTitle:L(@"Block") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
-		NSString *name = [FGUtil str:self.profile[@"displayName"]];
-		UIAlertController *c = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:L(@"Block %@?"), name.length ? name : L(@"this profile")]
-			message:L(@"You won't see each other anymore, and your conversation disappears.") preferredStyle:UIAlertControllerStyleAlert];
-		[c addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
-		[c addAction:[UIAlertAction actionWithTitle:L(@"Block") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *y) {
-			[FGAPI block:self.profileId on:YES completion:^(id json, NSInteger s, NSError *e) {
-				if (e) [FGUtil alert:self title:L(@"Block failed") message:e.localizedDescription];
-				else [self showBlocked];
-			}];
+	[a addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:L(@"Copy ID %@"), self.profileId] style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self copyId]; }]];
+	if (!self.isMe) {
+		[a addAction:[UIAlertAction actionWithTitle:L(@"Private note") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self editNote]; }]];
+		[a addAction:[UIAlertAction actionWithTitle:L(@"Hide from my grid") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [FGActions hide:self.profileId from:self]; }]];
+		[a addAction:[UIAlertAction actionWithTitle:L(@"Block") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
+			[FGActions block:self.profileId name:[FGUtil str:self.profile[@"displayName"]] from:self done:^{ [self showBlocked]; }];
 		}]];
-		[self presentViewController:c animated:YES completion:nil];
-	}]];
-	[a addAction:[UIAlertAction actionWithTitle:L(@"Report") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) { [self report]; }]];
+		[a addAction:[UIAlertAction actionWithTitle:L(@"Report") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) { [FGActions report:self.profileId from:self]; }]];
+	}
 	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
-	[self presentViewController:a animated:YES completion:nil];
+	[FGActions present:a from:self];
 }
 
 - (void)editNote {
@@ -769,22 +832,6 @@
 		}]];
 		[self presentViewController:a animated:YES completion:nil];
 	}];
-}
-
-- (void)report {
-	NSArray *reasons = @[@[@"Spam", @"SPAM"], @[@"Harassment or bullying", @"HARASSMENT_BULLYING"], @[@"Hate or discrimination", @"HATE_DISCRIMINATION"],
-		@[@"Nudity in public photos", @"NUDITY_PORNOGRAPHY"], @[@"Underage", @"UNDERAGE"], @[@"Impersonation", @"IMPERSONATION"],
-		@[@"Illegal activity", @"ILLEGAL_ACTIVITY"], @[@"Serious incident in person", @"SERIOUS_IN_PERSON_INCIDENT"]];
-	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Report") message:L(@"Why are you reporting this profile?") preferredStyle:UIAlertControllerStyleActionSheet];
-	for (NSArray *r in reasons) {
-		[a addAction:[UIAlertAction actionWithTitle:L(r[0]) style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-			[FGAPI report:self.profileId reason:r[1] comment:@"" completion:^(id j, NSInteger s, NSError *e) {
-				[FGUtil alert:self title:e ? L(@"Report failed") : L(@"Report sent") message:e.localizedDescription];
-			}];
-		}]];
-	}
-	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
-	[self presentViewController:a animated:YES completion:nil];
 }
 
 @end

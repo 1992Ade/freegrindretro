@@ -337,6 +337,29 @@ pub extern "C" fn fg_request(
 	response_json(result)
 }
 
+/// Like `fg_request`, without the session: for calls made while signed out
+/// (forgotten password).
+#[no_mangle]
+pub extern "C" fn fg_request_public(
+	method: *const c_char,
+	path: *const c_char,
+	body_json: *const c_char,
+) -> *mut c_char {
+	let (Some(core), Some(method), Some(path)) = (core(), cstr(method), cstr(path)) else {
+		return out(json!({ "ok": false, "error": "bad arguments" }));
+	};
+	let body: Option<Value> = cstr(body_json).and_then(|s| serde_json::from_str(&s).ok());
+	let client = core.client.clone();
+	let result = RUNTIME.block_on(async move {
+		let mut request = client.request(parse_method(&method), &path).unauthenticated();
+		if let Some(body) = body.as_ref() {
+			request = request.json(body);
+		}
+		request.send().await
+	});
+	response_json(result)
+}
+
 /// Upload raw bytes. `sign` != 0 signs the body with the device key (chat and
 /// profile media uploads require it).
 #[no_mangle]

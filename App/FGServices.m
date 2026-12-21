@@ -38,14 +38,19 @@
 - (void)clearMemory { [self.memory removeAllObjects]; }
 
 - (NSString *)diskPath:(NSString *)url {
-	NSUInteger h = url.hash;
-	return [self.diskDir stringByAppendingPathComponent:[NSString stringWithFormat:@"%lx-%lu", (unsigned long)h, (unsigned long)url.length]];
+	// FNV-1a over the whole address: NSString's own hash skips the middle of
+	// long ones, so two photos could share a file.
+	uint64_t h = 14695981039346656037ULL;
+	for (const char *c = url.UTF8String; *c; c++) { h ^= (uint8_t)*c; h *= 1099511628211ULL; }
+	return [self.diskDir stringByAppendingPathComponent:[NSString stringWithFormat:@"%016llx-%lu", h, (unsigned long)url.length]];
 }
 
 - (void)loadData:(NSString *)url completion:(void (^)(NSData *))completion {
 	NSString *path = [self diskPath:url];
-	NSData *disk = [NSData dataWithContentsOfFile:path];
-	if (disk) { completion(disk); return; }
+	if ([[NSFileManager defaultManager] fileExistsAtPath:path]) {
+		dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ completion([NSData dataWithContentsOfFile:path]); });
+		return;
+	}
 	@synchronized (self) {
 		NSMutableArray *list = self.waiting[url];
 		if (list) { [list addObject:[completion copy]]; return; }
@@ -321,6 +326,15 @@ static NSString *FGQuery(NSDictionary *params) {
 	FGReq(@"POST", [NSString stringWithFormat:@"/v4/chat/conversation/%@/read/%@", conversationId, mid], nil, nil);
 }
 
+// One message, with the single-use address of a view-once photo.
++ (void)message:(NSString *)messageId in:(NSString *)conversationId completion:(FGJSONBlock)completion {
+	FGReq(@"GET", [NSString stringWithFormat:@"/v4/chat/conversation/%@/message/%@", conversationId, messageId], nil, completion);
+}
+
++ (void)receivedPhotos:(NSString *)conversationId completion:(FGJSONBlock)completion {
+	FGReq(@"GET", [NSString stringWithFormat:@"/v5/chat/media/shared/images/with-me/%@", conversationId], nil, completion);
+}
+
 // Body read in Grindr 26.28.0 (TypingRequest, TranslationRequest).
 + (void)typing:(NSString *)conversationId status:(NSString *)status {
 	FGReq(@"POST", @"/v4/chatstatus/typing", @{@"conversationId": conversationId, @"status": status}, nil);
@@ -459,9 +473,9 @@ static NSString *FGQuery(NSDictionary *params) {
 		data:body signed:NO completion:completion];
 }
 
-+ (void)shareAlbum:(NSString *)albumId with:(NSString *)profileId completion:(FGJSONBlock)completion {
++ (void)shareAlbum:(NSString *)albumId with:(NSString *)profileId expiration:(NSString *)expiration completion:(FGJSONBlock)completion {
 	FGReq(@"POST", [NSString stringWithFormat:@"/v4/albums/%@/shares", albumId],
-		@{@"profiles": @[@{@"profileId": @(profileId.longLongValue), @"expirationType": @"INDEFINITE"}]}, completion);
+		@{@"profiles": @[@{@"profileId": @(profileId.longLongValue), @"expirationType": expiration}]}, completion);
 }
 
 + (void)unshareAlbum:(NSString *)albumId with:(NSString *)profileId completion:(FGJSONBlock)completion {
@@ -480,8 +494,8 @@ static NSString *FGQuery(NSDictionary *params) {
 	}, completion);
 }
 
-+ (void)rightNowFeed:(FGJSONBlock)completion {
-	FGReq(@"GET", @"/v4/rightnow/feed?sort=DISTANCE", nil, completion);
++ (void)rightNowFeed:(NSDictionary *)filters completion:(FGJSONBlock)completion {
+	FGReq(@"GET", [@"/v4/rightnow/feed?" stringByAppendingString:FGQuery(filters)], nil, completion);
 }
 
 + (void)activeRightNowPost:(FGJSONBlock)completion { FGReq(@"GET", @"/v3/rightnow/active-post", nil, completion); }
@@ -516,6 +530,19 @@ static NSString *FGQuery(NSDictionary *params) {
 
 + (void)putSettings:(NSDictionary *)settings completion:(FGJSONBlock)completion {
 	FGReq(@"PUT", @"/v3/me/prefs/settings", @{@"settings": settings}, completion);
+}
+
+// Account: bodies read in Grindr 26.28.0.
++ (void)changePassword:(NSString *)oldPassword to:(NSString *)newPassword completion:(FGJSONBlock)completion {
+	FGReq(@"POST", @"/v3/users/update-password", @{@"oldPassword": oldPassword, @"newPassword": newPassword}, completion);
+}
+
++ (void)changeEmail:(NSString *)newEmail password:(NSString *)password completion:(FGJSONBlock)completion {
+	FGReq(@"POST", @"/v3/users/email", @{@"newEmail": newEmail, @"password": password}, completion);
+}
+
++ (void)forgotPassword:(NSString *)email completion:(FGJSONBlock)completion {
+	[[FGCore shared] publicRequest:@"POST" path:@"/v3/users/forgot-password" body:@{@"email": email} completion:completion];
 }
 
 @end

@@ -59,8 +59,8 @@ static UITableViewCell *FGXCell(UITableViewCellStyle style) {
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
 	NSArray *r = self.visibleRows[indexPath.row];
 	UITableViewCell *cell = FGXCell(UITableViewCellStyleSubtitle);
-	cell.textLabel.text = r[1];
-	cell.detailTextLabel.text = r[2];
+	cell.textLabel.text = L(r[1]);
+	cell.detailTextLabel.text = [r[2] length] ? L(r[2]) : nil;
 	cell.selectionStyle = UITableViewCellSelectionStyleNone;
 	UISwitch *sw = [UISwitch new];
 	sw.on = [self.settings[r[0]] boolValue];

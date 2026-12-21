@@ -48,10 +48,10 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 
 - (NSArray *)sections {
 	return @[
-		@[@"View my profile", @"Edit profile", @"Private photos", @"My albums", @"Albums shared with me"],
-		@[@"Account & privacy", @"Blocked profiles", @"Hidden profiles"],
+		@[@"View my profile", @"Edit profile", @"Private photos", @"My albums"],
+		@[@"Account & privacy", @"Change password", @"Change email", @"Blocked profiles", @"Hidden profiles"],
 		@[@"Notifications", @"Real-time notifications"],
-		@[@"Display", @"App lock", @"Discreet icon", @"Clear image cache", @"Check for updates", @"About Free Grind Retro"],
+		@[@"Display", @"Language", @"Saved phrases", @"App icon", @"App lock", @"Clear image cache", @"Check for updates", @"About Free Grind Retro"],
 		@[@"Sign out"],
 	];
 }
@@ -100,12 +100,10 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		cell.accessoryView = s;
 		cell.selectionStyle = UITableViewCellSelectionStyleNone;
 		cell.detailTextLabel.text = L(@"Touch ID / passcode");
-	} else if ([title isEqualToString:@"Discreet icon"]) {
-		UISwitch *s = [UISwitch new];
-		if (@available(iOS 10.3, *)) s.on = [UIApplication sharedApplication].alternateIconName != nil;
-		[s addTarget:self action:@selector(iconToggled:) forControlEvents:UIControlEventValueChanged];
-		cell.accessoryView = s;
-		cell.selectionStyle = UITableViewCellSelectionStyleNone;
+	} else if ([title isEqualToString:@"App icon"]) {
+		cell.detailTextLabel.text = [FGAppIconViewController currentName];
+	} else if ([title isEqualToString:@"Language"]) {
+		cell.detailTextLabel.text = [FGLanguage currentName];
 	} else if ([title isEqualToString:@"Sign out"]) {
 		cell.textLabel.textColor = [FGTheme danger];
 		cell.accessoryType = UITableViewCellAccessoryNone;
@@ -117,14 +115,23 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 
 - (void)lockToggled:(UISwitch *)s { [FGAppLock setEnabled:s.on]; }
 
-- (void)iconToggled:(UISwitch *)s {
-	if (@available(iOS 10.3, *)) {
-		[[UIApplication sharedApplication] setAlternateIconName:s.on ? @"Discreet" : nil completionHandler:^(NSError *error) {
-			dispatch_async(dispatch_get_main_queue(), ^{
-				if (error) { [FGUtil alert:self title:L(@"Icon not changed") message:error.localizedDescription]; [self.tableView reloadData]; }
-			});
-		}];
+- (void)pickLanguage {
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Language") message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+	NSMutableArray *list = [NSMutableArray arrayWithObject:@[@"", L(@"System")]];
+	[list addObjectsFromArray:[FGLanguage all]];
+	for (NSArray *l in list) {
+		BOOL on = [l[0] isEqualToString:[FGLanguage current]];
+		[a addAction:[UIAlertAction actionWithTitle:on ? [@"✓ " stringByAppendingString:l[1]] : l[1] style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+			[FGLanguage setCurrent:l[0]];
+			// The screens are built again in the new language.
+			FGAppDelegate *app = (FGAppDelegate *)[UIApplication sharedApplication].delegate;
+			[app showMain];
+			UITabBarController *tabs = (UITabBarController *)app.window.rootViewController;
+			if ([tabs isKindOfClass:[UITabBarController class]]) tabs.selectedIndex = 4;
+		}]];
 	}
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+	[FGActions present:a from:self];
 }
 
 - (void)clearCache {
@@ -139,9 +146,9 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	[FGUtil alert:self title:L(@"Cache cleared") message:[NSString stringWithFormat:L(@"%.1f MB freed."), size / 1048576.0]];
 }
 
-// Compares with the newest .ipa of the free-grind-retro release on GitHub.
+// Compares with the .ipa of the latest release on GitHub.
 - (void)checkUpdates {
-	NSURL *api = [NSURL URLWithString:@"https://api.github.com/repos/1992Ade/Versions_for_iOS12_Jailbreak_and_AppSync/releases/tags/free-grind-retro"];
+	NSURL *api = [NSURL URLWithString:@"https://api.github.com/repos/1992Ade/freegrindretro/releases/latest"];
 	NSString *current = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
 	[[[NSURLSession sharedSession] dataTaskWithURL:api completionHandler:^(NSData *data, NSURLResponse *r, NSError *e) {
 		NSDictionary *json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
@@ -205,7 +212,11 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	else if ([title isEqualToString:@"Display"]) vc = [[FGDisplaySettingsViewController alloc] initWithStyle:UITableViewStyleGrouped];
 	else if ([title isEqualToString:@"Clear image cache"]) { [self clearCache]; return; }
 	else if ([title isEqualToString:@"Check for updates"]) { [self checkUpdates]; return; }
-	else if ([title isEqualToString:@"Albums shared with me"]) vc = [[FGReceivedAlbumsViewController alloc] initWithStyle:UITableViewStylePlain];
+	else if ([title isEqualToString:@"Language"]) { [self pickLanguage]; return; }
+	else if ([title isEqualToString:@"Saved phrases"]) vc = [[FGPhrasesViewController alloc] initWithStyle:UITableViewStyleGrouped];
+	else if ([title isEqualToString:@"App icon"]) vc = [[FGAppIconViewController alloc] initWithCollectionViewLayout:[UICollectionViewFlowLayout new]];
+	else if ([title isEqualToString:@"Change password"]) vc = [[FGCredentialsViewController alloc] initForEmail:NO];
+	else if ([title isEqualToString:@"Change email"]) vc = [[FGCredentialsViewController alloc] initForEmail:YES];
 	else if ([title isEqualToString:@"My albums"]) vc = [[FGAlbumsViewController alloc] initWithStyle:UITableViewStylePlain];
 	else if ([title isEqualToString:@"Account & privacy"]) vc = [[FGAccountSettingsViewController alloc] initWithStyle:UITableViewStyleGrouped];
 	else if ([title isEqualToString:@"Blocked profiles"]) vc = [[FGBlockedViewController alloc] initWithStyle:UITableViewStylePlain];
@@ -307,7 +318,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	[tableView deselectRowAtIndexPath:indexPath animated:YES];
 	if (indexPath.row >= (NSInteger)self.fields.count) return;
 	NSArray *f = self.fields[indexPath.row];
-	UIAlertController *a = [UIAlertController alertControllerWithTitle:f[1] message:nil preferredStyle:UIAlertControllerStyleAlert];
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(f[1]) message:nil preferredStyle:UIAlertControllerStyleAlert];
 	[a addTextFieldWithConfigurationHandler:^(UITextField *t) {
 		t.text = [FGUtil str:[self currentValue:f[0]]];
 		if ([f[2] boolValue]) t.keyboardType = UIKeyboardTypeDecimalPad;
@@ -484,7 +495,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return self.albums.count; }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-	return self.albums.count ? nil : @"No albums yet.";
+	return self.albums.count ? nil : L(@"No albums yet.");
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -504,15 +515,30 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	NSDictionary *album = self.albums[indexPath.row];
 	NSString *albumId = [FGUtil str:album[@"albumId"]];
 	if (self.shareTarget) {
-		[FGAPI shareAlbum:albumId with:self.shareTarget completion:^(id j, NSInteger s, NSError *e) {
-			if (e) { [FGUtil alert:self title:L(@"Not shared") message:e.localizedDescription]; return; }
-			if (self.onShared) self.onShared();
-			[self.navigationController popViewControllerAnimated:YES];
-		}];
+		[self pickDuration:albumId];
 		return;
 	}
 	FGAlbumViewController *vc = [[FGAlbumViewController alloc] initWithAlbumId:albumId title:[FGUtil str:album[@"albumName"]] mine:YES];
 	[self.navigationController pushViewController:vc animated:YES];
+}
+
+- (void)pickDuration:(NSString *)albumId {
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Share for how long?") message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+	void (^done)(NSError *) = ^(NSError *e) {
+		if (e) { [FGUtil alert:self title:L(@"Not shared") message:e.localizedDescription]; return; }
+		if (self.onShared) self.onShared();
+		[self.navigationController popViewControllerAnimated:YES];
+	};
+	for (NSArray *d in @[@[@"INDEFINITE", @"Until I stop sharing"], @[@"ONCE", @"One view"], @[@"TEN_MINUTES", @"10 minutes"], @[@"ONE_HOUR", @"1 hour"], @[@"ONE_DAY", @"24 hours"]]) {
+		[a addAction:[UIAlertAction actionWithTitle:L(d[1]) style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+			[FGAPI shareAlbum:albumId with:self.shareTarget expiration:d[0] completion:^(id j, NSInteger s, NSError *e) { done(e); }];
+		}]];
+	}
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Stop sharing with this person") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
+		[FGAPI unshareAlbum:albumId with:self.shareTarget completion:^(id j, NSInteger s, NSError *e) { done(e); }];
+	}]];
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+	[FGActions present:a from:self];
 }
 
 - (BOOL)tableView:(UITableView *)tableView canEditRowAtIndexPath:(NSIndexPath *)indexPath { return !self.shareTarget; }
@@ -522,7 +548,9 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	NSString *albumId = [FGUtil str:album[@"albumId"]];
 	UITableViewRowAction *del = [UITableViewRowAction rowActionWithStyle:UITableViewRowActionStyleDestructive title:L(@"Delete")
 		handler:^(UITableViewRowAction *a, NSIndexPath *ip) {
-		[FGAPI deleteAlbum:albumId completion:^(id j, NSInteger s, NSError *e) { [self load]; }];
+		[FGActions confirm:L(@"Delete this album?") message:nil button:L(@"Delete") from:self action:^{
+			[FGAPI deleteAlbum:albumId completion:^(id j, NSInteger s, NSError *e) { [self load]; }];
+		}];
 	}];
 	UITableViewRowAction *rename = [UITableViewRowAction rowActionWithStyle:UITableViewRowActionStyleNormal title:L(@"Rename")
 		handler:^(UITableViewRowAction *a, NSIndexPath *ip) {
@@ -542,7 +570,8 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 
 #pragma mark - Album content (mine or shared with me)
 
-@interface FGAlbumViewController () <UIImagePickerControllerDelegate, UINavigationControllerDelegate>
+@interface FGAlbumViewController ()
+@property (nonatomic, strong) NSMutableSet<NSString *> *picked;   // selection, my albums only
 @property (nonatomic, copy) NSString *albumId;
 @property (nonatomic) BOOL mine;
 @property (nonatomic, strong) NSArray *content;
@@ -572,9 +601,8 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	layout.minimumInteritemSpacing = 4;
 	layout.minimumLineSpacing = 4;
 	layout.sectionInset = UIEdgeInsetsMake(4, 4, 4, 4);
-	if (self.mine) {
-		self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd target:self action:@selector(add)];
-	}
+	self.picked = [NSMutableSet set];
+	[self refreshBar];
 	self.empty = [FGTheme label:15 weight:UIFontWeightRegular color:[FGTheme muted]];
 	self.empty.textAlignment = NSTextAlignmentCenter;
 	self.empty.numberOfLines = 0;
@@ -587,8 +615,64 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	[self load];
 }
 
+// Mine: add and select. Someone else's: their conversation and their profile.
+- (void)refreshBar {
+	if (self.mine) {
+		if (self.isEditing) {
+			UIBarButtonItem *trash = [[UIBarButtonItem alloc] initWithImage:[FGIcons trash] style:UIBarButtonItemStylePlain target:self action:@selector(removePicked)];
+			trash.tintColor = [FGTheme danger];
+			trash.enabled = self.picked.count > 0;
+			trash.accessibilityLabel = L(@"Remove from album");
+			self.navigationItem.rightBarButtonItems = @[[[UIBarButtonItem alloc] initWithTitle:L(@"Done") style:UIBarButtonItemStyleDone target:self action:@selector(toggleSelect)], trash];
+		} else {
+			self.navigationItem.rightBarButtonItems = @[
+				[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd target:self action:@selector(add)],
+				[[UIBarButtonItem alloc] initWithTitle:L(@"Select") style:UIBarButtonItemStylePlain target:self action:@selector(toggleSelect)]];
+		}
+		return;
+	}
+	if (!self.ownerId.length) return;
+	UIBarButtonItem *chat = [[UIBarButtonItem alloc] initWithImage:[FGIcons bubble] style:UIBarButtonItemStylePlain target:self action:@selector(openChat)];
+	chat.accessibilityLabel = L(@"Chat");
+	UIBarButtonItem *person = [[UIBarButtonItem alloc] initWithImage:[FGIcons person] style:UIBarButtonItemStylePlain target:self action:@selector(openOwner)];
+	person.accessibilityLabel = L(@"Profile");
+	self.navigationItem.rightBarButtonItems = @[chat, person];
+}
+
+- (void)openChat { [FGActions openChat:self.navigationController profile:self.ownerId name:self.ownerName]; }
+- (void)openOwner { [FGActions openProfile:self.navigationController profile:self.ownerId]; }
+
+- (void)toggleSelect {
+	[self setEditing:!self.isEditing animated:YES];
+	[self.picked removeAllObjects];
+	[self refreshBar];
+	[self.collectionView reloadData];
+}
+
+- (void)removePicked {
+	NSArray *ids = self.picked.allObjects;
+	[FGActions confirm:[NSString stringWithFormat:L(@"Remove %lu item(s) from the album?"), (unsigned long)ids.count] message:nil button:L(@"Remove") from:self action:^{
+		dispatch_group_t group = dispatch_group_create();
+		__block NSInteger failures = 0;
+		for (NSString *contentId in ids) {
+			dispatch_group_enter(group);
+			[FGAPI deleteAlbumContent:self.albumId contentId:contentId completion:^(id j, NSInteger s, NSError *e) {
+				if (e) failures++;
+				dispatch_group_leave(group);
+			}];
+		}
+		dispatch_group_notify(group, dispatch_get_main_queue(), ^{
+			if (failures) [FGUtil alert:self title:[NSString stringWithFormat:L(@"%ld failed"), (long)failures] message:nil];
+			if (self.isEditing) [self toggleSelect];
+			[self load];
+		});
+	}];
+}
+
 - (void)load {
 	FGJSONBlock done = ^(id json, NSInteger s, NSError *e) {
+		// Taken back or expired: the shared albums list must drop it.
+		if (!self.mine && (s == 403 || s == 404)) [[NSNotificationCenter defaultCenter] postNotificationName:FGAlbumsChangedNotification object:nil];
 		NSArray *content = [FGUtil value:json path:@"content"];
 		self.content = FGDicts(content);
 		if (e) self.empty.text = s == 403 ? L(@"This album is no longer shared with you.") : e.localizedDescription;
@@ -629,11 +713,22 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	NSDictionary *c = self.content[ip.item];
 	[iv fg_setURL:[self thumb:c] placeholder:nil];
 	[cell.contentView viewWithTag:8].hidden = ![[FGUtil str:c[@"contentType"]] hasPrefix:@"video"];
+	BOOL on = self.isEditing && [self.picked containsObject:[FGUtil str:c[@"contentId"]]];
+	iv.alpha = self.isEditing && !on ? 0.5 : 1;
+	iv.layer.borderWidth = on ? 3 : 0;
+	iv.layer.borderColor = [FGTheme accent].CGColor;
 	return cell;
 }
 
 - (void)collectionView:(UICollectionView *)cv didSelectItemAtIndexPath:(NSIndexPath *)ip {
 	NSDictionary *c = self.content[ip.item];
+	if (self.isEditing) {
+		NSString *contentId = [FGUtil str:c[@"contentId"]];
+		[self.picked containsObject:contentId] ? [self.picked removeObject:contentId] : [self.picked addObject:contentId];
+		[self refreshBar];
+		[UIView performWithoutAnimation:^{ [cv reloadItemsAtIndexPaths:@[ip]]; }];
+		return;
+	}
 	if ([[FGUtil str:c[@"contentType"]] hasPrefix:@"video"]) {
 		NSString *url = [FGUtil str:c[@"url"]];
 		if (!url.length) return;
@@ -680,22 +775,21 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 - (UIViewController *)documentInteractionControllerViewControllerForPreview:(UIDocumentInteractionController *)controller { return self; }
 
 - (void)add {
-	UIImagePickerController *p = [UIImagePickerController new];
-	p.sourceType = UIImagePickerControllerSourceTypePhotoLibrary;
-	p.delegate = self;
-	[self presentViewController:p animated:YES completion:nil];
+	[FGLibraryPicker presentFrom:self limit:FGMaxPhotos completion:^(NSArray<NSData *> *jpegs) { [self upload:jpegs]; }];
 }
 
-- (void)imagePickerController:(UIImagePickerController *)picker didFinishPickingMediaWithInfo:(NSDictionary *)info {
-	[picker dismissViewControllerAnimated:YES completion:nil];
-	UIImage *image = info[UIImagePickerControllerOriginalImage];
-	if (!image) return;
-	NSString *title = self.title;
-	self.title = L(@"Uploading…");
-	[FGAPI addImage:UIImageJPEGRepresentation(FGScaled(image, 1600), 0.88) toAlbum:self.albumId completion:^(id j, NSInteger s, NSError *e) {
-		self.title = title;
-		if (e) [FGUtil alert:self title:L(@"Upload failed") message:e.localizedDescription];
-		[self load];
+// One after the other, so the photos keep their order.
+- (void)upload:(NSArray<NSData *> *)jpegs {
+	if (!jpegs.count) { self.navigationItem.prompt = nil; [self load]; return; }
+	self.navigationItem.prompt = [NSString stringWithFormat:L(@"Uploading… %lu left"), (unsigned long)jpegs.count];
+	[FGAPI addImage:jpegs.firstObject toAlbum:self.albumId completion:^(id j, NSInteger s, NSError *e) {
+		if (e) {
+			self.navigationItem.prompt = nil;
+			[FGUtil alert:self title:L(@"Upload failed") message:e.localizedDescription];
+			[self load];
+			return;
+		}
+		[self upload:[jpegs subarrayWithRange:NSMakeRange(1, jpegs.count - 1)]];
 	}];
 }
 
@@ -704,6 +798,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 #pragma mark - Photo viewer
 
 @interface FGPhotoViewer () <UIScrollViewDelegate>
+@property (nonatomic, strong) UIImage *image;
 @property (nonatomic, strong) NSArray<NSString *> *urls;
 @property (nonatomic) NSInteger index;
 @property (nonatomic) BOOL allowSave;
@@ -720,6 +815,11 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		_allowSave = allowSave;
 		self.modalPresentationStyle = UIModalPresentationFullScreen;
 	}
+	return self;
+}
+
+- (instancetype)initWithImage:(UIImage *)image {
+	if ((self = [self initWithURLs:@[@""] index:0 allowSave:NO])) _image = image;
 	return self;
 }
 
@@ -743,7 +843,8 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		UIImageView *iv = [[UIImageView alloc] initWithFrame:z.bounds];
 		iv.contentMode = UIViewContentModeScaleAspectFit;
 		iv.tag = 1;
-		[iv fg_setURL:self.urls[i] placeholder:nil];
+		if (self.image) iv.image = self.image;
+		else [iv fg_setURL:self.urls[i] placeholder:nil];
 		[z addSubview:iv];
 		[self.pages addSubview:z];
 		[self.zooms addObject:z];
@@ -797,6 +898,196 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 			}];
 		});
 	}];
+}
+
+@end
+
+#pragma mark - App icon
+
+@implementation FGAppIconViewController
+
+// Alternate icon name, label. The first is the original; "Discreet" is this
+// app's own; the others come from Open Grind (credits in the README).
++ (NSArray<NSArray<NSString *> *> *)icons {
+	return @[@[@"", @"Free Grind"], @[@"Discreet", @"Discreet"],
+		@[@"disguise-open-back-door", @"Open Back Door"],
+		@[@"disguise-navigaitor", @"Navigaitor"],
+		@[@"disguise-papizza", @"papizza"],
+		@[@"disguise-hook-app", @"Hook App"],
+		@[@"disguise-bus-sy", @"Bus.sy"],
+		@[@"disguise-food-amarelo", @"Food Amarelo"],
+		@[@"disguise-kvirchat", @"KVirChat"],
+		@[@"disguise-vibrogym", @"VibroGym"],
+		@[@"disguise-taps24", @"Taps24"],
+		@[@"disguise-sosim-settings", @"soSim settings"],
+		@[@"disguise-cogsoccer", @"CogSoccer"],
+		@[@"disguise-cornball", @"Cornball"],
+		@[@"disguise-peaches-online", @"Peaches Online"],
+		@[@"disguise-myeggplants", @"MyEggplants"],
+		@[@"disguise-picdictionary", @"PicDictionary"],
+		@[@"disguise-hayman", @"HayMan"],
+		@[@"disguise-pasact", @"PASACT"],
+		@[@"disguise-blow-today", @"Blow Today"],
+		@[@"disguise-greener", @"Greener"],
+		@[@"disguise-catfishers", @"CatFishers"],
+		@[@"disguise-bible", @"Bible"],
+		@[@"disguise-grindle", @"grindle"]];
+}
+
++ (NSString *)currentName {
+	NSString *now = [UIApplication sharedApplication].alternateIconName ?: @"";
+	for (NSArray *i in [self icons]) if ([i[0] isEqualToString:now]) return L(i[1]);
+	return @"";
+}
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.title = L(@"App icon");
+	self.collectionView.backgroundColor = [FGTheme background];
+	self.collectionView.alwaysBounceVertical = YES;
+	[self.collectionView registerClass:[UICollectionViewCell class] forCellWithReuseIdentifier:@"i"];
+	[self.collectionView registerClass:[UICollectionReusableView class] forSupplementaryViewOfKind:UICollectionElementKindSectionHeader withReuseIdentifier:@"h"];
+	UICollectionViewFlowLayout *layout = (UICollectionViewFlowLayout *)self.collectionViewLayout;
+	layout.itemSize = CGSizeMake(floor(([UIScreen mainScreen].bounds.size.width - 32) / 4), 98);
+	layout.minimumInteritemSpacing = 0;
+	layout.minimumLineSpacing = 10;
+	layout.sectionInset = UIEdgeInsetsMake(8, 16, 20, 16);
+	layout.headerReferenceSize = CGSizeMake(100, 54);
+}
+
+- (UICollectionReusableView *)collectionView:(UICollectionView *)cv viewForSupplementaryElementOfKind:(NSString *)kind atIndexPath:(NSIndexPath *)ip {
+	UICollectionReusableView *v = [cv dequeueReusableSupplementaryViewOfKind:kind withReuseIdentifier:@"h" forIndexPath:ip];
+	UILabel *l = [v viewWithTag:5];
+	if (!l) {
+		l = [[UILabel alloc] initWithFrame:CGRectMake(16, 6, cv.bounds.size.width - 32, 44)];
+		l.tag = 5;
+		l.numberOfLines = 0;
+		l.font = [UIFont systemFontOfSize:13];
+		l.textColor = [FGTheme muted];
+		[v addSubview:l];
+	}
+	l.text = L(@"iOS only lets an app change its picture: the name under the icon stays Free Grind.");
+	return v;
+}
+
+- (NSInteger)collectionView:(UICollectionView *)cv numberOfItemsInSection:(NSInteger)section { return [FGAppIconViewController icons].count; }
+
+- (UICollectionViewCell *)collectionView:(UICollectionView *)cv cellForItemAtIndexPath:(NSIndexPath *)ip {
+	UICollectionViewCell *cell = [cv dequeueReusableCellWithReuseIdentifier:@"i" forIndexPath:ip];
+	UIImageView *iv = [cell.contentView viewWithTag:7];
+	UILabel *l = [cell.contentView viewWithTag:8];
+	CGFloat w = cell.contentView.bounds.size.width;
+	if (!iv) {
+		iv = [[UIImageView alloc] initWithFrame:CGRectMake((w - 60) / 2, 4, 60, 60)];
+		iv.tag = 7;
+		iv.layer.cornerRadius = 13.5;
+		iv.clipsToBounds = YES;
+		[cell.contentView addSubview:iv];
+		l = [[UILabel alloc] initWithFrame:CGRectMake(1, 68, w - 2, 28)];
+		l.tag = 8;
+		l.numberOfLines = 2;
+		l.font = [UIFont systemFontOfSize:11];
+		l.textAlignment = NSTextAlignmentCenter;
+		[cell.contentView addSubview:l];
+	}
+	NSArray *icon = [FGAppIconViewController icons][ip.item];
+	NSString *file = [icon[0] length] == 0 ? @"AppIcon60x60" : [icon[0] isEqualToString:@"Discreet"] ? @"Discreet60x60" : icon[0];
+	iv.image = [UIImage imageNamed:file];
+	BOOL on = [icon[0] isEqualToString:[UIApplication sharedApplication].alternateIconName ?: @""];
+	iv.layer.borderWidth = on ? 3 : 0;
+	iv.layer.borderColor = [FGTheme accent].CGColor;
+	l.text = L(icon[1]);
+	l.textColor = on ? [FGTheme accent] : [FGTheme muted];
+	return cell;
+}
+
+- (void)collectionView:(UICollectionView *)cv didSelectItemAtIndexPath:(NSIndexPath *)ip {
+	NSString *name = [FGAppIconViewController icons][ip.item][0];
+	[[UIApplication sharedApplication] setAlternateIconName:name.length ? name : nil completionHandler:^(NSError *error) {
+		dispatch_async(dispatch_get_main_queue(), ^{
+			if (error) [FGUtil alert:self title:L(@"Icon not changed") message:error.localizedDescription];
+			[cv reloadData];
+		});
+	}];
+}
+
+@end
+
+#pragma mark - Change password or email
+
+@interface FGCredentialsViewController ()
+@property (nonatomic) BOOL forEmail;
+@property (nonatomic, strong) NSArray<UITextField *> *fields;
+@end
+
+@implementation FGCredentialsViewController
+
+- (instancetype)initForEmail:(BOOL)email {
+	if ((self = [super initWithStyle:UITableViewStyleGrouped])) _forEmail = email;
+	return self;
+}
+
+- (UITextField *)field:(NSString *)placeholder secret:(BOOL)secret {
+	UITextField *f = [FGTheme field:placeholder];
+	f.translatesAutoresizingMaskIntoConstraints = YES;
+	f.secureTextEntry = secret;
+	f.autocorrectionType = UITextAutocorrectionTypeNo;
+	f.autocapitalizationType = UITextAutocapitalizationTypeNone;
+	if (!secret) f.keyboardType = UIKeyboardTypeEmailAddress;
+	return f;
+}
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.title = self.forEmail ? L(@"Change email") : L(@"Change password");
+	self.tableView.backgroundColor = [FGTheme background];
+	self.tableView.rowHeight = 56;
+	self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
+	self.fields = self.forEmail
+		? @[[self field:L(@"New email") secret:NO], [self field:L(@"Password") secret:YES]]
+		: @[[self field:L(@"Email of the account") secret:NO], [self field:L(@"Current password") secret:YES], [self field:L(@"New password") secret:YES], [self field:L(@"New password again") secret:YES]];
+	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemSave target:self action:@selector(save)];
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return self.fields.count; }
+
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+	return L(@"For accounts that sign in with an email and a password. An account opened with Google, Apple or Facebook has no Grindr password.");
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)ip {
+	UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+	cell.backgroundColor = [UIColor clearColor];
+	cell.selectionStyle = UITableViewCellSelectionStyleNone;
+	UITextField *f = self.fields[ip.row];
+	f.frame = CGRectInset(cell.contentView.bounds, 14, 0);
+	f.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+	cell.contentView.layoutMargins = UIEdgeInsetsZero;
+	[cell.contentView addSubview:f];
+	return cell;
+}
+
+- (void)save {
+	for (UITextField *f in self.fields) if (!f.text.length) { [f becomeFirstResponder]; return; }
+	NSString *email = [self.fields[0].text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+	NSString *next = self.forEmail ? self.fields[1].text : self.fields[2].text;
+	if (!self.forEmail && ![next isEqualToString:self.fields[3].text]) { [FGUtil alert:self title:L(@"The two new passwords differ") message:nil]; return; }
+	[self.view endEditing:YES];
+	UIBarButtonItem *button = self.navigationItem.rightBarButtonItem;
+	button.enabled = NO;
+	FGJSONBlock done = ^(id json, NSInteger status, NSError *e) {
+		if (e) { button.enabled = YES; [FGUtil alert:self title:L(@"Not saved") message:e.localizedDescription]; return; }
+		// Sign in again so this iPhone keeps a valid session.
+		[[FGCore shared] signInEmail:email password:next completion:^(NSDictionary *result) {
+			button.enabled = YES;
+			UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Saved")
+				message:FGFlag(result[@"ok"]) ? nil : L(@"The change is done. If the app stops responding, sign out and sign in again.") preferredStyle:UIAlertControllerStyleAlert];
+			[a addAction:[UIAlertAction actionWithTitle:L(@"OK") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self.navigationController popViewControllerAnimated:YES]; }]];
+			[self presentViewController:a animated:YES completion:nil];
+		}];
+	};
+	if (self.forEmail) [FGAPI changeEmail:email password:next completion:done];
+	else [FGAPI changePassword:self.fields[1].text to:next completion:done];
 }
 
 @end

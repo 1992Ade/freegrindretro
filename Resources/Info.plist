@@ -10,8 +10,8 @@
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundleName</key><string>FreeGrindRetro</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>1.2.1</string>
-	<key>CFBundleVersion</key><string>4</string>
+	<key>CFBundleShortVersionString</key><string>1.3</string>
+	<key>CFBundleVersion</key><string>5</string>
 	<key>CFBundleIcons</key>
 	<dict>
 		<key>CFBundlePrimaryIcon</key>
@@ -25,6 +25,28 @@
 		</dict>
 		<key>CFBundleAlternateIcons</key>
 		<dict>
+			<key>disguise-open-back-door</key><dict><key>CFBundleIconFiles</key><array><string>disguise-open-back-door</string></array></dict>
+			<key>disguise-navigaitor</key><dict><key>CFBundleIconFiles</key><array><string>disguise-navigaitor</string></array></dict>
+			<key>disguise-papizza</key><dict><key>CFBundleIconFiles</key><array><string>disguise-papizza</string></array></dict>
+			<key>disguise-hook-app</key><dict><key>CFBundleIconFiles</key><array><string>disguise-hook-app</string></array></dict>
+			<key>disguise-bus-sy</key><dict><key>CFBundleIconFiles</key><array><string>disguise-bus-sy</string></array></dict>
+			<key>disguise-food-amarelo</key><dict><key>CFBundleIconFiles</key><array><string>disguise-food-amarelo</string></array></dict>
+			<key>disguise-kvirchat</key><dict><key>CFBundleIconFiles</key><array><string>disguise-kvirchat</string></array></dict>
+			<key>disguise-vibrogym</key><dict><key>CFBundleIconFiles</key><array><string>disguise-vibrogym</string></array></dict>
+			<key>disguise-taps24</key><dict><key>CFBundleIconFiles</key><array><string>disguise-taps24</string></array></dict>
+			<key>disguise-sosim-settings</key><dict><key>CFBundleIconFiles</key><array><string>disguise-sosim-settings</string></array></dict>
+			<key>disguise-cogsoccer</key><dict><key>CFBundleIconFiles</key><array><string>disguise-cogsoccer</string></array></dict>
+			<key>disguise-cornball</key><dict><key>CFBundleIconFiles</key><array><string>disguise-cornball</string></array></dict>
+			<key>disguise-peaches-online</key><dict><key>CFBundleIconFiles</key><array><string>disguise-peaches-online</string></array></dict>
+			<key>disguise-myeggplants</key><dict><key>CFBundleIconFiles</key><array><string>disguise-myeggplants</string></array></dict>
+			<key>disguise-picdictionary</key><dict><key>CFBundleIconFiles</key><array><string>disguise-picdictionary</string></array></dict>
+			<key>disguise-hayman</key><dict><key>CFBundleIconFiles</key><array><string>disguise-hayman</string></array></dict>
+			<key>disguise-pasact</key><dict><key>CFBundleIconFiles</key><array><string>disguise-pasact</string></array></dict>
+			<key>disguise-blow-today</key><dict><key>CFBundleIconFiles</key><array><string>disguise-blow-today</string></array></dict>
+			<key>disguise-greener</key><dict><key>CFBundleIconFiles</key><array><string>disguise-greener</string></array></dict>
+			<key>disguise-catfishers</key><dict><key>CFBundleIconFiles</key><array><string>disguise-catfishers</string></array></dict>
+			<key>disguise-bible</key><dict><key>CFBundleIconFiles</key><array><string>disguise-bible</string></array></dict>
+			<key>disguise-grindle</key><dict><key>CFBundleIconFiles</key><array><string>disguise-grindle</string></array></dict>
 			<key>Discreet</key>
 			<dict>
 				<key>CFBundleIconFiles</key><array><string>Discreet60x60</string></array>

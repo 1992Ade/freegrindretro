@@ -4,6 +4,7 @@
 NSString *const FGWSEventNotification = @"FGWSEventNotification";
 NSString *const FGSignedOutNotification = @"FGSignedOutNotification";
 NSString *const FGInboxChangedNotification = @"FGInboxChangedNotification";
+NSString *const FGAlbumsChangedNotification = @"FGAlbumsChangedNotification";
 
 static NSString *FGTake(char *raw) {
 	if (!raw) return @"";
@@ -63,6 +64,7 @@ static void FGEventTrampoline(const char *type, const char *json, void *ctx) {
 }
 
 - (void)handleEvent:(NSString *)type payload:(id)payload {
+	[FGJournal record:type payload:payload];
 	if ([type isEqualToString:@"fg.ws_state"]) {
 		self.wsConnected = FGFlag(payload[@"connected"]);
 	} else if ([type isEqualToString:@"fg.signed_out"] || [type isEqualToString:@"fg.banned"]) {
@@ -128,6 +130,14 @@ static void FGEventTrampoline(const char *type, const char *json, void *ctx) {
 	NSString *bodyText = body ? [FGUtil jsonString:body] : nil;
 	dispatch_async(self.queue, ^{
 		NSString *text = FGTake(fg_request(method.UTF8String, path.UTF8String, bodyText.UTF8String));
+		[self finish:text completion:completion];
+	});
+}
+
+- (void)publicRequest:(NSString *)method path:(NSString *)path body:(id)body completion:(FGJSONBlock)completion {
+	NSString *bodyText = body ? [FGUtil jsonString:body] : nil;
+	dispatch_async(self.queue, ^{
+		NSString *text = FGTake(fg_request_public(method.UTF8String, path.UTF8String, bodyText.UTF8String));
 		[self finish:text completion:completion];
 	});
 }

@@ -39,7 +39,7 @@
 						if (input && typeof input === "object" && input.headers) {
 							input.headers.forEach((value, key) => headers.set(key, value));
 						}
-						if (init?.headers) {
+						if (init && init.headers) {   // no "?.": iOS 12 and 13.0-13.3 reject the whole script
 							new Headers(init.headers).forEach((value, key) =>
 								headers.set(key, value),
 							);

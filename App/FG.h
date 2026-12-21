@@ -5,16 +5,22 @@
 
 // User-facing text: the English string is the key; translations live in
 // Resources/<lang>.lproj/Localizable.strings (en fr de es it pt ru zh-Hans).
-#define L(s) NSLocalizedString(s, nil)
+// The language is the one chosen in Me, else the iPhone's, else English.
+#define L(s) FGLocalized(s)
 
 NS_ASSUME_NONNULL_BEGIN
+
+NSString *FGLocalized(NSString *key);
 
 typedef void (^FGJSONBlock)(id _Nullable json, NSInteger status, NSError *_Nullable error);
 typedef void (^FGDoneBlock)(NSError *_Nullable error);
 
+static const NSUInteger FGMaxPhotos = 10;           // photos sent at once
+
 extern NSString *const FGWSEventNotification;      // userInfo: type, payload
 extern NSString *const FGSignedOutNotification;
 extern NSString *const FGInboxChangedNotification;
+extern NSString *const FGAlbumsChangedNotification;   // a shared album expired, was revoked or removed
 
 #pragma mark - Theme
 
@@ -78,11 +84,74 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 - (void)signInProvider:(NSString *)provider token:(NSString *)token completion:(void (^)(NSDictionary *result))completion;
 - (void)signOut;
 - (void)request:(NSString *)method path:(NSString *)path body:(nullable id)body completion:(FGJSONBlock)completion;
+// Without the session (signed out).
+- (void)publicRequest:(NSString *)method path:(NSString *)path body:(nullable id)body completion:(FGJSONBlock)completion;
 - (void)upload:(NSString *)path method:(NSString *)method contentType:(NSString *)type data:(NSData *)data signed:(BOOL)sign completion:(FGJSONBlock)completion;
 - (void)fetchMedia:(NSString *)url video:(BOOL)video completion:(void (^)(NSData *_Nullable data))completion;
 - (BOOL)sendCommand:(NSString *)type ref:(NSString *)ref payload:(id)payload;
 - (void)setActive:(BOOL)active;
 - (NSDictionary *)versions;
+@end
+
+#pragma mark - Shared pieces (FGKit.m)
+
+@interface FGLanguage : NSObject
++ (NSArray<NSArray<NSString *> *> *)all;   // code, name
++ (NSString *)current;                     // "" = follow the iPhone
++ (void)setCurrent:(NSString *)code;
++ (NSString *)currentName;
++ (NSString *)code;                        // language in use
+@end
+
+// Row with a round picture (always 56 pt), title, detail, unread badge and an
+// optional square photo on the right. The picture has its own tap.
+@interface FGRowCell : UITableViewCell
+@property (nonatomic, strong, readonly) UIImageView *picture;
+@property (nonatomic, strong, readonly) UIView *online;
+@property (nonatomic, strong, readonly) UILabel *title;
+@property (nonatomic, strong, readonly) UILabel *detail;
+@property (nonatomic, strong, readonly) UILabel *badge;
+@property (nonatomic, strong, readonly) UIImageView *media;
+@property (nonatomic, copy, nullable) void (^onPicture)(void);
+@property (nonatomic, copy, nullable) void (^onMedia)(void);
++ (instancetype)dequeue:(UITableView *)table;
++ (CGFloat)heightForDetail:(NSString *)detail width:(CGFloat)width media:(BOOL)media;
+@end
+
+// Horizontal bar of filters: {icon, title, on, label}.
+@interface FGChipBar : UIView
+@property (nonatomic, copy) NSArray<NSDictionary *> *chips;
+@property (nonatomic, copy, nullable) void (^onTap)(NSInteger index);
+@end
+
+@interface FGActions : NSObject
++ (void)openChat:(nullable UINavigationController *)nav profile:(NSString *)profileId name:(nullable NSString *)name;
++ (void)openProfile:(nullable UINavigationController *)nav profile:(NSString *)profileId;
++ (void)present:(UIAlertController *)alert from:(UIViewController *)vc;
++ (void)confirm:(NSString *)title message:(nullable NSString *)message button:(NSString *)button from:(UIViewController *)vc action:(void (^)(void))action;
++ (void)block:(NSString *)profileId name:(nullable NSString *)name from:(UIViewController *)vc done:(nullable void (^)(void))done;
++ (void)hide:(NSString *)profileId from:(UIViewController *)vc;
++ (void)report:(NSString *)profileId from:(UIViewController *)vc;
+@end
+
+@interface FGPhrases : NSObject
++ (NSArray<NSString *> *)all;
++ (void)save:(NSArray<NSString *> *)list;
++ (void)add:(NSString *)phrase;
+@end
+
+@interface FGPhrasesViewController : UITableViewController
+@property (nonatomic, copy, nullable) void (^onPick)(NSString *phrase);
+@end
+
+@interface FGLibraryPicker : UICollectionViewController
++ (void)presentFrom:(UIViewController *)vc limit:(NSInteger)limit completion:(void (^)(NSArray<NSData *> *jpegs))completion;
+@end
+
+@interface FGJournal : NSObject
++ (void)record:(NSString *)type payload:(nullable id)payload;
++ (NSArray<NSString *> *)lines;
++ (void)clear;
 @end
 
 #pragma mark - Images
@@ -151,6 +220,8 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 + (void)report:(NSString *)profileId reason:(NSString *)reason comment:(NSString *)comment completion:(FGJSONBlock)completion;
 + (void)sharedAlbumsOf:(NSString *)profileId completion:(FGJSONBlock)completion;
 + (void)albumsSharedWithMe:(FGJSONBlock)completion;
++ (void)message:(NSString *)messageId in:(NSString *)conversationId completion:(FGJSONBlock)completion;
++ (void)receivedPhotos:(NSString *)conversationId completion:(FGJSONBlock)completion;
 + (void)removeShareFromMe:(NSString *)albumId completion:(FGJSONBlock)completion;
 + (void)openAlbum:(NSString *)albumId completion:(FGJSONBlock)completion;
 + (void)myAlbums:(FGJSONBlock)completion;
@@ -159,11 +230,12 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 + (void)deleteAlbum:(NSString *)albumId completion:(FGJSONBlock)completion;
 + (void)deleteAlbumContent:(NSString *)albumId contentId:(NSString *)contentId completion:(FGJSONBlock)completion;
 + (void)addImage:(NSData *)jpeg toAlbum:(NSString *)albumId completion:(FGJSONBlock)completion;
-+ (void)shareAlbum:(NSString *)albumId with:(NSString *)profileId completion:(FGJSONBlock)completion;
+// expiration: INDEFINITE, ONCE, TEN_MINUTES, ONE_HOUR, ONE_DAY
++ (void)shareAlbum:(NSString *)albumId with:(NSString *)profileId expiration:(NSString *)expiration completion:(FGJSONBlock)completion;
 + (void)unshareAlbum:(NSString *)albumId with:(NSString *)profileId completion:(FGJSONBlock)completion;
 + (void)uploadProfilePhoto:(NSData *)jpeg completion:(FGJSONBlock)completion;
 + (void)saveProfilePhotos:(NSArray<NSString *> *)hashes completion:(FGJSONBlock)completion;
-+ (void)rightNowFeed:(FGJSONBlock)completion;
++ (void)rightNowFeed:(NSDictionary *)filters completion:(FGJSONBlock)completion;
 + (void)activeRightNowPost:(FGJSONBlock)completion;
 + (void)createRightNowPost:(NSDictionary *)post completion:(FGJSONBlock)completion;
 + (void)updateRightNowPost:(NSString *)postId changes:(NSDictionary *)changes completion:(FGJSONBlock)completion;
@@ -173,6 +245,9 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 + (void)placesSearch:(NSString *)query completion:(FGJSONBlock)completion;
 + (void)settings:(FGJSONBlock)completion;
 + (void)putSettings:(NSDictionary *)settings completion:(FGJSONBlock)completion;
++ (void)changePassword:(NSString *)oldPassword to:(NSString *)newPassword completion:(FGJSONBlock)completion;
++ (void)changeEmail:(NSString *)newEmail password:(NSString *)password completion:(FGJSONBlock)completion;
++ (void)forgotPassword:(NSString *)email completion:(FGJSONBlock)completion;   // works signed out
 @end
 
 #pragma mark - Notifications (background fetch → local notifications)
@@ -217,10 +292,21 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 - (instancetype)initWithProfileId:(NSString *)profileId;
 @end
 
+// Messages tab: conversations and albums shared with me.
+@interface FGMessagesViewController : UIViewController
+@end
+
 @interface FGInboxViewController : UITableViewController
+@property (nonatomic, readonly) BOOL selecting;
+- (void)toggleSelect;
+@end
+
+@interface FGSharedAlbumsViewController : UICollectionViewController
+- (void)toggleSelect;
 @end
 
 @interface FGChatViewController : UIViewController
+@property (nonatomic, copy, readonly) NSString *profileId;
 - (instancetype)initWithConversationId:(nullable NSString *)conversationId profileId:(NSString *)profileId name:(nullable NSString *)name;
 @end
 
@@ -247,10 +333,9 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 
 @interface FGAlbumViewController : UICollectionViewController
 - (instancetype)initWithAlbumId:(NSString *)albumId title:(nullable NSString *)title mine:(BOOL)mine;
-@end
-
-// Albums others shared with me (Free Grind feature).
-@interface FGReceivedAlbumsViewController : UITableViewController
+// Someone else's album: shortcuts to the conversation and the profile.
+@property (nonatomic, copy, nullable) NSString *ownerId;
+@property (nonatomic, copy, nullable) NSString *ownerName;
 @end
 
 @interface FGBlockedViewController : UITableViewController
@@ -267,6 +352,7 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 + (NSDictionary *)currentFilters;          // cascade query parameters
 + (NSMutableDictionary *)stored;            // raw stored filters
 + (void)store:(NSDictionary *)filters;
++ (NSArray *)lists;                         // key, title, options (value, label)
 @end
 
 // Multi-choice list (genders, positions, tribes…).
@@ -275,14 +361,14 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 	onChange:(void (^)(NSArray *selected))onChange;
 @end
 
-// Profile search by ID and raw API requests.
+// Command center, as in Open Grind: #ID profile, ?filters, /screen, @geohash.
 @interface FGTerminalViewController : UIViewController
 @end
 
 // "Private photos": Grindr's chat media drawer, synced with the account.
 // In picker mode, tapping a photo sends it in the chat.
 @interface FGPrivatePhotosViewController : UICollectionViewController
-@property (nonatomic, copy, nullable) void (^onPick)(NSDictionary *media, BOOL viewOnce);
+@property (nonatomic, copy, nullable) void (^onPick)(NSArray<NSDictionary *> *media, BOOL viewOnce);
 @end
 
 @interface FGHiddenViewController : UITableViewController
@@ -293,12 +379,25 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 
 // Small icons drawn in code (no SF Symbols on iOS 12).
 @interface FGIcons : NSObject
-+ (UIImage *)pin;
++ (UIImage *)pin;                          // location
 + (UIImage *)sliders;
 + (UIImage *)terminal;
++ (UIImage *)up;
++ (UIImage *)bubble;
++ (UIImage *)person;
++ (UIImage *)pushpin:(BOOL)crossed;
++ (UIImage *)bell:(BOOL)crossed;
++ (UIImage *)trash;
 + (UIImage *)star:(BOOL)filled;
 + (UIImage *)dot:(UIColor *)color;
-+ (UIImage *)bolt:(UIColor *)color;
++ (UIImage *)hiddenPhoto;
++ (UIImage *)jet:(nullable UIColor *)color;   // Right Now
++ (UIImage *)envelope:(UIColor *)color;   // unread
++ (UIImage *)checks:(UIColor *)color;     // read by the other person
++ (UIImage *)house:(UIColor *)color;      // can host
++ (UIImage *)slidersColored:(UIColor *)color;
++ (UIColor *)rightNowColor;
++ (UIColor *)readColor;
 @end
 
 // Optional app lock (Touch ID / passcode) when the app comes back.
@@ -328,7 +427,22 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 - (instancetype)initWithCompletion:(void (^)(NSData *m4a, NSInteger durationMs))completion;
 @end
 
+@interface FGAppIconViewController : UICollectionViewController
++ (NSString *)currentName;
+@end
+
+// Change the password or the email of the Grindr account.
+@interface FGCredentialsViewController : UITableViewController
+- (instancetype)initForEmail:(BOOL)email;
+@end
+
+// Photos received in a conversation.
+@interface FGReceivedPhotosViewController : UICollectionViewController
+- (instancetype)initWithConversationId:(NSString *)conversationId;
+@end
+
 @interface FGPhotoViewer : UIViewController
+- (instancetype)initWithImage:(UIImage *)image;   // shown only, never saved
 // allowSave: only for photos the sender did not limit (no view-once, no album).
 - (instancetype)initWithURLs:(NSArray<NSString *> *)urls index:(NSInteger)index allowSave:(BOOL)allowSave;
 @end

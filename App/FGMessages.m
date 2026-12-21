@@ -1,0 +1,768 @@
+#import "FG.h"
+
+// Messages tab: the inbox (table) and the albums shared with me (grid).
+
+#pragma mark - Container
+
+@interface FGMessagesViewController ()
+@property (nonatomic, strong) UISegmentedControl *segment;
+@property (nonatomic, strong) FGInboxViewController *inbox;
+@property (nonatomic, strong) FGSharedAlbumsViewController *albums;
+@end
+
+@implementation FGMessagesViewController
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.view.backgroundColor = [FGTheme background];
+	self.inbox = [[FGInboxViewController alloc] initWithStyle:UITableViewStylePlain];
+	self.albums = [[FGSharedAlbumsViewController alloc] initWithCollectionViewLayout:[UICollectionViewFlowLayout new]];
+	for (UIViewController *vc in @[self.albums, self.inbox]) {
+		[self addChildViewController:vc];
+		vc.view.frame = self.view.bounds;
+		vc.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+		[self.view addSubview:vc.view];
+		[vc didMoveToParentViewController:self];
+	}
+	self.segment = [[UISegmentedControl alloc] initWithItems:@[L(@"Messages"), L(@"Albums")]];
+	self.segment.selectedSegmentIndex = 0;
+	[self.segment addTarget:self action:@selector(switched) forControlEvents:UIControlEventValueChanged];
+	self.navigationItem.titleView = self.segment;
+	self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:L(@"Select") style:UIBarButtonItemStylePlain target:self action:@selector(select)];
+	[self switched];
+}
+
+- (BOOL)showsAlbums { return self.segment.selectedSegmentIndex == 1; }
+
+- (void)switched {
+	if (self.isEditing) [self select];
+	self.inbox.view.hidden = self.showsAlbums;
+	self.albums.view.hidden = !self.showsAlbums;
+	if (self.showsAlbums) [[NSNotificationCenter defaultCenter] postNotificationName:FGAlbumsChangedNotification object:nil];
+}
+
+// Selection mode of the visible list; its actions go in the bottom bar.
+- (void)select {
+	BOOL on = !self.isEditing;
+	[super setEditing:on animated:YES];
+	if (on ? self.showsAlbums : self.albums.isEditing) [self.albums toggleSelect];
+	if (on ? !self.showsAlbums : self.inbox.selecting) [self.inbox toggleSelect];
+	self.navigationItem.leftBarButtonItem.title = on ? L(@"Done") : L(@"Select");
+	self.navigationItem.leftBarButtonItem.style = on ? UIBarButtonItemStyleDone : UIBarButtonItemStylePlain;
+	UIToolbar *bar = self.navigationController.toolbar;
+	bar.barStyle = UIBarStyleBlack;
+	bar.translucent = NO;
+	bar.barTintColor = [FGTheme surface];
+	bar.tintColor = [FGTheme accent];
+	self.tabBarController.tabBar.hidden = on;
+	[self.navigationController setToolbarHidden:!on animated:YES];
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+	[super viewWillDisappear:animated];
+	if (self.isEditing) [self select];
+}
+
+@end
+
+#pragma mark - Has the other person read my last message?
+// The inbox does not say it. The conversation does (lastReadTimestamp), so it
+// is asked once per conversation whose last message is mine, two at a time,
+// and kept until that conversation changes.
+
+@interface FGReadStates : NSObject
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSDictionary *> *known;   // id -> {activity, read, at}
+@property (nonatomic, strong) NSMutableArray<NSDictionary *> *queue;
+@property (nonatomic) NSInteger running;
+@property (nonatomic, copy) void (^onChange)(void);
+@end
+
+@implementation FGReadStates
+
+- (instancetype)init {
+	if ((self = [super init])) { _known = [NSMutableDictionary dictionary]; _queue = [NSMutableArray array]; }
+	return self;
+}
+
++ (BOOL)lastIsMine:(NSDictionary *)d {
+	NSDictionary *p = d[@"preview"];
+	return [p isKindOfClass:[NSDictionary class]] && [[FGUtil str:p[@"senderId"]] isEqualToString:[FGCore shared].profileId];
+}
+
+// YES, NO, or nil when not known yet (a check is then queued).
+- (NSNumber *)read:(NSDictionary *)d {
+	if (![FGReadStates lastIsMine:d]) return @NO;
+	NSString *cid = [FGUtil str:d[@"conversationId"]];
+	double activity = FGDbl(d[@"lastActivityTimestamp"]);
+	NSDictionary *k = self.known[cid];
+	if (k && FGDbl(k[@"activity"]) == activity) {
+		if (FGFlag(k[@"read"]) || CFAbsoluteTimeGetCurrent() - FGDbl(k[@"at"]) < 120) return k[@"read"];
+	}
+	for (NSDictionary *q in self.queue) if ([q[@"id"] isEqualToString:cid]) return k ? k[@"read"] : nil;
+	[self.queue addObject:@{@"id": cid, @"activity": @(activity)}];
+	[self next];
+	return k && FGDbl(k[@"activity"]) == activity ? k[@"read"] : nil;
+}
+
+- (void)next {
+	while (self.running < 2) {
+		NSDictionary *job = nil;
+		for (NSDictionary *q in self.queue) if (!q[@"started"]) { job = q; break; }
+		if (!job) return;
+		NSMutableDictionary *started = [job mutableCopy];
+		started[@"started"] = @YES;
+		self.queue[[self.queue indexOfObjectIdenticalTo:job]] = started;
+		self.running++;
+		[FGAPI messages:job[@"id"] pageKey:nil completion:^(id json, NSInteger status, NSError *error) {
+			self.running--;
+			[self.queue removeObjectIdenticalTo:started];
+			BOOL read = !error && FGDbl([FGUtil value:json path:@"lastReadTimestamp"]) >= FGDbl(job[@"activity"]);
+			self.known[job[@"id"]] = @{@"activity": job[@"activity"], @"read": @(read), @"at": @(CFAbsoluteTimeGetCurrent())};
+			if (self.onChange) self.onChange();
+			[self next];
+		}];
+	}
+}
+
+- (void)markRead:(NSString *)cid upTo:(double)timestamp {
+	NSDictionary *k = self.known[cid];
+	if (!k || FGDbl(k[@"activity"]) > timestamp) return;
+	self.known[cid] = @{@"activity": k[@"activity"], @"read": @YES, @"at": @(CFAbsoluteTimeGetCurrent())};
+	if (self.onChange) self.onChange();
+}
+
+@end
+
+#pragma mark - Inbox
+
+@interface FGInboxViewController ()
+@property (nonatomic, strong) NSMutableArray<NSDictionary *> *all;       // as loaded
+@property (nonatomic, strong) NSArray<NSDictionary *> *entries;          // after the filters done here
+@property (nonatomic) NSInteger nextPage;
+@property (nonatomic) NSInteger pages;
+@property (nonatomic) BOOL loading;
+@property (nonatomic) BOOL again;
+@property (nonatomic, strong) FGChipBar *bar;
+@property (nonatomic, strong) FGReadStates *reads;
+@property (nonatomic) BOOL selecting;   // a swiped row also counts as "editing" for the table
+@end
+
+@implementation FGInboxViewController
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.all = [NSMutableArray array];
+	self.entries = @[];
+	self.reads = [FGReadStates new];
+	__weak typeof(self) me = self;
+	self.reads.onChange = ^{
+		[NSObject cancelPreviousPerformRequestsWithTarget:me selector:@selector(refilter) object:nil];
+		[me performSelector:@selector(refilter) withObject:nil afterDelay:0.3];
+	};
+	self.tableView.backgroundColor = [FGTheme background];
+	self.tableView.rowHeight = 80;
+	self.tableView.separatorInset = UIEdgeInsetsMake(0, 80, 0, 0);
+	self.refreshControl = [UIRefreshControl new];
+	[self.refreshControl addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
+	self.tableView.allowsMultipleSelectionDuringEditing = YES;
+	self.bar = [[FGChipBar alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 48)];
+	self.bar.onTap = ^(NSInteger i) { [me chipTapped:i]; };
+	self.tableView.tableHeaderView = self.bar;
+	[self refreshChips];
+	NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+	[nc addObserver:self selector:@selector(wsEvent:) name:FGWSEventNotification object:nil];
+	[nc addObserver:self selector:@selector(reload) name:FGInboxChangedNotification object:nil];
+}
+
+- (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self refreshChips]; [self reload]; }
+
+- (void)wsEvent:(NSNotification *)note {
+	NSString *type = note.userInfo[@"type"];
+	if ([type isEqualToString:@"chat.v1.conversation_read"]) {
+		NSDictionary *p = [FGUtil value:note.userInfo path:@"payload.payload"];
+		if (![p isKindOfClass:[NSDictionary class]]) p = note.userInfo[@"payload"];
+		if (![[FGUtil str:p[@"profileId"]] isEqualToString:[FGCore shared].profileId]) [self.reads markRead:[FGUtil str:p[@"conversationId"]] upTo:FGDbl(p[@"timestamp"])];
+		return;
+	}
+	if ([type hasPrefix:@"chat.v1.message"] || [type hasPrefix:@"chat.v1.conversation"]) {
+		[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(reload) object:nil];
+		[self performSelector:@selector(reload) withObject:nil afterDelay:0.6];
+	}
+}
+
+#pragma mark Filters
+// Unread, favorites and Right Now are asked to Grindr. Online, read, distance
+// and position are applied here, on data the inbox already contains.
+
++ (NSDictionary *)filters { return [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"fg.inbox.filters"] ?: @{}; }
+
++ (void)setFilter:(NSString *)key value:(nullable id)value {
+	NSMutableDictionary *f = [[self filters] mutableCopy];
+	f[key] = value;
+	[[NSUserDefaults standardUserDefaults] setObject:f forKey:@"fg.inbox.filters"];
+}
+
+- (NSArray *)toggles { return @[@"unreadOnly", @"favoritesOnly", @"onlineNowOnly", @"rightNowOnly", @"", @"readByThem"]; }
+
+- (void)refreshChips {
+	NSDictionary *f = [FGInboxViewController filters];
+	BOOL (^on)(NSString *) = ^BOOL(NSString *k) { return FGFlag(f[k]); };
+	BOOL more = FGDbl(f[@"distance"]) > 0 || [f[@"positions"] count] > 0;
+	UIColor *off = [FGTheme muted];
+	self.bar.chips = @[
+		@{@"icon": [FGIcons envelope:on(@"unreadOnly") ? [FGTheme accent] : off], @"on": @(on(@"unreadOnly")), @"label": L(@"Unread")},
+		@{@"icon": [FGIcons star:on(@"favoritesOnly")], @"on": @(on(@"favoritesOnly")), @"label": L(@"★ Favorites")},
+		@{@"icon": [FGIcons dot:on(@"onlineNowOnly") ? [FGTheme online] : off], @"on": @(on(@"onlineNowOnly")), @"label": L(@"Online")},
+		@{@"icon": [FGIcons jet:on(@"rightNowOnly") ? [FGIcons rightNowColor] : off], @"on": @(on(@"rightNowOnly")), @"label": L(@"Right Now")},
+		@{@"icon": [FGIcons slidersColored:more ? [FGTheme accent] : off], @"on": @(more), @"label": L(@"Filters")},
+		@{@"icon": [FGIcons checks:on(@"readByThem") ? [FGIcons readColor] : off], @"on": @(on(@"readByThem")), @"label": L(@"Read by the other person")},
+	];
+}
+
+- (void)chipTapped:(NSInteger)i {
+	if (i == 4) { [self globalFilters]; return; }
+	NSString *key = self.toggles[i];
+	[FGInboxViewController setFilter:key value:@(!FGFlag([FGInboxViewController filters][key]))];
+	[self refreshChips];
+	[self reload];
+}
+
+- (void)globalFilters {
+	NSDictionary *f = [FGInboxViewController filters];
+	double d = FGDbl(f[@"distance"]);
+	NSUInteger n = [f[@"positions"] count];
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Filters") message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+	NSString *distance = d > 0 ? [NSString stringWithFormat:@"%@ : %@", L(@"Distance"), [FGUtil distanceText:@(d)]] : [NSString stringWithFormat:@"%@ : %@", L(@"Distance"), L(@"Any")];
+	[a addAction:[UIAlertAction actionWithTitle:distance style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self pickDistance]; }]];
+	NSString *position = [NSString stringWithFormat:@"%@ : %@", L(@"Position"), n ? [NSString stringWithFormat:L(@"%lu selected"), (unsigned long)n] : L(@"Any")];
+	[a addAction:[UIAlertAction actionWithTitle:position style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self pickPosition]; }]];
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Remove all filters") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
+		[[NSUserDefaults standardUserDefaults] removeObjectForKey:@"fg.inbox.filters"];
+		[self refreshChips];
+		[self reload];
+	}]];
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+	[FGActions present:a from:self];
+}
+
+- (void)pickDistance {
+	BOOL miles = [[NSUserDefaults standardUserDefaults] boolForKey:@"fg.imperial"];
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Distance") message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+	for (NSNumber *step in @[@0.5, @1, @2, @3, @5, @10, @20, @30, @50]) {
+		[a addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"%@ %@", step, miles ? @"mi" : @"km"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+			[self setLocal:@"distance" value:@(step.doubleValue * (miles ? 1609.344 : 1000))];
+		}]];
+	}
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Any") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self setLocal:@"distance" value:nil]; }]];
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+	[FGActions present:a from:self];
+}
+
+- (void)pickPosition {
+	NSArray *options = [FGFiltersViewController lists].firstObject[2];
+	FGChecklistViewController *c = [[FGChecklistViewController alloc] initWithTitle:L(@"Position") options:options
+		selected:[FGInboxViewController filters][@"positions"] ?: @[] onChange:^(NSArray *selected) {
+		[FGInboxViewController setFilter:@"positions" value:[selected copy]];
+	}];
+	[self.navigationController pushViewController:c animated:YES];
+}
+
+- (void)setLocal:(NSString *)key value:(nullable id)value {
+	[FGInboxViewController setFilter:key value:value];
+	[self refreshChips];
+	[self reload];
+}
+
+- (BOOL)filtersHere {
+	NSDictionary *f = [FGInboxViewController filters];
+	return FGFlag(f[@"onlineNowOnly"]) || FGFlag(f[@"readByThem"]) || FGDbl(f[@"distance"]) > 0 || [f[@"positions"] count] > 0;
+}
+
+- (BOOL)keeps:(NSDictionary *)d filters:(NSDictionary *)f {
+	NSDictionary *other = FGDicts(d[@"participants"]).firstObject;
+	if (FGFlag(f[@"onlineNowOnly"]) && ![FGUtil isOnline:other[@"onlineUntil"]]) return NO;
+	double max = FGDbl(f[@"distance"]);
+	if (max > 0) {
+		id m = other[@"distanceMetres"] ?: other[@"distanceMeters"];
+		if (!m || FGDbl(m) > max) return NO;
+	}
+	NSArray *positions = f[@"positions"];
+	if (positions.count && ![positions containsObject:@(FGInt(other[@"position"]))]) return NO;
+	if (FGFlag(f[@"readByThem"]) && ![[self.reads read:d] boolValue]) return NO;
+	return YES;
+}
+
+- (void)refilter {
+	if (self.tableView.isEditing) return;   // rows must not move under the selection
+	NSDictionary *f = [FGInboxViewController filters];
+	NSMutableArray *kept = [NSMutableArray array];
+	for (NSDictionary *d in self.all) if (!self.filtersHere || [self keeps:d filters:f]) [kept addObject:d];
+	self.entries = kept;
+	[self.tableView reloadData];
+}
+
+#pragma mark Loading
+
+- (void)reload {
+	if (self.tableView.isEditing) return;
+	if (self.loading) { self.again = YES; return; }
+	self.nextPage = 1;
+	self.pages = 0;
+	[self loadPage:YES];
+}
+
+- (void)loadPage:(BOOL)reset {
+	if (self.loading || self.nextPage <= 0) { [self.refreshControl endRefreshing]; return; }
+	self.loading = YES;
+	NSDictionary *f = [FGInboxViewController filters];
+	NSMutableDictionary *asked = [NSMutableDictionary dictionary];
+	for (NSString *k in @[@"unreadOnly", @"favoritesOnly", @"rightNowOnly"]) if (FGFlag(f[k])) asked[k] = @YES;
+	[FGAPI inboxPage:self.nextPage filters:asked.count ? asked : nil completion:^(id json, NSInteger status, NSError *error) {
+		self.loading = NO;
+		[self.refreshControl endRefreshing];
+		if (self.again) { self.again = NO; [self reload]; return; }
+		if (error) return;
+		if (reset) [self.all removeAllObjects];
+		self.pages++;
+		NSInteger unread = 0;
+		NSMutableSet *seen = [NSMutableSet set];
+		for (NSDictionary *d in self.all) [seen addObject:[FGUtil str:d[@"conversationId"]]];
+		for (NSDictionary *e in FGDicts([FGUtil value:json path:@"entries"])) {
+			NSDictionary *d = e[@"data"];
+			if (![d isKindOfClass:[NSDictionary class]]) continue;
+			unread += (NSInteger)FGInt(d[@"unreadCount"]);
+			if ([seen containsObject:[FGUtil str:d[@"conversationId"]]]) continue;
+			[self.all addObject:d];
+			NSDictionary *other = FGDicts(d[@"participants"]).firstObject;
+			[[FGNotifier shared] rememberName:[FGUtil str:d[@"name"]] forProfile:[FGUtil str:other[@"profileId"]]];
+		}
+		id next = [FGUtil value:json path:@"nextPage"];
+		self.nextPage = [next isKindOfClass:[NSNumber class]] ? (NSInteger)FGInt(next) : 0;
+		if (reset && !asked.count) {
+			self.navigationController.tabBarItem.badgeValue = unread ? [NSString stringWithFormat:@"%ld", (long)unread] : nil;
+			[[FGNotifier shared] setUnreadMessages:unread];
+		}
+		[self refilter];
+		// A filter applied here can empty a page: look further, within reason.
+		if (self.filtersHere && self.entries.count < 12 && self.nextPage > 0 && self.pages < 10) [self loadPage:NO];
+	}];
+}
+
+- (NSString *)previewText:(NSDictionary *)d {
+	NSDictionary *p = d[@"preview"];
+	if (![p isKindOfClass:[NSDictionary class]]) return @"";
+	NSString *type = [FGUtil str:p[@"type"]];
+	NSString *text = [FGUtil str:p[@"text"]];
+	if (!text.length) text = [FGUtil str:p[@"albumContentReply"]];
+	if (!text.length) text = [FGUtil str:p[@"photoContentReply"]];
+	if (text.length) return text;
+	NSDictionary *labels = @{@"Image": @"📷 Photo", @"ExpiringImage": @"📷 View-once photo", @"Album": @"🗂 Album",
+		@"ExpiringAlbum": @"🗂 Album", @"ExpiringAlbumV2": @"🗂 Album", @"Audio": @"🎤 Voice message", @"Video": @"🎬 Video",
+		@"PrivateVideo": @"🎬 Private video", @"NonExpiringVideo": @"🎬 Video", @"VideoCall": @"📹 Video call", @"ProfileLink": @"👤 Shared profile",
+		@"AlbumContentReaction": @"🔥 Reacted to an album photo", @"StoryReaction": @"Reacted to a story",
+		@"Location": @"📍 Location", @"Giphy": @"GIF", @"Gaymoji": @"Gaymoji", @"Retract": @"Message unsent"};
+	return labels[type] ? L(labels[type]) : L(@"Message not supported yet");
+}
+
+#pragma mark Table
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return self.entries.count; }
+
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+	if (self.entries.count) return nil;
+	if (self.loading || self.reads.queue.count) return L(@"Loading…");
+	return self.all.count || [FGInboxViewController filters].count ? L(@"No conversation matches these filters.") : L(@"No conversations.");
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+	FGRowCell *cell = [FGRowCell dequeue:tableView];
+	NSDictionary *d = self.entries[indexPath.row];
+	NSDictionary *other = FGDicts(d[@"participants"]).firstObject;
+	NSString *hash = [FGUtil str:other[@"primaryMediaHash"]];
+	[cell.picture fg_setURL:hash.length ? [FGUtil thumbURL:hash] : nil placeholder:nil];
+	NSString *pid = [FGUtil str:other[@"profileId"]];
+	__weak typeof(self) me = self;
+	cell.onPicture = ^{ [FGActions openProfile:me.navigationController profile:pid]; };
+	NSString *name = [FGUtil str:d[@"name"]];
+	NSInteger unread = (NSInteger)FGInt(d[@"unreadCount"]);
+	NSMutableString *title = [NSMutableString stringWithString:name.length ? name : L(@"Someone")];
+	if (FGFlag(d[@"pinned"])) [title insertString:@"📌 " atIndex:0];
+	if (FGFlag(d[@"muted"])) [title appendString:@" 🔕"];
+	cell.title.text = title;
+	cell.title.font = [UIFont systemFontOfSize:16 weight:unread ? UIFontWeightBold : UIFontWeightMedium];
+	cell.online.hidden = ![FGUtil isOnline:other[@"onlineUntil"]];
+
+	NSMutableAttributedString *detail = [NSMutableAttributedString new];
+	NSDictionary *plain = @{NSForegroundColorAttributeName: unread ? [FGTheme text] : [FGTheme muted]};
+	if ([FGReadStates lastIsMine:d]) {
+		BOOL read = [[self.reads read:d] boolValue];
+		[detail appendAttributedString:[[NSAttributedString alloc] initWithString:read ? @"✓✓ " : @"✓ "
+			attributes:@{NSForegroundColorAttributeName: read ? [FGIcons readColor] : [FGTheme muted]}]];
+	}
+	NSString *preview = [[self previewText:d] stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
+	if (preview.length > 70) preview = [[preview substringToIndex:[preview rangeOfComposedCharacterSequenceAtIndex:69].location] stringByAppendingString:@"…"];
+	[detail appendAttributedString:[[NSAttributedString alloc] initWithString:preview attributes:plain]];
+	NSMutableArray *meta = [NSMutableArray array];
+	NSString *ago = [FGUtil agoText:d[@"lastActivityTimestamp"]];
+	if (ago.length) [meta addObject:ago];
+	NSString *distance = [FGUtil distanceText:other[@"distanceMetres"] ?: other[@"distanceMeters"]];
+	if (distance.length) [meta addObject:distance];
+	[detail appendAttributedString:[[NSAttributedString alloc] initWithString:[@"\n" stringByAppendingString:[meta componentsJoinedByString:@" · "]]
+		attributes:@{NSForegroundColorAttributeName: [FGTheme muted], NSFontAttributeName: [UIFont systemFontOfSize:12]}]];
+	cell.detail.attributedText = detail;
+	if (unread) cell.badge.text = [NSString stringWithFormat:@"%ld", (long)unread];
+	if (indexPath.row == (NSInteger)self.entries.count - 3) dispatch_async(dispatch_get_main_queue(), ^{ if (!tableView.isEditing) [self loadPage:NO]; });
+	return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+	if (tableView.isEditing) return;   // selection mode
+	[tableView deselectRowAtIndexPath:indexPath animated:YES];
+	NSDictionary *d = self.entries[indexPath.row];
+	NSDictionary *other = FGDicts(d[@"participants"]).firstObject;
+	FGChatViewController *vc = [[FGChatViewController alloc] initWithConversationId:[FGUtil str:d[@"conversationId"]]
+		profileId:[FGUtil str:other[@"profileId"]] name:[FGUtil str:d[@"name"]]];
+	[self.navigationController pushViewController:vc animated:YES];
+}
+
+- (NSArray<UITableViewRowAction *> *)tableView:(UITableView *)tableView editActionsForRowAtIndexPath:(NSIndexPath *)indexPath {
+	NSDictionary *d = self.entries[indexPath.row];
+	NSString *cid = [FGUtil str:d[@"conversationId"]];
+	FGJSONBlock done = ^(id j, NSInteger s, NSError *e) {
+		if (e) [FGUtil alert:self title:L(@"Failed") message:e.localizedDescription];
+		[self.tableView setEditing:NO animated:YES];
+		[self reload];
+	};
+	UITableViewRowAction *del = [UITableViewRowAction rowActionWithStyle:UITableViewRowActionStyleDestructive title:L(@"Delete")
+		handler:^(UITableViewRowAction *a, NSIndexPath *ip) {
+		[FGActions confirm:L(@"Delete this conversation?") message:L(@"It is removed from your inbox.") button:L(@"Delete") from:self action:^{
+			[FGAPI deleteConversation:cid completion:done];
+		}];
+	}];
+	BOOL pinned = FGFlag(d[@"pinned"]);
+	UITableViewRowAction *pin = [UITableViewRowAction rowActionWithStyle:UITableViewRowActionStyleNormal title:pinned ? L(@"Unpin") : L(@"Pin")
+		handler:^(UITableViewRowAction *a, NSIndexPath *ip) { [FGAPI pinConversation:cid pinned:!pinned completion:done]; }];
+	pin.backgroundColor = [FGTheme border];
+	BOOL muted = FGFlag(d[@"muted"]);
+	UITableViewRowAction *mute = [UITableViewRowAction rowActionWithStyle:UITableViewRowActionStyleNormal title:muted ? L(@"Unmute") : L(@"Mute")
+		handler:^(UITableViewRowAction *a, NSIndexPath *ip) { [FGAPI muteConversation:cid muted:!muted completion:done]; }];
+	mute.backgroundColor = [FGTheme surface2];
+	return @[del, pin, mute];
+}
+
+#pragma mark Selection
+
+- (UIBarButtonItem *)tool:(UIImage *)icon label:(NSString *)label action:(SEL)action {
+	UIBarButtonItem *b = [[UIBarButtonItem alloc] initWithImage:icon style:UIBarButtonItemStylePlain target:self action:action];
+	b.accessibilityLabel = label;
+	return b;
+}
+
+- (void)toggleSelect {
+	BOOL on = self.selecting = !self.selecting;
+	[self.tableView setEditing:NO animated:NO];   // closes a swiped row first
+	[self.tableView setEditing:on animated:YES];
+	if (!on) { [self reload]; return; }
+	UIBarButtonItem *(^flex)(void) = ^{ return [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil]; };
+	UIBarButtonItem *trash = [self tool:[FGIcons trash] label:L(@"Delete") action:@selector(bulkDelete)];
+	trash.tintColor = [FGTheme danger];
+	self.parentViewController.toolbarItems = @[
+		[self tool:[FGIcons pushpin:NO] label:L(@"Pin") action:@selector(bulkPin)], flex(),
+		[self tool:[FGIcons pushpin:YES] label:L(@"Unpin") action:@selector(bulkUnpin)], flex(),
+		[self tool:[FGIcons bell:YES] label:L(@"Mute") action:@selector(bulkMute)], flex(),
+		[self tool:[[FGIcons checks:[FGIcons readColor]] imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal] label:L(@"Mark as read") action:@selector(bulkRead)], flex(), trash];
+}
+
+- (NSArray<NSString *> *)selectedIds {
+	NSMutableArray *list = [NSMutableArray array];
+	for (NSIndexPath *ip in self.tableView.indexPathsForSelectedRows) {
+		if (ip.row < (NSInteger)self.entries.count) [list addObject:[FGUtil str:self.entries[ip.row][@"conversationId"]]];
+	}
+	return list;
+}
+
+- (void)bulk:(void (^)(NSString *cid, FGJSONBlock done))action {
+	NSArray *ids = self.selectedIds;
+	if (!ids.count) return;
+	dispatch_group_t group = dispatch_group_create();
+	__block NSInteger failures = 0;
+	for (NSString *cid in ids) {
+		dispatch_group_enter(group);
+		action(cid, ^(id j, NSInteger s, NSError *e) {
+			if (e) failures++;
+			dispatch_group_leave(group);
+		});
+	}
+	dispatch_group_notify(group, dispatch_get_main_queue(), ^{
+		if (failures) [FGUtil alert:self title:[NSString stringWithFormat:L(@"%ld failed"), (long)failures] message:nil];
+		if (self.selecting) [self.parentViewController performSelector:@selector(select)];
+	});
+}
+
+- (void)bulkPin { [self bulk:^(NSString *cid, FGJSONBlock done) { [FGAPI pinConversation:cid pinned:YES completion:done]; }]; }
+- (void)bulkUnpin { [self bulk:^(NSString *cid, FGJSONBlock done) { [FGAPI pinConversation:cid pinned:NO completion:done]; }]; }
+- (void)bulkMute { [self bulk:^(NSString *cid, FGJSONBlock done) { [FGAPI muteConversation:cid muted:YES completion:done]; }]; }
+- (void)bulkRead { [self bulk:^(NSString *cid, FGJSONBlock done) { [FGAPI markRead:cid messageId:nil]; done(nil, 200, nil); }]; }
+
+- (void)bulkDelete {
+	NSUInteger n = self.selectedIds.count;
+	if (!n) return;
+	[FGActions confirm:[NSString stringWithFormat:L(@"Delete %lu conversation(s)?"), (unsigned long)n] message:L(@"They are removed from your inbox.")
+		button:L(@"Delete") from:self action:^{
+		[self bulk:^(NSString *cid, FGJSONBlock done) { [FGAPI deleteConversation:cid completion:done]; }];
+	}];
+}
+
+@end
+
+#pragma mark - Albums shared with me (grid)
+
+@interface FGAlbumTile : UICollectionViewCell
+@property (nonatomic, strong) UIImageView *cover;
+@property (nonatomic, strong) UIImageView *owner;
+@property (nonatomic, strong) CAGradientLayer *shade;
+@property (nonatomic, strong) UILabel *name;
+@property (nonatomic, strong) UILabel *info;
+@property (nonatomic, strong) UILabel *flag;
+@property (nonatomic, strong) UILabel *check;
+@property (nonatomic, copy) void (^onOwner)(void);
+@end
+
+@implementation FGAlbumTile
+
+- (UILabel *)label:(CGFloat)size weight:(UIFontWeight)weight {
+	UILabel *l = [UILabel new];
+	l.font = [UIFont systemFontOfSize:size weight:weight];
+	l.textColor = [UIColor whiteColor];
+	[self.contentView addSubview:l];
+	return l;
+}
+
+- (instancetype)initWithFrame:(CGRect)frame {
+	if ((self = [super initWithFrame:frame])) {
+		self.contentView.backgroundColor = [FGTheme surface2];
+		self.contentView.layer.cornerRadius = 8;
+		self.contentView.clipsToBounds = YES;
+		_cover = [UIImageView new];
+		_cover.contentMode = UIViewContentModeScaleAspectFill;
+		_cover.clipsToBounds = YES;
+		[self.contentView addSubview:_cover];
+		_shade = [CAGradientLayer layer];
+		_shade.colors = @[(id)[UIColor clearColor].CGColor, (id)[[UIColor blackColor] colorWithAlphaComponent:0.8].CGColor];
+		[self.contentView.layer addSublayer:_shade];
+		_owner = [UIImageView new];
+		_owner.contentMode = UIViewContentModeScaleAspectFill;
+		_owner.clipsToBounds = YES;
+		_owner.layer.cornerRadius = 17;
+		_owner.layer.borderWidth = 2;
+		_owner.layer.borderColor = [UIColor whiteColor].CGColor;
+		_owner.backgroundColor = [FGTheme border];
+		_owner.userInteractionEnabled = YES;
+		[_owner addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(ownerTapped)]];
+		[self.contentView addSubview:_owner];
+		_name = [self label:12 weight:UIFontWeightSemibold];
+		_info = [self label:10 weight:UIFontWeightRegular];
+		_flag = [self label:10 weight:UIFontWeightBold];
+		_flag.textAlignment = NSTextAlignmentCenter;
+		_flag.layer.cornerRadius = 8;
+		_flag.clipsToBounds = YES;
+		_check = [self label:15 weight:UIFontWeightBold];
+		_check.textAlignment = NSTextAlignmentCenter;
+		_check.layer.cornerRadius = 12;
+		_check.layer.borderWidth = 2;
+		_check.layer.borderColor = [UIColor whiteColor].CGColor;
+		_check.clipsToBounds = YES;
+	}
+	return self;
+}
+
+- (void)ownerTapped { if (self.onOwner) self.onOwner(); }
+
+- (void)layoutSubviews {
+	[super layoutSubviews];
+	CGFloat w = self.contentView.bounds.size.width, h = self.contentView.bounds.size.height;
+	self.cover.frame = self.contentView.bounds;
+	[CATransaction begin];
+	[CATransaction setDisableActions:YES];
+	self.shade.frame = CGRectMake(0, h * 0.5, w, h * 0.5);
+	[CATransaction commit];
+	self.owner.frame = CGRectMake(6, 6, 34, 34);
+	self.info.frame = CGRectMake(6, h - 18, w - 12, 14);
+	self.name.frame = CGRectMake(6, h - 34, w - 12, 16);
+	CGFloat fw = MIN(w - 50, [self.flag sizeThatFits:CGSizeMake(200, 16)].width + 12);
+	self.flag.frame = CGRectMake(w - fw - 6, 6, fw, 16);
+	self.check.frame = CGRectMake(w - 30, 6, 24, 24);
+}
+
+@end
+
+@interface FGSharedAlbumsViewController ()
+@property (nonatomic, strong) NSArray<NSDictionary *> *albums;
+@property (nonatomic, strong) NSMutableSet<NSString *> *picked;
+@property (nonatomic, strong) UILabel *empty;
+@property (nonatomic, strong) NSTimer *timer;
+@end
+
+@implementation FGSharedAlbumsViewController
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.albums = @[];
+	self.picked = [NSMutableSet set];
+	self.collectionView.backgroundColor = [FGTheme background];
+	self.collectionView.alwaysBounceVertical = YES;
+	[self.collectionView registerClass:[FGAlbumTile class] forCellWithReuseIdentifier:@"t"];
+	UICollectionViewFlowLayout *layout = (UICollectionViewFlowLayout *)self.collectionViewLayout;
+	layout.minimumInteritemSpacing = 4;
+	layout.minimumLineSpacing = 4;
+	layout.sectionInset = UIEdgeInsetsMake(4, 4, 4, 4);
+	CGFloat side = floor(([UIScreen mainScreen].bounds.size.width - 16) / 3);
+	layout.itemSize = CGSizeMake(side, round(side * 1.25));
+	self.collectionView.refreshControl = [UIRefreshControl new];
+	[self.collectionView.refreshControl addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
+	self.empty = [FGTheme label:15 weight:UIFontWeightRegular color:[FGTheme muted]];
+	self.empty.textAlignment = NSTextAlignmentCenter;
+	self.empty.numberOfLines = 0;
+	self.collectionView.backgroundView = self.empty;
+	self.empty.translatesAutoresizingMaskIntoConstraints = YES;
+	NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+	[nc addObserver:self selector:@selector(wsEvent:) name:FGWSEventNotification object:nil];
+	[nc addObserver:self selector:@selector(reload) name:FGAlbumsChangedNotification object:nil];
+	[nc addObserver:self selector:@selector(cameBack) name:UIApplicationDidBecomeActiveNotification object:nil];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+	[super viewWillAppear:animated];
+	[self reload];
+	[self.timer invalidate];
+	__weak typeof(self) me = self;
+	self.timer = [NSTimer scheduledTimerWithTimeInterval:30 repeats:YES block:^(NSTimer *t) { if (!me.view.hidden) [me reload]; }];
+}
+
+- (void)viewDidDisappear:(BOOL)animated {
+	[super viewDidDisappear:animated];
+	[self.timer invalidate];
+	self.timer = nil;
+}
+
+- (void)cameBack { if (self.view.window) [self reload]; }
+
+// Shared, unshared, expired or viewed: Grindr announces it.
+- (void)wsEvent:(NSNotification *)note {
+	if (![note.userInfo[@"type"] isEqualToString:@"chat.v1.refresh_dynamic"]) return;
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(reload) object:nil];
+	[self performSelector:@selector(reload) withObject:nil afterDelay:0.5];
+}
+
++ (double)expiry:(NSDictionary *)a { return FGDbl(a[@"expiresAt"] ?: a[@"expiresat"]); }
+
+- (void)reload {
+	if (self.isEditing) return;
+	[FGAPI albumsSharedWithMe:^(id json, NSInteger s, NSError *e) {
+		[self.collectionView.refreshControl endRefreshing];
+		if (self.isEditing) return;
+		if (e) { if (!self.albums.count) self.empty.text = e.localizedDescription; return; }
+		double now = [[NSDate date] timeIntervalSince1970] * 1000;
+		NSMutableArray *list = [NSMutableArray array];
+		for (NSDictionary *a in FGDicts([FGUtil value:json path:@"sharedAlbums"])) {
+			double end = [FGSharedAlbumsViewController expiry:a];
+			if (end > 0 && end <= now) continue;   // expired
+			[list addObject:a];
+		}
+		self.empty.text = list.count ? nil : L(@"Nobody has shared an album with you.");
+		if ([list isEqualToArray:self.albums]) { if (list.count) [self.collectionView reloadItemsAtIndexPaths:self.collectionView.indexPathsForVisibleItems]; return; }
+		self.albums = list;
+		[self.collectionView reloadData];
+	}];
+}
+
+- (NSInteger)collectionView:(UICollectionView *)cv numberOfItemsInSection:(NSInteger)section { return self.albums.count; }
+
+- (NSString *)ownerOf:(NSDictionary *)a {
+	NSString *pid = [FGUtil str:a[@"ownerProfileId"]];
+	return pid.length ? pid : [FGUtil str:[FGUtil value:a path:@"profile.profileId"]];
+}
+
+- (UICollectionViewCell *)collectionView:(UICollectionView *)cv cellForItemAtIndexPath:(NSIndexPath *)ip {
+	FGAlbumTile *t = [cv dequeueReusableCellWithReuseIdentifier:@"t" forIndexPath:ip];
+	NSDictionary *a = self.albums[ip.item];
+	NSString *cover = [FGUtil str:[FGUtil value:a path:@"coverContent.location"]];
+	NSString *face = [FGUtil str:[FGUtil value:a path:@"profile.profileUrl"]];
+	[t.cover fg_setURL:cover.length ? cover : (face.length ? face : nil) placeholder:nil];
+	[t.owner fg_setURL:face.length ? face : nil placeholder:nil];
+	NSString *owner = [FGUtil str:[FGUtil value:a path:@"profile.name"]];
+	t.name.text = owner.length ? owner : L(@"Someone");
+	NSInteger photos = (NSInteger)FGInt(a[@"imageCount"]), videos = (NSInteger)FGInt(a[@"videoCount"]);
+	NSMutableArray *info = [NSMutableArray array];
+	if (photos) [info addObject:[NSString stringWithFormat:@"📷 %ld", (long)photos]];
+	if (videos) [info addObject:[NSString stringWithFormat:@"🎬 %ld", (long)videos]];
+	double left = ([FGSharedAlbumsViewController expiry:a] - [[NSDate date] timeIntervalSince1970] * 1000) / 1000;
+	if (left > 0) [info addObject:[@"⏳ " stringByAppendingString:left < 3600 ? [NSString stringWithFormat:L(@"%.0f min"), ceil(left / 60)] : left < 86400 ? [NSString stringWithFormat:L(@"%.0f h"), left / 3600] : [NSString stringWithFormat:L(@"%.0f d"), left / 86400]]];
+	t.info.text = [info componentsJoinedByString:@"  "];
+	BOOL locked = a[@"albumViewable"] && !FGFlag(a[@"albumViewable"]);
+	t.cover.alpha = locked ? 0.35 : 1;
+	t.flag.hidden = self.isEditing || !(locked || FGFlag(a[@"hasUnseenContent"]));
+	t.flag.text = locked ? @"🔒" : L(@"NEW");
+	t.flag.backgroundColor = locked ? [UIColor colorWithWhite:0 alpha:0.5] : [FGTheme accent];
+	t.flag.textColor = [FGTheme accentText];
+	BOOL on = [self.picked containsObject:[FGUtil str:a[@"albumId"]]];
+	t.check.hidden = !self.isEditing;
+	t.check.text = on ? @"✓" : @"";
+	t.check.backgroundColor = on ? [FGTheme accent] : [UIColor colorWithWhite:0 alpha:0.35];
+	t.check.textColor = [FGTheme accentText];
+	__weak typeof(self) me = self;
+	NSString *pid = [self ownerOf:a];
+	t.owner.userInteractionEnabled = !self.isEditing;
+	t.onOwner = ^{ [FGActions openProfile:me.navigationController profile:pid]; };
+	[t setNeedsLayout];
+	return t;
+}
+
+- (void)collectionView:(UICollectionView *)cv didSelectItemAtIndexPath:(NSIndexPath *)ip {
+	NSDictionary *a = self.albums[ip.item];
+	NSString *albumId = [FGUtil str:a[@"albumId"]];
+	if (self.isEditing) {
+		[self.picked containsObject:albumId] ? [self.picked removeObject:albumId] : [self.picked addObject:albumId];
+		[UIView performWithoutAnimation:^{ [cv reloadItemsAtIndexPaths:@[ip]]; }];
+		return;
+	}
+	NSString *owner = [FGUtil str:[FGUtil value:a path:@"profile.name"]];
+	FGAlbumViewController *vc = [[FGAlbumViewController alloc] initWithAlbumId:albumId title:owner.length ? owner : [FGUtil str:a[@"name"]] mine:NO];
+	vc.ownerId = [self ownerOf:a];
+	vc.ownerName = owner;
+	[self.navigationController pushViewController:vc animated:YES];
+}
+
+- (void)toggleSelect {
+	[self setEditing:!self.isEditing animated:YES];
+	[self.picked removeAllObjects];
+	[self.collectionView reloadData];
+	if (!self.isEditing) { [self reload]; return; }
+	UIBarButtonItem *flex = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil];
+	UIBarButtonItem *trash = [[UIBarButtonItem alloc] initWithImage:[FGIcons trash] style:UIBarButtonItemStylePlain target:self action:@selector(removePicked)];
+	trash.tintColor = [FGTheme danger];
+	trash.accessibilityLabel = L(@"Remove");
+	self.parentViewController.toolbarItems = @[flex, trash];
+}
+
+- (void)removePicked {
+	NSArray *ids = self.picked.allObjects;
+	if (!ids.count) return;
+	[FGActions confirm:[NSString stringWithFormat:L(@"Remove %lu album(s)?"), (unsigned long)ids.count] message:L(@"You lose access to them.") button:L(@"Remove") from:self action:^{
+		dispatch_group_t group = dispatch_group_create();
+		__block NSInteger failures = 0;
+		for (NSString *albumId in ids) {
+			dispatch_group_enter(group);
+			[FGAPI removeShareFromMe:albumId completion:^(id j, NSInteger s, NSError *e) {
+				if (e && s != 403) failures++;   // 403: already gone
+				dispatch_group_leave(group);
+			}];
+		}
+		dispatch_group_notify(group, dispatch_get_main_queue(), ^{
+			if (failures) [FGUtil alert:self title:[NSString stringWithFormat:L(@"%ld failed"), (long)failures] message:nil];
+			if (self.isEditing) [self.parentViewController performSelector:@selector(select)];
+		});
+	}];
+}
+
+@end

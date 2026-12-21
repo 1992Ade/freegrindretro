@@ -99,9 +99,9 @@
 	UITabBarController *tabs = [UITabBarController new];
 	NSArray *items = @[
 		@[[FGGridViewController new], @"Explorer", @"square.grid"],
-		@[[FGRightNowViewController new], @"Right Now", @"bolt"],
+		@[[FGRightNowViewController new], @"Right Now", @"splash"],
 		@[[FGInterestViewController new], @"Interest", @"flame"],
-		@[[FGInboxViewController new], @"Chats", @"bubble"],
+		@[[FGMessagesViewController new], @"Chats", @"bubble"],
 		@[[FGMeViewController new], @"Me", @"person"],
 	];
 	NSMutableArray *navs = [NSMutableArray array];
@@ -133,14 +133,9 @@
 			}
 			break;
 		}
-		case 1: { // bolt
-			p = [UIBezierPath bezierPath];
-			[p moveToPoint:CGPointMake(15, 2)]; [p addLineToPoint:CGPointMake(5, 15)];
-			[p addLineToPoint:CGPointMake(12, 15)]; [p addLineToPoint:CGPointMake(10, 24)];
-			[p addLineToPoint:CGPointMake(21, 10)]; [p addLineToPoint:CGPointMake(14, 10)];
-			[p closePath]; [p fill];
+		case 1: // Right Now
+			[[FGIcons jet:[UIColor blackColor]] drawInRect:CGRectMake(1, 1, 24, 24)];
 			break;
-		}
 		case 2: { // flame
 			p = [UIBezierPath bezierPath];
 			[p moveToPoint:CGPointMake(13, 2)];
@@ -275,6 +270,9 @@
 
 	UIButton *signIn = [FGTheme primaryButton:L(@"Sign in")];
 	[signIn addTarget:self action:@selector(signInEmail) forControlEvents:UIControlEventTouchUpInside];
+	UIButton *forgot = [UIButton buttonWithType:UIButtonTypeSystem];
+	[forgot setTitle:L(@"Forgot password?") forState:UIControlStateNormal];
+	[forgot addTarget:self action:@selector(forgotPassword) forControlEvents:UIControlEventTouchUpInside];
 	UIButton *google = [FGTheme secondaryButton:L(@"Continue with Google")];
 	[google addTarget:self action:@selector(signInGoogle) forControlEvents:UIControlEventTouchUpInside];
 	UIButton *apple = [FGTheme secondaryButton:L(@"Continue with Apple")];
@@ -290,12 +288,13 @@
 	self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhite];
 	self.spinner.hidesWhenStopped = YES;
 
-	self.stack = [[UIStackView alloc] initWithArrangedSubviews:@[logo, title, sub, self.email, self.password, signIn, google, apple, facebook, self.spinner, note]];
+	self.stack = [[UIStackView alloc] initWithArrangedSubviews:@[logo, title, sub, self.email, self.password, signIn, forgot, google, apple, facebook, self.spinner, note]];
 	self.stack.axis = UILayoutConstraintAxisVertical;
 	self.stack.spacing = 14;
 	self.stack.translatesAutoresizingMaskIntoConstraints = NO;
 	[self.stack setCustomSpacing:28 afterView:sub];
-	[self.stack setCustomSpacing:24 afterView:signIn];
+	[self.stack setCustomSpacing:4 afterView:signIn];
+	[self.stack setCustomSpacing:18 afterView:forgot];
 	[scroll addSubview:self.stack];
 
 	[NSLayoutConstraint activateConstraints:@[
@@ -340,6 +339,20 @@
 	}];
 }
 
+- (void)forgotPassword {
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Forgot password?") message:L(@"Grindr sends you an email with a link to choose a new one.") preferredStyle:UIAlertControllerStyleAlert];
+	[a addTextFieldWithConfigurationHandler:^(UITextField *t) { t.placeholder = L(@"Email"); t.text = self.email.text; t.keyboardType = UIKeyboardTypeEmailAddress; t.autocapitalizationType = UITextAutocapitalizationTypeNone; }];
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Send") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+		NSString *email = [a.textFields.firstObject.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+		if (!email.length) return;
+		[FGAPI forgotPassword:email completion:^(id json, NSInteger status, NSError *e) {
+			[FGUtil alert:self title:e ? L(@"Failed") : L(@"Check your emails") message:e ? e.localizedDescription : email];
+		}];
+	}]];
+	[self presentViewController:a animated:YES completion:nil];
+}
+
 - (void)signInWith:(NSString *)provider {
 	FGWebAuthViewController *web = [[FGWebAuthViewController alloc] initWithProvider:provider completion:^(NSString *token, NSString *error) {
 		[self dismissViewControllerAnimated:YES completion:nil];
@@ -367,12 +380,13 @@
 // (grindr-google-oauth-webextension), which hands the token to
 // web.grindr.com/__open_grind_oauth__.
 
-@interface FGWebAuthViewController () <WKNavigationDelegate>
+@interface FGWebAuthViewController () <WKNavigationDelegate, WKUIDelegate>
 @property (nonatomic, copy) NSString *provider;
 @property (nonatomic, copy) void (^completion)(NSString *, NSString *);
 @property (nonatomic, copy) NSString *nonce;
 @property (nonatomic, strong) WKWebView *web;
 @property (nonatomic) BOOL done;
+@property (nonatomic) double zoom;
 @end
 
 @implementation FGWebAuthViewController
@@ -427,7 +441,8 @@
 			[NSURLQueryItem queryItemWithName:@"redirect_uri" value:@"https://web.grindr.com/"],
 			[NSURLQueryItem queryItemWithName:@"response_type" value:@"token"],
 			[NSURLQueryItem queryItemWithName:@"scope" value:@"public_profile,email"],
-			[NSURLQueryItem queryItemWithName:@"display" value:@"popup"],
+			// "popup" is laid out for a computer; "touch" for a phone.
+			[NSURLQueryItem queryItemWithName:@"display" value:self.oldWebKit ? @"touch" : @"popup"],
 			[NSURLQueryItem queryItemWithName:@"state" value:self.nonce],
 		];
 		start = c.URL;
@@ -457,12 +472,85 @@
 			injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:NO]];
 	}
 
+	if (self.oldWebKit) {
+		[config.userContentController addUserScript:[[WKUserScript alloc] initWithSource:[FGWebAuthViewController repairScript]
+			injectionTime:WKUserScriptInjectionTimeAtDocumentEnd forMainFrameOnly:NO]];
+		self.zoom = 1;
+		self.navigationItem.rightBarButtonItems = @[
+			[[UIBarButtonItem alloc] initWithTitle:@"A+" style:UIBarButtonItemStylePlain target:self action:@selector(zoomIn)],
+			[[UIBarButtonItem alloc] initWithTitle:@"A−" style:UIBarButtonItemStylePlain target:self action:@selector(zoomOut)]];
+	}
 	self.web = [[WKWebView alloc] initWithFrame:self.view.bounds configuration:config];
+	self.web.UIDelegate = self;
 	self.web.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
 	self.web.navigationDelegate = self;
 	self.web.customUserAgent = [self iphoneSafariUA];
 	[self.view addSubview:self.web];
 	[self.web loadRequest:[NSURLRequest requestWithURL:start]];
+}
+
+// WebKit before iOS 13.4: the sign-in pages rely on CSS it does not have, so
+// a dialog taller than the screen is cut and its buttons cannot be reached.
+- (BOOL)oldWebKit {
+	if (@available(iOS 13.4, *)) return NO;
+	return YES;
+}
+
+// Lets a cut page scroll: undoes "overflow: hidden" on the page, and gives
+// tall fixed panels (cookie notice) their own scrolling. Runs again while the
+// page builds itself, only on what is really too tall.
++ (NSString *)repairScript {
+	return @"(function () {\n"
+		"  if (window.__fgRepair) return; window.__fgRepair = true;\n"
+		"  function free(e) { e.style.setProperty('overflow-y', 'auto', 'important'); e.style.setProperty('-webkit-overflow-scrolling', 'touch', 'important'); }\n"
+		"  function repair() {\n"
+		"    var h = window.innerHeight, root = document.documentElement, body = document.body;\n"
+		"    if (!body || h < 100) return;\n"
+		"    [root, body].forEach(function (e) {\n"
+		"      var c = getComputedStyle(e);\n"
+		"      if (c.overflowY === 'hidden' || c.position === 'fixed') { free(e); e.style.setProperty('position', 'static', 'important'); e.style.setProperty('height', 'auto', 'important'); }\n"
+		"    });\n"
+		"    var all = body.getElementsByTagName('*');\n"
+		"    for (var i = 0; i < all.length && i < 4000; i++) {\n"
+		"      var e = all[i];\n"
+		"      if (e.scrollHeight <= e.clientHeight + 4 && e.offsetHeight <= h) continue;\n"
+		"      var c = getComputedStyle(e);\n"
+		"      if (c.position === 'fixed') {\n"
+		"        if (e.offsetHeight > h) { e.style.setProperty('top', '0', 'important'); e.style.setProperty('bottom', 'auto', 'important'); e.style.setProperty('transform', 'none', 'important'); }\n"
+		"        e.style.setProperty('max-height', h + 'px', 'important'); free(e);\n"
+		"      } else if (c.overflowY === 'hidden' && e.clientHeight > h * 0.4 && e.scrollHeight > e.clientHeight + 20) free(e);\n"
+		"    }\n"
+		"  }\n"
+		"  var pending = false;\n"
+		"  function later() { if (pending) return; pending = true; setTimeout(function () { pending = false; try { repair(); } catch (x) {} }, 400); }\n"
+		"  later();\n"
+		"  new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true });\n"
+		"  window.addEventListener('resize', later);\n"
+		"})();";
+}
+
+// Smaller or larger page, for what is still cut.
+- (void)zoomOut { [self setPageZoom:MAX(0.5, self.zoom - 0.15)]; }
+- (void)zoomIn { [self setPageZoom:MIN(1.3, self.zoom + 0.15)]; }
+
+- (void)setPageZoom:(double)zoom {
+	self.zoom = zoom;
+	NSString *js = [NSString stringWithFormat:@"(function () { var m = document.querySelector('meta[name=viewport]');"
+		"if (!m) { m = document.createElement('meta'); m.name = 'viewport'; document.head.appendChild(m); }"
+		"m.content = 'width=%.0f, initial-scale=%.3f, minimum-scale=0.3, maximum-scale=3, user-scalable=yes'; })();",
+		self.web.bounds.size.width / zoom, zoom];
+	[self.web evaluateJavaScript:js completionHandler:nil];
+}
+
+- (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
+	if (self.oldWebKit && fabs(self.zoom - 1) > 0.01) [self setPageZoom:self.zoom];   // kept from page to page
+}
+
+// Links that ask for a new window open here.
+- (WKWebView *)webView:(WKWebView *)webView createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration
+	forNavigationAction:(WKNavigationAction *)action windowFeatures:(WKWindowFeatures *)features {
+	if (!action.targetFrame && action.request.URL) [webView loadRequest:action.request];
+	return nil;
 }
 
 - (void)cancel { [self finish:nil error:nil]; }

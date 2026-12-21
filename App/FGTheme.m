@@ -162,6 +162,10 @@ NSInteger FGAlbumCount(id count) {
 + (NSString *)distanceText:(NSNumber *)meters {
 	if (![meters isKindOfClass:[NSNumber class]]) return @"";
 	double m = meters.doubleValue;
+	if ([[NSUserDefaults standardUserDefaults] boolForKey:@"fg.imperial"]) {
+		if (m < 304.8) return [NSString stringWithFormat:@"%.0f ft", m / 0.3048];
+		return [NSString stringWithFormat:@"%.1f mi", m / 1609.344];
+	}
 	if (m < 1000) return [NSString stringWithFormat:@"%.0f m", m];
 	return [NSString stringWithFormat:@"%.1f km", m / 1000.0];
 }
@@ -169,7 +173,7 @@ NSInteger FGAlbumCount(id count) {
 + (NSString *)agoText:(NSNumber *)ts {
 	if (![ts isKindOfClass:[NSNumber class]]) return @"";
 	NSTimeInterval s = [[NSDate date] timeIntervalSince1970] - ts.doubleValue / 1000.0;
-	if (s < 60) return @"now";
+	if (s < 60) return L(@"now");
 	if (s < 3600) return [NSString stringWithFormat:L(@"%.0f min"), s / 60];
 	if (s < 86400) return [NSString stringWithFormat:L(@"%.0f h"), s / 3600];
 	return [NSString stringWithFormat:L(@"%.0f d"), s / 86400];
