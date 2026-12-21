@@ -106,6 +106,7 @@ static void FGEventTrampoline(const char *type, const char *json, void *ctx) {
 	[[NSFileManager defaultManager] removeItemAtPath:[NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject
 		stringByAppendingPathComponent:@"fg-profiles.json"] error:nil];
 	[[FGImageLoader shared] clearMemory];
+	dispatch_async(dispatch_get_main_queue(), ^{ [[FGNotifier shared] clearAll]; [FGPeople forget]; });
 }
 
 - (NSDictionary *)exportSession {

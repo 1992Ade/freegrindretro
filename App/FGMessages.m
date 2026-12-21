@@ -469,8 +469,8 @@ static BOOL FGWithin(id value, id low, id high) {
 	cell.title.attributedText = title;
 	[cell showOnline:[FGUtil isOnline:other[@"onlineUntil"]] visiting:[FGPeople visiting:pid]];
 	cell.favorite = FGFlag(d[@"favorite"]);
-	NSString *rn = [FGUtil str:d[@"rightNow"]];
-	cell.rightNow = [d[@"rightNow"] isKindOfClass:[NSNumber class]] ? FGFlag(d[@"rightNow"]) : rn.length ? ![rn isEqualToString:@"NOT_ACTIVE"] : [FGPeople rightNow:pid];
+	NSNumber *rn = [FGPeople rightNowIn:d];
+	cell.rightNow = rn ? rn.boolValue : [FGPeople rightNow:pid];
 
 	NSMutableAttributedString *detail = [NSMutableAttributedString new];
 	UIFont *small = [UIFont systemFontOfSize:13];

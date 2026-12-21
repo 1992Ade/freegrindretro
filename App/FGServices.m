@@ -811,7 +811,20 @@ static NSString *FGQuery(NSDictionary *params) {
 	[self refreshBadge];
 }
 
+// Signed out: nothing of the account stays on the lock screen, in the
+// notification center or on the icon.
+- (void)clearAll {
+	UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
+	[center removeAllDeliveredNotifications];
+	[center removeAllPendingNotificationRequests];
+	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+	for (NSString *k in @[@"fg.badge.messages", @"fg.badge.taps", @"fg.names"]) [d removeObjectForKey:k];
+	[UIApplication sharedApplication].applicationIconBadgeNumber = 0;
+}
+
 - (void)refreshBadge {
+	// An answer that arrives after signing out must not bring the number back.
+	if (![FGCore shared].hasSession) { [UIApplication sharedApplication].applicationIconBadgeNumber = 0; return; }
 	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
 	NSInteger total = [d integerForKey:@"fg.badge.messages"] + [d integerForKey:@"fg.badge.taps"];
 	[UIApplication sharedApplication].applicationIconBadgeNumber = total;

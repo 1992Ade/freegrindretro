@@ -104,8 +104,7 @@
 	NSString *distance = [FGUtil distanceText:p[@"distanceMeters"]];
 	if (distance.length) [meta addObject:distance];
 	self.meta.text = [meta componentsJoinedByString:@" · "];
-	NSString *rn = [FGUtil str:p[@"rightNow"]];
-	self.mark.hidden = !rn.length || [rn isEqualToString:@"NOT_ACTIVE"];
+	self.mark.hidden = ![FGPeople rightNowIn:p].boolValue;
 	NSInteger unread = (NSInteger)FGInt(p[@"unreadCount"]);
 	self.badge.hidden = unread == 0;
 	self.badge.text = [NSString stringWithFormat:@"%ld", (long)unread];
@@ -775,7 +774,7 @@
 	if (about.length) [self.stack addArrangedSubview:[self line:about size:15 color:[FGTheme text]]];
 
 	NSMutableArray *facts = [NSMutableArray array];
-	if ([p[@"rightNow"] isKindOfClass:[NSString class]] && ![p[@"rightNow"] isEqualToString:@"NOT_ACTIVE"]) [facts addObject:L(@"Right Now active")];
+	if ([FGPeople rightNowIn:p].boolValue) [facts addObject:L(@"Right Now active")];
 	for (NSString *f in facts) [self.stack addArrangedSubview:[self line:f size:14 color:[FGTheme muted]]];
 
 	NSString *section = nil;
@@ -913,7 +912,7 @@
 	[a addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:L(@"Copy ID %@"), self.profileId] style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self copyId]; }]];
 	if (!self.isMe) {
 		[a addAction:[UIAlertAction actionWithTitle:L(@"Private note") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self editNote]; }]];
-		[a addAction:[UIAlertAction actionWithTitle:L(@"Hide from my grid") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [FGActions hide:self.profileId from:self]; }]];
+		[a addAction:[UIAlertAction actionWithTitle:L(@"Hide from my grid") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [FGActions hide:self.profileId name:[FGUtil str:self.profile[@"displayName"]] from:self]; }]];
 		[a addAction:[UIAlertAction actionWithTitle:L(@"Block") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
 			[FGActions block:self.profileId name:[FGUtil str:self.profile[@"displayName"]] from:self done:^{ [self showBlocked]; }];
 		}]];

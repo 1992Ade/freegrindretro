@@ -70,7 +70,7 @@ The sound is iOS's, Free Grind's or none (**Me → Notification sound**). Muted 
 | **iOS 12** | ✅ | ✅ | ⚠️ Often stuck on Facebook's cookie notice | ❌ | Use this if the others fail |
 
 - **Google** on iOS 12 to 13.3 uses iOS's own sign-in window, like the official app.
-- **Facebook** on iOS 12: its cookie notice covers the page. The bar at the bottom offers the same choices (*Refuse cookies*, *Accept*), hides the notice, or asks Facebook for a simple page. New in 1.5 and not confirmed yet: [tell me](../../issues/new/choose) whether it helps.
+- **Facebook** on iOS 12: its cookie notice covers the page. The bar at the bottom offers the same choices (*Refuse cookies*, *Accept*), or hides the notice. It lets you type your login, but Facebook then answered that it is not available on this browser. From 1.6, the app asks for the page again in other versions (*Other version* does it by hand). Not confirmed yet: [tell me](../../issues/new/choose) whether it helps.
 - **Apple** on iOS 12: not possible. Signing in with Touch ID came with iOS 13, and Apple's web page no longer works in iOS 12's WebKit.
 
 ### If your account can't sign in on the old phone

@@ -412,6 +412,7 @@
 @property (nonatomic) BOOL done;
 @property (nonatomic) double zoom;
 @property (nonatomic, strong) NSURL *startURL;
+@property (nonatomic) NSInteger version;       // Facebook page asked for, see versions
 @end
 
 @implementation FGWebAuthViewController
@@ -578,6 +579,8 @@
 
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
 	if (self.oldWebKit && fabs(self.zoom - 1) > 0.01) [self setPageZoom:self.zoom];   // kept from page to page
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(lookForRefusal) object:nil];
+	[self performSelector:@selector(lookForRefusal) withObject:nil afterDelay:1.2];   // the page may write itself late
 }
 
 // Links that ask for a new window open here.
@@ -591,22 +594,50 @@
 // The notice covers the page and its own buttons cannot be reached: the same
 // choices, in a bar of the app. Nothing is chosen for the person.
 
+// White on black, two rows: four labels do not fit side by side on a 5s.
 - (void)addCookieBar {
-	UIToolbar *bar = [UIToolbar new];
+	UIView *bar = [UIView new];
 	bar.translatesAutoresizingMaskIntoConstraints = NO;
-	UIBarButtonItem *(^button)(NSString *, SEL) = ^(NSString *title, SEL action) {
-		UIBarButtonItem *b = [[UIBarButtonItem alloc] initWithTitle:title style:UIBarButtonItemStylePlain target:self action:action];
-		[b setTitleTextAttributes:@{NSFontAttributeName: [UIFont systemFontOfSize:14]} forState:UIControlStateNormal];
+	bar.backgroundColor = [UIColor blackColor];
+	UIButton *(^button)(NSString *, SEL) = ^(NSString *title, SEL action) {
+		UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+		[b setTitle:title forState:UIControlStateNormal];
+		[b setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+		[b setTitleColor:[UIColor colorWithWhite:0.6 alpha:1] forState:UIControlStateHighlighted];
+		b.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+		b.titleLabel.adjustsFontSizeToFitWidth = YES;
+		b.titleLabel.minimumScaleFactor = 0.7;
+		b.contentEdgeInsets = UIEdgeInsetsMake(0, 6, 0, 6);
+		b.backgroundColor = [UIColor colorWithWhite:0.2 alpha:1];
+		b.layer.cornerRadius = 8;
+		[b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
 		return b;
 	};
-	UIBarButtonItem *(^gap)(void) = ^{ return [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil]; };
-	bar.items = @[button(L(@"Refuse cookies"), @selector(refuseCookies)), gap(), button(L(@"Accept"), @selector(acceptCookies)), gap(),
-		button(L(@"Hide the notice"), @selector(hideNotice)), gap(), button(L(@"Simple page"), @selector(simplePage))];
+	UIStackView *(^row)(NSArray *) = ^(NSArray *buttons) {
+		UIStackView *r = [[UIStackView alloc] initWithArrangedSubviews:buttons];
+		r.distribution = UIStackViewDistributionFillEqually;
+		r.spacing = 8;
+		return r;
+	};
+	UIStackView *rows = [[UIStackView alloc] initWithArrangedSubviews:@[
+		row(@[button(L(@"Refuse cookies"), @selector(refuseCookies)), button(L(@"Accept"), @selector(acceptCookies))]),
+		row(@[button(L(@"Hide the notice"), @selector(hideNotice)), button(L(@"Other version"), @selector(otherVersion))])]];
+	rows.translatesAutoresizingMaskIntoConstraints = NO;
+	rows.axis = UILayoutConstraintAxisVertical;
+	rows.distribution = UIStackViewDistributionFillEqually;
+	rows.spacing = 8;
 	[self.view addSubview:bar];
+	[bar addSubview:rows];
 	UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
 	[NSLayoutConstraint activateConstraints:@[[bar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor], [bar.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-		[bar.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor]]];
-	self.web.scrollView.contentInset = UIEdgeInsetsMake(0, 0, 44, 0);
+		[bar.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor], [bar.topAnchor constraintEqualToAnchor:rows.topAnchor constant:-8],
+		[rows.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:8], [rows.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-8],
+		[rows.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-8], [rows.heightAnchor constraintEqualToConstant:88]]];
+	// The page stops above the bar: nothing of it is hidden behind.
+	self.web.autoresizingMask = UIViewAutoresizingNone;
+	self.web.translatesAutoresizingMaskIntoConstraints = NO;
+	[NSLayoutConstraint activateConstraints:@[[self.web.topAnchor constraintEqualToAnchor:safe.topAnchor], [self.web.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+		[self.web.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor], [self.web.bottomAnchor constraintEqualToAnchor:bar.topAnchor]]];
 }
 
 - (void)cookies:(NSString *)choice {
@@ -622,10 +653,46 @@
 - (void)acceptCookies { [self cookies:@"accept"]; }
 - (void)hideNotice { [self cookies:@"hide"]; }
 
-// Facebook sends phones without a modern browser a page of plain HTML.
-- (void)simplePage {
-	self.web.customUserAgent = @"Opera/9.80 (J2ME/MIDP; Opera Mini/9.80 (S60; SymbOS; Opera Mobi/23.348; U; en) Presto/2.5.25 Version/10.54";
-	[self.web loadRequest:[NSURLRequest requestWithURL:self.startURL]];
+// Facebook refuses browsers it finds too old, even when the page would work.
+// The page is asked again as a newer iPhone, then as plain HTML. What was
+// already entered is kept (same cookies): often only the confirmation is left.
+- (NSArray<NSString *> *)versions {
+	NSString *(^iphone)(NSString *, NSString *) = ^(NSString *os, NSString *safari) {
+		return [NSString stringWithFormat:@"Mozilla/5.0 (iPhone; CPU iPhone OS %@ like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/%@ Mobile/15E148 Safari/604.1", os, safari];
+	};
+	return @[[self iphoneSafariUA], iphone(@"15_8", @"15.6"), iphone(@"18_5", @"18.5"),
+		@"Opera/9.80 (J2ME/MIDP; Opera Mini/9.80 (S60; SymbOS; Opera Mobi/23.348; U; en) Presto/2.5.25 Version/10.54"];
+}
+
+- (void)otherVersion { [self showVersion:(self.version + 1) % self.versions.count]; }
+
+- (void)showVersion:(NSInteger)version {
+	self.version = version;
+	self.web.customUserAgent = self.versions[version];
+	NSURLComponents *c = [NSURLComponents componentsWithURL:self.startURL resolvingAgainstBaseURL:NO];
+	if (version == (NSInteger)self.versions.count - 1) {
+		c.host = @"m.facebook.com";
+		NSMutableArray *items = [NSMutableArray array];
+		for (NSURLQueryItem *i in c.queryItems) [items addObject:[i.name isEqualToString:@"display"] ? [NSURLQueryItem queryItemWithName:@"display" value:@"wap"] : i];
+		c.queryItems = items;
+	}
+	[self.web loadRequest:[NSURLRequest requestWithURL:c.URL]];
+}
+
+// Reads whether the page only says that this browser is refused.
+- (void)lookForRefusal {
+	if (self.done || !self.oldWebKit || ![self.provider isEqualToString:@"facebook"]) return;
+	NSString *js = [self resource:@"refused" ext:@"js"];
+	NSInteger asked = self.version;
+	NSString *page = [NSString stringWithFormat:@"%@%@", self.web.URL.host ?: @"", self.web.URL.path ?: @""];   // never the rest: it holds the sign-in
+	if (!js) return;
+	[self.web evaluateJavaScript:[NSString stringWithFormat:@"(%@)()", js] completionHandler:^(id result, NSError *error) {
+		BOOL refused = [result isKindOfClass:[NSString class]] && [result length];
+		[FGJournal record:@"page" payload:@{@"provider": self.provider, @"version": @(asked), @"at": page, @"refused": refused ? result : @""}];
+		if (!refused || self.done || asked != self.version) return;
+		if (self.version + 1 < (NSInteger)self.versions.count) { [self showVersion:self.version + 1]; return; }
+		[FGUtil alert:self title:L(@"Facebook refuses this browser") message:L(@"Sign in on a more recent iPhone, then scan its code here: “From another Free Grind Retro app”.")];
+	}];
 }
 
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
@@ -637,6 +704,7 @@
 - (void)finish:(NSString *)token error:(NSString *)error {
 	if (self.done) return;
 	self.done = YES;
+	[NSObject cancelPreviousPerformRequestsWithTarget:self];
 	[self.web.configuration.userContentController removeScriptMessageHandlerForName:@"fgreport"];   // it holds this screen
 	[self.web stopLoading];
 	self.completion(token, error);

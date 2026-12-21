@@ -205,12 +205,12 @@ static __weak FGChatViewController *FGOpenChat;
 		[tools addArrangedSubview:b];
 	};
 	tool(@"image", L(@"Photo"), @selector(attachPhoto));
-	tool(@"mic-line", L(@"Voice message"), @selector(attachVoice));
+	tool(@"album", L(@"Share an album"), @selector(attachAlbum));
 	if (![[NSUserDefaults standardUserDefaults] boolForKey:@"fg.giphy.off"]) tool(@"gif", L(@"GIF"), @selector(attachGif));
 	tool(@"sticker", L(@"Gaymoji"), @selector(attachGaymoji));
 	tool(@"phrases", L(@"Saved phrases"), @selector(attachPhrase));
-	tool(@"album", L(@"Share an album"), @selector(attachAlbum));
 	tool(@"here", L(@"My location"), @selector(attachLocation));
+	tool(@"mic-line", L(@"Voice message"), @selector(attachVoice));
 	[self.composer addSubview:tools];
 
 	self.input = [UITextView new];
@@ -412,7 +412,7 @@ static __weak FGChatViewController *FGOpenChat;
 			[FGUtil alert:self title:e ? L(@"Failed") : L(@"Added to favorites") message:e.localizedDescription];
 		}];
 	});
-	item(L(@"Hide from my grid"), UIAlertActionStyleDefault, ^{ [FGActions hide:self.profileId from:self]; });
+	item(L(@"Hide from my grid"), UIAlertActionStyleDefault, ^{ [FGActions hide:self.profileId name:self.name from:self]; });
 	item(L(@"Block"), UIAlertActionStyleDestructive, ^{
 		[FGActions block:self.profileId name:self.name from:self done:^{
 			[[NSNotificationCenter defaultCenter] postNotificationName:FGInboxChangedNotification object:nil];

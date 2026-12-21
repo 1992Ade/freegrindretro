@@ -315,9 +315,12 @@ NSString *FGLocalized(NSString *key) {
 	}];
 }
 
-+ (void)hide:(NSString *)profileId from:(UIViewController *)vc {
-	[FGAPI hide:profileId on:YES completion:^(id json, NSInteger s, NSError *e) {
-		[FGUtil alert:vc title:e ? L(@"Hide failed") : L(@"Hidden") message:e ? e.localizedDescription : L(@"Unhide it in Me → Hidden profiles.")];
++ (void)hide:(NSString *)profileId name:(NSString *)name from:(UIViewController *)vc {
+	[self confirm:[NSString stringWithFormat:L(@"Hide %@?"), name.length ? name : L(@"this profile")]
+		message:L(@"You won't see this profile in your grid anymore.") button:L(@"Hide") from:vc action:^{
+		[FGAPI hide:profileId on:YES completion:^(id json, NSInteger s, NSError *e) {
+			[FGUtil alert:vc title:e ? L(@"Hide failed") : L(@"Hidden") message:e ? e.localizedDescription : L(@"Unhide it in Me → Hidden profiles.")];
+		}];
 	}];
 }
 
@@ -352,14 +355,28 @@ static NSMutableDictionary<NSString *, NSMutableDictionary *> *FGKnownPeople;
 		if (!pid.length) continue;
 		NSMutableDictionary *k = FGKnownPeople[pid] ?: (FGKnownPeople[pid] = [NSMutableDictionary dictionary]);
 		for (NSString *key in @[@"isVisiting", @"isFavorite"]) if ([p[key] isKindOfClass:[NSNumber class]]) k[key] = p[key];
-		NSString *rn = [FGUtil str:p[@"rightNow"]];
-		if (rn.length) k[@"rightNow"] = @(![rn isEqualToString:@"NOT_ACTIVE"]);
+		NSNumber *rn = [self rightNowIn:p];
+		if (rn) k[@"rightNow"] = rn;
 	}
 }
 
 + (BOOL)visiting:(NSString *)profileId { return FGFlag(FGKnownPeople[profileId][@"isVisiting"]); }
 + (BOOL)favorite:(NSString *)profileId { return FGFlag(FGKnownPeople[profileId][@"isFavorite"]); }
 + (BOOL)rightNow:(NSString *)profileId { return FGFlag(FGKnownPeople[profileId][@"rightNow"]); }
++ (void)forget { [FGKnownPeople removeAllObjects]; }
+
+// Two fields say it, each with its own words: "rightNow" (NOT_ACTIVE, HOSTING,
+// NOT_HOSTING) and "rightNowStatus" (NONE, HIDDEN, ACTIVE, ACTIVE_WITH_BOOST).
+// Only the words that mean active count: an unknown one is not Right Now.
++ (NSNumber *)rightNowIn:(NSDictionary *)answer {
+	if ([answer[@"rightNow"] isKindOfClass:[NSNumber class]]) return @(FGFlag(answer[@"rightNow"]));
+	for (NSString *key in @[@"rightNow", @"rightNowStatus"]) {
+		if (![answer[key] isKindOfClass:[NSString class]] || ![answer[key] length]) continue;
+		return @([@[@"HOSTING", @"NOT_HOSTING", @"ACTIVE", @"ACTIVE_WITH_BOOST"] containsObject:answer[key]]);
+	}
+	return nil;
+}
+
 + (void)setFavorite:(BOOL)favorite of:(NSString *)profileId { [self learn:@[@{@"profileId": profileId, @"isFavorite": @(favorite)}]]; }
 + (UIImage *)planeOnline:(BOOL)online { return [FGIcons named:@"plane" color:online ? [FGTheme online] : [UIColor colorWithWhite:0.65 alpha:1]]; }
 

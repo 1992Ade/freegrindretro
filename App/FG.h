@@ -137,7 +137,7 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 + (void)present:(UIAlertController *)alert from:(UIViewController *)vc;
 + (void)confirm:(NSString *)title message:(nullable NSString *)message button:(NSString *)button from:(UIViewController *)vc action:(void (^)(void))action;
 + (void)block:(NSString *)profileId name:(nullable NSString *)name from:(UIViewController *)vc done:(nullable void (^)(void))done;
-+ (void)hide:(NSString *)profileId from:(UIViewController *)vc;
++ (void)hide:(NSString *)profileId name:(nullable NSString *)name from:(UIViewController *)vc;
 + (void)report:(NSString *)profileId from:(UIViewController *)vc;
 @end
 
@@ -147,6 +147,9 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 + (BOOL)visiting:(NSString *)profileId;
 + (BOOL)favorite:(NSString *)profileId;
 + (BOOL)rightNow:(NSString *)profileId;
+// Whether an answer of Grindr says that this person is in Right Now; nil when it does not say.
++ (nullable NSNumber *)rightNowIn:(NSDictionary *)answer;
++ (void)forget;
 + (void)setFavorite:(BOOL)favorite of:(NSString *)profileId;
 + (UIImage *)planeOnline:(BOOL)online;
 @end
@@ -324,7 +327,8 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 // Sound: @"" iOS's, @"freegrind" Free Grind's, @"none".
 + (NSArray<NSArray<NSString *> *> *)sounds;
 + (NSString *)soundName;
-+ (void)inAppAlert;                        // sound and vibration while the app is open, as chosen
++ (void)inAppAlert;
+- (void)clearAll;   // signed out: no notification nor number left                        // sound and vibration while the app is open, as chosen
 + (nullable UNNotificationSound *)sound;
 + (void)useSound:(NSString *)sound;        // stores it and plays it once
 // App icon badge = unread messages + taps received since Interest was last opened.

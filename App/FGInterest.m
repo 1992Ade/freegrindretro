@@ -73,8 +73,8 @@
 	cell.onPicture = ^{ [FGActions openProfile:me.navigationController profile:pid]; };
 	[cell showOnline:[FGUtil isOnline:p[@"onlineUntil"]] visiting:p[@"isVisiting"] ? FGFlag(p[@"isVisiting"]) : [FGPeople visiting:pid]];
 	cell.favorite = p[@"isFavorite"] ? FGFlag(p[@"isFavorite"]) : [FGPeople favorite:pid];
-	NSString *rn = [FGUtil str:p[@"rightNow"] ?: p[@"rightNowStatus"]];
-	cell.rightNow = rn.length ? ![rn isEqualToString:@"NOT_ACTIVE"] : [FGPeople rightNow:pid];
+	NSNumber *rn = [FGPeople rightNowIn:p];
+	cell.rightNow = rn ? rn.boolValue : [FGPeople rightNow:pid];
 	NSString *name = [FGUtil str:p[@"displayName"]];
 	if (!name.length) name = L(@"Someone");
 	NSMutableArray *what = [NSMutableArray array], *meta = [NSMutableArray array];
