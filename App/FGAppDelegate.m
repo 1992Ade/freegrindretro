@@ -112,6 +112,8 @@
 		UIViewController *vc = item[0];
 		// No screen titles at the top: that space holds each tab's filters.
 		vc.navigationItem.title = @"";
+		// Pages opened from here: an arrow alone, no "Back".
+		vc.navigationItem.backBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"" style:UIBarButtonItemStylePlain target:nil action:nil];
 		UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
 		nav.tabBarItem = [[UITabBarItem alloc] initWithTitle:L(item[1]) image:[self tabIcon:i] tag:i];
 		[navs addObject:nav];
@@ -251,12 +253,14 @@
 	UIButton *facebook = [FGTheme secondaryButton:L(@"Continue with Facebook")];
 	[facebook addTarget:self action:@selector(signInFacebook) forControlEvents:UIControlEventTouchUpInside];
 
-	UIButton *transfer = [FGTheme secondaryButton:L(@"From another iPhone")];
+	UIButton *transfer = [FGTheme secondaryButton:L(@"From another Free Grind Retro app")];
+	transfer.titleLabel.adjustsFontSizeToFitWidth = YES;
+	transfer.titleLabel.minimumScaleFactor = 0.7;
 	[transfer addTarget:self action:@selector(signInTransfer) forControlEvents:UIControlEventTouchUpInside];
 
 	UILabel *note = [FGTheme label:12 weight:UIFontWeightRegular color:[FGTheme muted]];
 	note.numberOfLines = 0;
-	note.textAlignment = NSTextAlignmentCenter;
+	note.textAlignment = NSTextAlignmentJustified;
 	note.text = L(@"Not affiliated with Grindr. Using an unofficial client may break Grindr's Terms of Service. New accounts are created in the official app or on web.grindr.com.");
 
 	self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhite];
@@ -359,7 +363,18 @@
 
 - (void)signInWith:(NSString *)provider {
 	if (@available(iOS 13.4, *)) { [self signInPage:provider]; return; }
-	if ([provider isEqualToString:@"apple"]) [self signInPage:provider]; else [self signInSystem:provider];
+	if ([provider isEqualToString:@"google"]) { [self signInSystem:provider]; return; }
+	if ([provider isEqualToString:@"apple"]) {
+		if (@available(iOS 13.0, *)) { [self signInPage:provider]; return; }
+		UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Apple and iOS 12")
+			message:L(@"Signing in with your fingerprint comes with iOS 13: iOS 12 does not have it, and Apple's web page no longer works there. Use another device where Free Grind Retro is signed in.") preferredStyle:UIAlertControllerStyleAlert];
+		[a addAction:[UIAlertAction actionWithTitle:L(@"From another Free Grind Retro app") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self signInTransfer]; }]];
+		[a addAction:[UIAlertAction actionWithTitle:L(@"Try Apple's page") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self signInPage:provider]; }]];
+		[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+		[self presentViewController:a animated:YES completion:nil];
+		return;
+	}
+	[self signInPage:provider];   // Facebook: its cookie notice can be handled there
 }
 
 - (void)signInPage:(NSString *)provider {
@@ -396,6 +411,7 @@
 @property (nonatomic, strong) WKWebView *web;
 @property (nonatomic) BOOL done;
 @property (nonatomic) double zoom;
+@property (nonatomic, strong) NSURL *startURL;
 @end
 
 @implementation FGWebAuthViewController
@@ -502,6 +518,8 @@
 	self.web.navigationDelegate = self;
 	self.web.customUserAgent = [self iphoneSafariUA];
 	[self.view addSubview:self.web];
+	self.startURL = start;
+	if (self.oldWebKit && [self.provider isEqualToString:@"facebook"]) [self addCookieBar];
 	[self.web loadRequest:[NSURLRequest requestWithURL:start]];
 }
 
@@ -567,6 +585,47 @@
 	forNavigationAction:(WKNavigationAction *)action windowFeatures:(WKWindowFeatures *)features {
 	if (!action.targetFrame && action.request.URL) [webView loadRequest:action.request];
 	return nil;
+}
+
+#pragma mark Cookie notice (Facebook on iOS 12)
+// The notice covers the page and its own buttons cannot be reached: the same
+// choices, in a bar of the app. Nothing is chosen for the person.
+
+- (void)addCookieBar {
+	UIToolbar *bar = [UIToolbar new];
+	bar.translatesAutoresizingMaskIntoConstraints = NO;
+	UIBarButtonItem *(^button)(NSString *, SEL) = ^(NSString *title, SEL action) {
+		UIBarButtonItem *b = [[UIBarButtonItem alloc] initWithTitle:title style:UIBarButtonItemStylePlain target:self action:action];
+		[b setTitleTextAttributes:@{NSFontAttributeName: [UIFont systemFontOfSize:14]} forState:UIControlStateNormal];
+		return b;
+	};
+	UIBarButtonItem *(^gap)(void) = ^{ return [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil]; };
+	bar.items = @[button(L(@"Refuse cookies"), @selector(refuseCookies)), gap(), button(L(@"Accept"), @selector(acceptCookies)), gap(),
+		button(L(@"Hide the notice"), @selector(hideNotice)), gap(), button(L(@"Simple page"), @selector(simplePage))];
+	[self.view addSubview:bar];
+	UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+	[NSLayoutConstraint activateConstraints:@[[bar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor], [bar.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+		[bar.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor]]];
+	self.web.scrollView.contentInset = UIEdgeInsetsMake(0, 0, 44, 0);
+}
+
+- (void)cookies:(NSString *)choice {
+	NSString *js = [self resource:@"cookies" ext:@"js"];
+	if (!js) return;
+	[self.web evaluateJavaScript:[NSString stringWithFormat:@"(%@)(\"%@\")", js, choice] completionHandler:^(id result, NSError *error) {
+		[FGJournal record:@"page" payload:@{@"provider": self.provider, @"cookies": choice, @"result": [FGUtil str:result], @"error": error.localizedDescription ?: @""}];
+		if (![[FGUtil str:result] length]) [FGUtil alert:self title:L(@"No notice found on this page") message:nil];
+	}];
+}
+
+- (void)refuseCookies { [self cookies:@"refuse"]; }
+- (void)acceptCookies { [self cookies:@"accept"]; }
+- (void)hideNotice { [self cookies:@"hide"]; }
+
+// Facebook sends phones without a modern browser a page of plain HTML.
+- (void)simplePage {
+	self.web.customUserAgent = @"Opera/9.80 (J2ME/MIDP; Opera Mini/9.80 (S60; SymbOS; Opera Mobi/23.348; U; en) Presto/2.5.25 Version/10.54";
+	[self.web loadRequest:[NSURLRequest requestWithURL:self.startURL]];
 }
 
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {

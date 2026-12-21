@@ -13,7 +13,7 @@ It is not a port of the Free Grind / Open Grind interface: those run in a WebVie
 
 ## Tested on, and reporting a problem
 
-I tested the app on an **iPhone 5s (iOS 12.5.8)** and on an iPhone with iOS 15, and corrected the bugs I found. **I no longer have the iPhone 5s**: the latest iOS 12 corrections (sign-in windows, voice messages, video calls) could not be tried on it again.
+I tested the app on an **iPhone 5s (iOS 12.5.8)** and on an iPhone with iOS 15, and corrected the bugs I found. **I no longer have the iPhone 5s**: the latest iOS 12 corrections (voice messages, video calls…) could not be tried on it again.
 
 So if something goes wrong, please [open an issue](../../issues/new/choose) with:
 
@@ -21,23 +21,24 @@ So if something goes wrong, please [open an issue](../../issues/new/choose) with
 2. what you did, and what you saw (a screenshot helps: hide faces and names);
 3. the **journal**: *Me → Journal → Copy*. It lists what Grindr refused, crashes and sign-in pages that failed. Read it before posting: it can hold profile numbers.
 
-If the app can't sign in at all, use *From another iPhone* on the sign-in screen (see below).
+If the app can't sign in at all, see [Signing in](#signing-in-what-works-december-2026).
 
 ## Features
 
 | Area | What works |
 |---|---|
-| Sign-in | Email and password (and forgotten password), Google, Apple, Facebook, or **from another iPhone** already signed in (QR code) |
+| Sign-in | Email and password (and forgotten password), Google, Apple, Facebook, or **from another Free Grind Retro app** already signed in (QR code) |
 | Explorer | Nearby grid with distance and last connection on each tile, location on a map (drop a pin, or use GPS; saved places), filters, 3–5 columns. One tap opens the profile, two taps the conversation, the arrow goes back to the top |
 | Terminal | Open Grind's command center: `#ID` profile, `?filters`, `/screen`, `@geohash` |
-| Profiles | Photos, details, distance, tap, favorite, private note, ID to copy, block, hide, report |
+| Profiles | Photos, details, distance, tap, favorite, private note on favorites (kept by Grindr), ID to copy, block, hide, report |
 | **Shared albums** | Albums a profile shared with you, on their profile and in a grid in Messages, with the time left and shortcuts to the profile and the conversation |
 | **Photo saving** | Save public profile photos and ordinary chat photos to Photos (Free Grind feature) |
 | Messages | Icon filters (unread, favorites, online, Right Now, distance, position, read by the other person); pin, mute, mark as read, delete several at once. The first button opens every filter of the Explorer (age, body, tribes…), applied by the app |
 | Conversation | Text, up to 10 photos at once, view-once photos, voice messages (recorded and played in the app), **video calls**, GIF (GIPHY), gaymoji, album sharing with a duration, location, saved phrases; replies with quote, reactions, translation, read receipts, typing status, unsend. A received view-once photo can be seen again until the conversation is closed |
 | Interest | Taps received, viewers |
-| Right Now | Feed with sort, age, position and hosting filters; create, edit and hide your post |
-| Me | Edit profile, photos, albums, account and privacy settings, change password or email, delete the account, blocked and hidden lists, app lock, language, 24 app icons |
+| Right Now | Feed with sort, age, position and hosting filters; activate Right Now in one tap, or with a text and a photo |
+| My profile | Every section of the official editor: name, text, tags, stats, tribes, expectations, identity, health, social networks, trips |
+| Me | Photos, albums, account and privacy settings, change password or email, delete the account, blocked and hidden lists, app lock, language, 24 app icons, home and travel status (the plane shown when you are away) |
 | Notifications | Real time or periodic (see below) |
 
 Not saved on purpose: view-once photos and the content of albums other people share with you stay in the app, as their senders intended.
@@ -51,14 +52,24 @@ Grindr only sends push notifications to its own app, so Free Grind Retro offers 
 
 The sound is iOS's, Free Grind's or none (**Me → Notification sound**). Muted conversations never notify.
 
-## Signing in on iOS 12
+## Signing in: what works (December 2026)
 
-The WebKit of iOS 12 can't display every current sign-in page. On iOS 12 to 13.3:
+| | Email and password | Google | Facebook | Apple | From another Free Grind Retro app |
+|---|---|---|---|---|---|
+| **iOS 15** | ✅ | ✅ | ✅ | ✅ (Touch ID) | Shows or reads the code |
+| **iOS 12** | ✅ | ✅ | ⚠️ Often stuck on Facebook's cookie notice | ❌ | Use this if the others fail |
 
-- **Email and password** need no web page.
-- **Google and Facebook** use iOS's own sign-in window, like the official app; the built-in page stays available if it fails.
-- **Apple** uses the built-in page, with the functions its scripts expect added by the app.
-- **From another iPhone**: on an iPhone where the app is signed in (iOS 15 for instance), *Me → Open on another iPhone* shows a code; the old iPhone reads it with its camera. The code opens the account without a password: show it to nobody else.
+- **Google** on iOS 12 to 13.3 uses iOS's own sign-in window, like the official app.
+- **Facebook** on iOS 12: its cookie notice covers the page. The bar at the bottom offers the same choices (*Refuse cookies*, *Accept*), hides the notice, or asks Facebook for a simple page. New in 1.5 and not confirmed yet: [tell me](../../issues/new/choose) whether it helps.
+- **Apple** on iOS 12: not possible. Signing in with Touch ID came with iOS 13, and Apple's web page no longer works in iOS 12's WebKit.
+
+### If your account can't sign in on the old phone
+
+1. Install Free Grind Retro on a more recent iPhone (a friend's will do) and sign in there.
+2. *Me → Open in another Free Grind Retro app*: a QR code appears.
+3. On the old iPhone, tap *From another Free Grind Retro app* on the sign-in screen and point the camera at the code.
+
+The code opens the account without a password: show it to nobody else, and sign out of the borrowed phone afterwards.
 
 ## Video calls
 

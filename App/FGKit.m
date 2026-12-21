@@ -49,6 +49,12 @@ NSString *FGLocalized(NSString *key) {
 
 #pragma mark - Row with a picture
 
+@interface FGRowCell ()
+@property (nonatomic, strong) UIImageView *plane;
+@property (nonatomic, strong) UIImageView *star;
+@property (nonatomic, strong) UIImageView *splash;
+@end
+
 @implementation FGRowCell
 
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier {
@@ -61,7 +67,7 @@ NSString *FGLocalized(NSString *key) {
 		_picture.contentMode = UIViewContentModeScaleAspectFill;
 		_picture.clipsToBounds = YES;
 		_picture.backgroundColor = [FGTheme surface2];
-		_picture.layer.cornerRadius = 28;
+		_picture.layer.cornerRadius = 6;
 		_picture.userInteractionEnabled = YES;
 		[_picture addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(pictureTapped)]];
 		[self.contentView addSubview:_picture];
@@ -73,6 +79,24 @@ NSString *FGLocalized(NSString *key) {
 		_online.userInteractionEnabled = NO;
 		_online.hidden = YES;
 		[self.contentView addSubview:_online];
+		_plane = [UIImageView new];
+		_plane.contentMode = UIViewContentModeCenter;
+		_plane.backgroundColor = [FGTheme surface];
+		_plane.layer.cornerRadius = 10;
+		_plane.hidden = YES;
+		[self.contentView addSubview:_plane];
+		_star = [[UIImageView alloc] initWithImage:[FGIcons star:YES]];
+		_splash = [[UIImageView alloc] initWithImage:[FGIcons jet:[FGIcons rightNowColor]]];
+		for (UIImageView *v in @[_star, _splash]) {
+			v.contentMode = UIViewContentModeScaleAspectFit;
+			// Readable on a light photo.
+			v.layer.shadowColor = [UIColor blackColor].CGColor;
+			v.layer.shadowOpacity = 0.9;
+			v.layer.shadowRadius = 2;
+			v.layer.shadowOffset = CGSizeZero;
+			v.hidden = YES;
+			[self.contentView addSubview:v];
+		}
 		_title = [UILabel new];
 		_title.textColor = [FGTheme text];
 		_title.font = [UIFont systemFontOfSize:16 weight:UIFontWeightMedium];
@@ -118,7 +142,8 @@ NSString *FGLocalized(NSString *key) {
 	self.media.hidden = YES;
 	self.media.image = nil;
 	self.badge.text = nil;
-	self.online.hidden = YES;
+	self.online.hidden = self.plane.hidden = YES;
+	self.favorite = self.rightNow = NO;
 	self.title.attributedText = nil;
 	self.detail.attributedText = nil;
 	// A styled text leaves its first font behind.
@@ -130,13 +155,25 @@ NSString *FGLocalized(NSString *key) {
 	self.accessoryType = UITableViewCellAccessoryNone;
 }
 
+- (void)setFavorite:(BOOL)favorite { _favorite = favorite; self.star.hidden = !favorite; }
+- (void)setRightNow:(BOOL)rightNow { _rightNow = rightNow; self.splash.hidden = !rightNow; }
+
+- (void)showOnline:(BOOL)online visiting:(BOOL)visiting {
+	self.online.hidden = !online || visiting;
+	self.plane.hidden = !visiting;
+	if (visiting) self.plane.image = [FGPeople planeOnline:online];
+}
+
 // Same size for every picture, whatever the photo's shape.
 - (void)layoutSubviews {
 	[super layoutSubviews];
 	CGFloat w = self.contentView.bounds.size.width, h = self.contentView.bounds.size.height, side = 56, x = 12;
 	CGFloat top = MIN((h - side) / 2, 12);
 	self.picture.frame = CGRectMake(x, top, side, side);
-	self.online.frame = CGRectMake(x + side - 14, top + side - 14, 14, 14);
+	self.online.frame = CGRectMake(x + side - 10, top + side - 10, 14, 14);
+	self.plane.frame = CGRectMake(x + side - 14, top + side - 14, 20, 20);
+	self.star.frame = CGRectMake(x + 2, top + 2, 17, 17);
+	self.splash.frame = CGRectMake(x + side - 19, top + 2, 17, 17);
 	CGFloat left = x + side + 12, right = w - 10;
 	if (!self.media.hidden) {
 		self.media.frame = CGRectMake(right - 64, 12, 64, MIN(h - 24, 84));
@@ -235,6 +272,7 @@ NSString *FGLocalized(NSString *key) {
 
 + (void)openChat:(UINavigationController *)nav profile:(NSString *)profileId name:(NSString *)name {
 	if (!profileId.length || !nav) return;
+	nav.topViewController.navigationItem.backBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"" style:UIBarButtonItemStylePlain target:nil action:nil];
 	for (UIViewController *vc in nav.viewControllers) {
 		if ([vc isKindOfClass:[FGChatViewController class]] && [((FGChatViewController *)vc).profileId isEqualToString:profileId]) {
 			[nav popToViewController:vc animated:YES];
@@ -298,6 +336,32 @@ NSString *FGLocalized(NSString *key) {
 	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
 	[self present:a from:vc];
 }
+
+@end
+
+#pragma mark - People
+
+@implementation FGPeople
+
+static NSMutableDictionary<NSString *, NSMutableDictionary *> *FGKnownPeople;
+
++ (void)learn:(NSArray<NSDictionary *> *)profiles {
+	if (!FGKnownPeople) FGKnownPeople = [NSMutableDictionary dictionary];
+	for (NSDictionary *p in FGDicts(profiles)) {
+		NSString *pid = [FGUtil str:p[@"profileId"]];
+		if (!pid.length) continue;
+		NSMutableDictionary *k = FGKnownPeople[pid] ?: (FGKnownPeople[pid] = [NSMutableDictionary dictionary]);
+		for (NSString *key in @[@"isVisiting", @"isFavorite"]) if ([p[key] isKindOfClass:[NSNumber class]]) k[key] = p[key];
+		NSString *rn = [FGUtil str:p[@"rightNow"]];
+		if (rn.length) k[@"rightNow"] = @(![rn isEqualToString:@"NOT_ACTIVE"]);
+	}
+}
+
++ (BOOL)visiting:(NSString *)profileId { return FGFlag(FGKnownPeople[profileId][@"isVisiting"]); }
++ (BOOL)favorite:(NSString *)profileId { return FGFlag(FGKnownPeople[profileId][@"isFavorite"]); }
++ (BOOL)rightNow:(NSString *)profileId { return FGFlag(FGKnownPeople[profileId][@"rightNow"]); }
++ (void)setFavorite:(BOOL)favorite of:(NSString *)profileId { [self learn:@[@{@"profileId": profileId, @"isFavorite": @(favorite)}]]; }
++ (UIImage *)planeOnline:(BOOL)online { return [FGIcons named:@"plane" color:online ? [FGTheme online] : [UIColor colorWithWhite:0.65 alpha:1]]; }
 
 @end
 

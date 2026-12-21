@@ -26,6 +26,8 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 
 @interface FGMeViewController ()
 @property (nonatomic, strong) NSDictionary *me;
+@property (nonatomic, copy, nullable) NSString *homeName;
+@property (nonatomic, copy, nullable) NSString *travel;   // OFF, ON, AUTO
 @end
 
 @implementation FGMeViewController
@@ -39,6 +41,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 
 - (void)viewWillAppear:(BOOL)animated {
 	[super viewWillAppear:animated];
+	[self loadHome];
 	[FGAPI myProfile:^(id json, NSInteger s, NSError *e) {
 		NSDictionary *p = FGDicts([FGUtil value:json path:@"profiles"]).firstObject;
 		if ([p isKindOfClass:[NSDictionary class]]) self.me = p;
@@ -49,8 +52,9 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 - (NSArray *)sections {
 	return @[
 		@[@"View my profile", @"Edit profile", @"Private photos", @"My albums"],
-		@[@"Account & privacy", @"Change password", @"Change email", @"Open on another iPhone", @"Blocked profiles", @"Hidden profiles"],
-		@[@"Notifications", @"Real-time notifications", @"Notification sound"],
+		@[@"Home", @"Show that I travel"],
+		@[@"Account & privacy", @"Change password", @"Change email", @"Open in another Free Grind Retro app", @"Blocked profiles", @"Hidden profiles"],
+		@[@"Notifications", @"Real-time notifications", @"Notification sound", @"Sound in the app", @"Vibration in the app"],
 		@[@"Display", @"Language", @"Saved phrases", @"App icon", @"App lock", @"Clear image cache", @"Check for updates", @"Journal", @"About Free Grind Retro"],
 		@[@"Sign out", @"Delete my account"],
 	];
@@ -64,11 +68,12 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		NSString *name = [FGUtil str:self.me[@"displayName"]];
 		return name.length ? name : L(@"My profile");
 	}
-	return L((@[@"", @"Account", @"Notifications", @"App", @""][section]));
+	return L((@[@"", @"Location", @"Account", @"Notifications", @"App", @""][section]));
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-	if (section == 2) {
+	if (section == 1) return L(@"A plane replaces your green dot when you are away from home. Auto: Grindr decides from your position.");
+	if (section == 3) {
 		return L(@"Notifications: Grindr only pushes to its own app. Free Grind Retro checks your inbox when iOS wakes it in the background (every 15 minutes or more) and shows a local notification.\n\nReal time keeps the app running in the background with a silent audio session, so every message is notified at once, and the inbox is also checked every minute. It uses more battery, and iOS can still close the app when memory runs low.");
 	}
 	return nil;
@@ -79,8 +84,17 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	NSString *title = self.sections[indexPath.section][indexPath.row];
 	cell.textLabel.text = L(title);
 	cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-	if ([title isEqualToString:@"Location"]) {
-		cell.detailTextLabel.text = [FGLocation shared].manual ? ([[FGLocation shared] manualName] ?: L(@"Manual")) : L(@"Automatic");
+	if ([title isEqualToString:@"Home"]) {
+		cell.detailTextLabel.text = self.homeName ?: @"";
+	} else if ([title isEqualToString:@"Show that I travel"]) {
+		cell.detailTextLabel.text = self.travel.length ? L((@{@"OFF": @"Off", @"ON": @"On", @"AUTO": @"Auto"}[self.travel] ?: self.travel)) : @"";
+	} else if ([title isEqualToString:@"Sound in the app"] || [title isEqualToString:@"Vibration in the app"]) {
+		UISwitch *s = [UISwitch new];
+		s.tag = [title hasPrefix:@"Sound"] ? 1 : 2;
+		s.on = ![[NSUserDefaults standardUserDefaults] boolForKey:s.tag == 1 ? @"fg.inapp.sound.off" : @"fg.inapp.vibration.off"];
+		[s addTarget:self action:@selector(inAppToggled:) forControlEvents:UIControlEventValueChanged];
+		cell.accessoryView = s;
+		cell.selectionStyle = UITableViewCellSelectionStyleNone;
 	} else if ([title isEqualToString:@"Notifications"]) {
 		UISwitch *s = [UISwitch new];
 		s.on = [FGNotifier shared].enabled;
@@ -113,6 +127,46 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		cell.accessoryType = UITableViewCellAccessoryNone;
 	}
 	return cell;
+}
+
+- (void)inAppToggled:(UISwitch *)s { [[NSUserDefaults standardUserDefaults] setBool:!s.on forKey:s.tag == 1 ? @"fg.inapp.sound.off" : @"fg.inapp.vibration.off"]; }
+
+- (void)loadHome {
+	[FGAPI home:^(id json, NSInteger s, NSError *e) {
+		NSString *name = [FGUtil str:[FGUtil value:json path:@"name"]];
+		self.homeName = name.length ? name : e && s != 404 ? @"" : L(@"Not set");
+		[self.tableView reloadData];
+	}];
+	[FGAPI travelStatus:^(id json, NSInteger s, NSError *e) {
+		self.travel = [FGUtil str:[FGUtil value:json path:@"setting"]];
+		[self.tableView reloadData];
+	}];
+}
+
+- (void)pickHome {
+	FGLocationViewController *map = [FGLocationViewController new];
+	map.onPick = ^(CLLocationCoordinate2D place, NSString *name) {
+		[FGAPI setHomeLatitude:place.latitude longitude:place.longitude completion:^(id json, NSInteger s, NSError *e) {
+			if (e) { [FGUtil alert:self title:L(@"Not saved") message:e.localizedDescription]; return; }
+			[self loadHome];
+		}];
+	};
+	[self.navigationController pushViewController:map animated:YES];
+}
+
+- (void)pickTravel {
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Show that I travel") message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+	for (NSArray *o in @[@[@"OFF", @"Off"], @[@"ON", @"On"], @[@"AUTO", @"Auto"]]) {
+		[a addAction:[UIAlertAction actionWithTitle:[o[0] isEqualToString:self.travel] ? [@"✓ " stringByAppendingString:L(o[1])] : L(o[1]) style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+			[FGAPI setTravelStatus:o[0] completion:^(id json, NSInteger s, NSError *e) {
+				if (e) { [FGUtil alert:self title:L(@"Not saved") message:e.localizedDescription]; return; }
+				self.travel = o[0];
+				[self.tableView reloadData];
+			}];
+		}]];
+	}
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+	[FGActions present:a from:self];
 }
 
 - (void)lockToggled:(UISwitch *)s { [FGAppLock setEnabled:s.on]; }
@@ -227,6 +281,8 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	else if ([title isEqualToString:@"Display"]) vc = [[FGDisplaySettingsViewController alloc] initWithStyle:UITableViewStyleGrouped];
 	else if ([title isEqualToString:@"Clear image cache"]) { [self clearCache]; return; }
 	else if ([title isEqualToString:@"Check for updates"]) { [self checkUpdates]; return; }
+	else if ([title isEqualToString:@"Home"]) { [self pickHome]; return; }
+	else if ([title isEqualToString:@"Show that I travel"]) { [self pickTravel]; return; }
 	else if ([title isEqualToString:@"Notification sound"]) { [self pickSound]; return; }
 	else if ([title isEqualToString:@"Language"]) { [self pickLanguage]; return; }
 	else if ([title isEqualToString:@"Saved phrases"]) vc = [[FGPhrasesViewController alloc] initWithStyle:UITableViewStyleGrouped];
@@ -238,7 +294,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	else if ([title isEqualToString:@"Blocked profiles"]) vc = [[FGBlockedViewController alloc] initWithStyle:UITableViewStylePlain];
 	else if ([title hasPrefix:@"About"]) { [self about]; return; }
 	else if ([title isEqualToString:@"Journal"]) vc = [[FGJournalViewController alloc] initWithStyle:UITableViewStyleGrouped];
-	else if ([title isEqualToString:@"Open on another iPhone"]) vc = [FGTransferViewController new];
+	else if ([title isEqualToString:@"Open in another Free Grind Retro app"]) vc = [FGTransferViewController new];
 	else if ([title isEqualToString:@"Delete my account"]) { [self deleteAccount]; return; }
 	else if ([title isEqualToString:@"Sign out"]) { [self signOut]; return; }
 	if (vc) [self.navigationController pushViewController:vc animated:YES];
@@ -286,103 +342,6 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		[(FGAppDelegate *)[UIApplication sharedApplication].delegate showSignIn];
 	}]];
 	[self presentViewController:a animated:YES completion:nil];
-}
-
-@end
-
-#pragma mark - Edit profile (text fields)
-
-@interface FGEditProfileViewController ()
-@property (nonatomic, strong) NSDictionary *me;
-@property (nonatomic, strong) NSMutableDictionary *edits;
-@end
-
-@implementation FGEditProfileViewController
-
-- (void)viewDidLoad {
-	[super viewDidLoad];
-	self.title = L(@"Edit profile");
-	self.tableView.backgroundColor = [FGTheme background];
-	self.edits = [NSMutableDictionary dictionary];
-	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemSave target:self action:@selector(save)];
-	[FGAPI myProfile:^(id json, NSInteger s, NSError *e) {
-		self.me = FGDicts([FGUtil value:json path:@"profiles"]).firstObject;
-		[self.tableView reloadData];
-	}];
-}
-
-- (NSArray *)fields {
-	// key, label, numeric
-	return @[@[@"displayName", @"Display name", @NO], @[@"aboutMe", @"About me", @NO], @[@"age", @"Age", @YES],
-		@[@"height", @"Height (cm)", @YES], @[@"weight", @"Weight (kg)", @YES]];
-}
-
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return self.fields.count + 2; }
-
-- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-	return L(@"Changes are saved to your Grindr profile. Grindr may review some of them.");
-}
-
-- (id)currentValue:(NSString *)key {
-	id v = self.edits[key] ?: self.me[key];
-	if ([key isEqualToString:@"weight"] && [v isKindOfClass:[NSNumber class]] && !self.edits[key]) return @([v doubleValue] / 1000.0);
-	return v;
-}
-
-- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-	UITableViewCell *cell = FGCell(UITableViewCellStyleValue1);
-	if (indexPath.row < (NSInteger)self.fields.count) {
-		NSArray *f = self.fields[indexPath.row];
-		cell.textLabel.text = L(f[1]);
-		NSString *v = [FGUtil str:[self currentValue:f[0]]];
-		cell.detailTextLabel.text = v.length ? v : @"—";
-	} else if (indexPath.row == (NSInteger)self.fields.count) {
-		cell.textLabel.text = L(@"Show my age");
-		UISwitch *s = [UISwitch new];
-		s.on = FGFlag(self.edits[@"showAge"] ?: self.me[@"showAge"]);
-		s.tag = 1;
-		[s addTarget:self action:@selector(toggle:) forControlEvents:UIControlEventValueChanged];
-		cell.accessoryView = s;
-	} else {
-		cell.textLabel.text = L(@"Show my distance");
-		UISwitch *s = [UISwitch new];
-		s.on = FGFlag(self.edits[@"showDistance"] ?: self.me[@"showDistance"]);
-		s.tag = 2;
-		[s addTarget:self action:@selector(toggle:) forControlEvents:UIControlEventValueChanged];
-		cell.accessoryView = s;
-	}
-	return cell;
-}
-
-- (void)toggle:(UISwitch *)s { self.edits[s.tag == 1 ? @"showAge" : @"showDistance"] = @(s.on); }
-
-- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-	[tableView deselectRowAtIndexPath:indexPath animated:YES];
-	if (indexPath.row >= (NSInteger)self.fields.count) return;
-	NSArray *f = self.fields[indexPath.row];
-	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(f[1]) message:nil preferredStyle:UIAlertControllerStyleAlert];
-	[a addTextFieldWithConfigurationHandler:^(UITextField *t) {
-		t.text = [FGUtil str:[self currentValue:f[0]]];
-		if ([f[2] boolValue]) t.keyboardType = UIKeyboardTypeDecimalPad;
-	}];
-	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
-	[a addAction:[UIAlertAction actionWithTitle:L(@"OK") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-		NSString *text = a.textFields.firstObject.text;
-		self.edits[f[0]] = [f[2] boolValue] ? (text.length ? @(text.doubleValue) : (id)[NSNull null]) : text;
-		[tableView reloadData];
-	}]];
-	[self presentViewController:a animated:YES completion:nil];
-}
-
-- (void)save {
-	if (!self.edits.count) { [self.navigationController popViewControllerAnimated:YES]; return; }
-	NSMutableDictionary *patch = [self.edits mutableCopy];
-	if ([patch[@"weight"] isKindOfClass:[NSNumber class]]) patch[@"weight"] = @(FGDbl(patch[@"weight"]) * 1000.0);
-	if ([patch[@"age"] isKindOfClass:[NSNumber class]]) patch[@"age"] = @(FGInt(patch[@"age"]));
-	[FGAPI patchMyProfile:patch completion:^(id json, NSInteger s, NSError *e) {
-		if (e) { [FGUtil alert:self title:L(@"Not saved") message:e.localizedDescription]; return; }
-		[self.navigationController popViewControllerAnimated:YES];
-	}];
 }
 
 @end

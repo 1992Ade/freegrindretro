@@ -400,19 +400,32 @@ static NSString *FGQuery(NSDictionary *params) {
 	FGReq(on ? @"POST" : @"DELETE", [NSString stringWithFormat:@"/v3/me/blocks/%@", profileId], nil, completion);
 }
 
++ (void)unblockAll:(FGJSONBlock)completion { FGReq(@"DELETE", @"/v3/me/blocks", nil, completion); }
++ (void)unhideAll:(FGJSONBlock)completion { FGReq(@"DELETE", @"/v1/hides", nil, completion); }
+
 + (void)blocks:(FGJSONBlock)completion { FGReq(@"GET", @"/v3.1/me/blocks", nil, completion); }
 
-+ (void)note:(NSString *)profileId completion:(FGJSONBlock)completion {
-	FGReq(@"GET", [NSString stringWithFormat:@"/v1/favorites/notes/%@", profileId], nil, completion);
+// The single-note address was withdrawn by Grindr: the whole list is read.
++ (void)note:(NSString *)profileId completion:(void (^)(NSDictionary *, NSError *))completion {
+	FGReq(@"GET", @"/v1/favorites/notes", nil, ^(id json, NSInteger status, NSError *error) {
+		NSArray *list = [json isKindOfClass:[NSArray class]] ? json : [FGUtil value:json path:@"notes"];
+		for (NSDictionary *n in FGDicts(list)) if ([[FGUtil str:n[@"counterpartyId"]] isEqualToString:profileId]) { completion(n, error); return; }
+		completion(nil, error);
+	});
 }
 
-+ (void)setNote:(NSString *)profileId text:(NSString *)text completion:(FGJSONBlock)completion {
-	if (!text.length) {
-		FGReq(@"DELETE", [NSString stringWithFormat:@"/v1/favorites/notes/%@", profileId], nil, completion);
-		return;
-	}
-	FGReq(@"PUT", [NSString stringWithFormat:@"/v1/favorites/notes/%@", profileId], @{@"notes": text, @"phoneNumber": @""}, completion);
++ (void)setNote:(NSString *)profileId text:(NSString *)text phone:(NSString *)phone completion:(FGJSONBlock)completion {
+	NSString *path = [@"/v1/favorites/notes/" stringByAppendingString:profileId];
+	if (!text.length && !phone.length) FGReq(@"DELETE", path, nil, completion);
+	else FGReq(@"PUT", path, @{@"notes": text, @"phoneNumber": phone}, completion);
 }
+
++ (void)home:(FGJSONBlock)completion { FGReq(@"GET", @"/v1/visiting/home", nil, completion); }
++ (void)setHomeLatitude:(double)lat longitude:(double)lon completion:(FGJSONBlock)completion {
+	FGReq(@"PUT", @"/v1/visiting/home", @{@"lat": @(lat), @"lon": @(lon)}, completion);
+}
++ (void)travelStatus:(FGJSONBlock)completion { FGReq(@"GET", @"/v1/visiting/settings", nil, completion); }
++ (void)setTravelStatus:(NSString *)status completion:(FGJSONBlock)completion { FGReq(@"PUT", @"/v1/visiting/settings", @{@"setting": status}, completion); }
 
 // reason: SPAM, HARASSMENT_BULLYING, HATE_DISCRIMINATION, NUDITY_PORNOGRAPHY,
 // UNDERAGE, IMPERSONATION, ILLEGAL_ACTIVITY, SEXUAL_SOLICITATION,
@@ -524,6 +537,12 @@ static NSString *FGQuery(NSDictionary *params) {
 	[[FGCore shared] upload:[NSString stringWithFormat:@"/v5/chat/media/upload?length=%ld&takenOnGrindr=false", (long)milliseconds]
 		method:@"POST" contentType:@"audio/aac" data:aac signed:NO completion:completion];
 }
+
++ (void)replaceMyProfile:(NSDictionary *)profile completion:(FGJSONBlock)completion { FGReq(@"PUT", @"/v3.1/me/profile", profile, completion); }
+
++ (void)trips:(FGJSONBlock)completion { FGReq(@"GET", [@"/v6/profiles/travel/" stringByAppendingString:[FGCore shared].profileId], nil, completion); }
++ (void)addTrip:(NSDictionary *)trip completion:(FGJSONBlock)completion { FGReq(@"POST", @"/v6/profiles/travel", trip, completion); }
++ (void)removeTrip:(NSString *)tripId completion:(FGJSONBlock)completion { FGReq(@"DELETE", [@"/v6/profiles/travel/" stringByAppendingString:tripId], nil, completion); }
 
 + (void)deleteAccount:(FGJSONBlock)completion { FGReq(@"DELETE", @"/v3/me/profile", nil, completion); }
 
@@ -691,7 +710,8 @@ static NSString *FGQuery(NSDictionary *params) {
 	[d setObject:mid forKey:@"fg.notify.lastMessage"];
 	[self markSeen:[FGUtil str:m[@"conversationId"]] at:m[@"timestamp"]];
 
-	if (!self.enabled) { [FGNotifier play:[d stringForKey:@"fg.sound"] ?: @""]; return; }   // app open, notifications off
+	if (!self.inBackground) [FGNotifier inAppAlert];
+	if (!self.enabled) return;   // app open, notifications off: no banner
 
 	NSString *msgType = [FGUtil str:m[@"type"]];
 	NSString *text = [FGUtil str:[FGUtil value:m path:@"body.text"]];
@@ -704,7 +724,7 @@ static NSString *FGQuery(NSDictionary *params) {
 	UNMutableNotificationContent *content = [UNMutableNotificationContent new];
 	content.title = name.length ? name : L(@"Free Grind");
 	content.body = text;
-	content.sound = [FGNotifier sound];
+	content.sound = self.inBackground ? [FGNotifier sound] : nil;   // app open: inAppAlert did it
 	content.threadIdentifier = [FGUtil str:m[@"conversationId"]];
 	content.userInfo = @{@"conversationId": [FGUtil str:m[@"conversationId"]]};
 	[[UNUserNotificationCenter currentNotificationCenter] addNotificationRequest:
@@ -744,14 +764,25 @@ static NSString *FGQuery(NSDictionary *params) {
 	[self play:sound];
 }
 
-+ (void)play:(NSString *)sound {
-	if ([sound isEqualToString:@"none"]) return;
-	static SystemSoundID heard;
-	if (!heard) {
++ (SystemSoundID)systemSound:(NSString *)sound {
+	static SystemSoundID ours;
+	if (![sound isEqualToString:@"freegrind"]) return 1007;   // iOS's usual message sound
+	if (!ours) {
 		NSURL *file = [[NSBundle mainBundle] URLForResource:@"free_grind_message" withExtension:@"caf"];
-		if (file) AudioServicesCreateSystemSoundID((__bridge CFURLRef)file, &heard);
+		if (file) AudioServicesCreateSystemSoundID((__bridge CFURLRef)file, &ours);
 	}
-	AudioServicesPlayAlertSound([sound isEqualToString:@"freegrind"] ? heard : 1007);   // 1007: iOS's usual message sound
+	return ours;
+}
+
++ (void)play:(NSString *)sound {
+	if (![sound isEqualToString:@"none"]) AudioServicesPlayAlertSound([self systemSound:sound]);
+}
+
++ (void)inAppAlert {
+	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+	NSString *sound = [d stringForKey:@"fg.sound"] ?: @"";
+	if (![d boolForKey:@"fg.inapp.sound.off"] && ![sound isEqualToString:@"none"]) AudioServicesPlaySystemSound([self systemSound:sound]);
+	if (![d boolForKey:@"fg.inapp.vibration.off"]) AudioServicesPlaySystemSound(kSystemSoundID_Vibrate);
 }
 
 - (BOOL)enabled { return [[NSUserDefaults standardUserDefaults] boolForKey:@"fg.notify"]; }

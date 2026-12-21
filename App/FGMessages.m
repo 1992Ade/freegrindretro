@@ -467,7 +467,10 @@ static BOOL FGWithin(id value, id low, id high) {
 		[title appendAttributedString:[FGIcons text:@"bell-off" color:[FGTheme muted] font:font]];
 	}
 	cell.title.attributedText = title;
-	cell.online.hidden = ![FGUtil isOnline:other[@"onlineUntil"]];
+	[cell showOnline:[FGUtil isOnline:other[@"onlineUntil"]] visiting:[FGPeople visiting:pid]];
+	cell.favorite = FGFlag(d[@"favorite"]);
+	NSString *rn = [FGUtil str:d[@"rightNow"]];
+	cell.rightNow = [d[@"rightNow"] isKindOfClass:[NSNumber class]] ? FGFlag(d[@"rightNow"]) : rn.length ? ![rn isEqualToString:@"NOT_ACTIVE"] : [FGPeople rightNow:pid];
 
 	NSMutableAttributedString *detail = [NSMutableAttributedString new];
 	UIFont *small = [UIFont systemFontOfSize:13];
@@ -633,7 +636,7 @@ static BOOL FGWithin(id value, id low, id high) {
 		_owner = [UIImageView new];
 		_owner.contentMode = UIViewContentModeScaleAspectFill;
 		_owner.clipsToBounds = YES;
-		_owner.layer.cornerRadius = 17;
+		_owner.layer.cornerRadius = 6;
 		_owner.layer.borderWidth = 2;
 		_owner.layer.borderColor = [UIColor whiteColor].CGColor;
 		_owner.backgroundColor = [FGTheme border];

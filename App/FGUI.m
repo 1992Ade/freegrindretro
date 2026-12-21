@@ -116,8 +116,9 @@ static UIView *FGLockCover;
 
 #pragma mark - Checklist
 
-@interface FGChecklistViewController ()
+@interface FGChecklistViewController () <UISearchBarDelegate>
 @property (nonatomic, strong) NSArray<NSArray *> *options;   // @[value, label]
+@property (nonatomic, strong) NSArray<NSArray *> *shown;      // after the search
 @property (nonatomic, strong) NSMutableArray *selected;
 @property (nonatomic, copy) void (^onChange)(NSArray *);
 @end
@@ -127,9 +128,10 @@ static UIView *FGLockCover;
 - (instancetype)initWithTitle:(NSString *)title options:(NSArray<NSArray *> *)options selected:(NSArray *)selected onChange:(void (^)(NSArray *))onChange {
 	if ((self = [super initWithStyle:UITableViewStyleGrouped])) {
 		self.title = title;
-		_options = options;
+		_options = _shown = options;
 		_selected = [selected mutableCopy] ?: [NSMutableArray array];
 		_onChange = [onChange copy];
+		_note = L(@"Nothing selected = no filter.");
 	}
 	return self;
 }
@@ -137,23 +139,39 @@ static UIView *FGLockCover;
 - (void)viewDidLoad {
 	[super viewDidLoad];
 	self.tableView.backgroundColor = [FGTheme background];
+	self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
 	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:L(@"Clear") style:UIBarButtonItemStylePlain target:self action:@selector(clear)];
+	if (self.options.count > 25) {
+		UISearchBar *search = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 50)];
+		search.barStyle = UIBarStyleBlack;
+		search.keyboardAppearance = UIKeyboardAppearanceDark;
+		search.placeholder = L(@"Search");
+		search.delegate = self;
+		self.tableView.tableHeaderView = search;
+	}
 }
+
+- (void)searchBar:(UISearchBar *)searchBar textDidChange:(NSString *)text {
+	NSMutableArray *found = [NSMutableArray array];
+	for (NSArray *o in self.options) if (!text.length || [L(o[1]) localizedStandardContainsString:text]) [found addObject:o];
+	self.shown = found;
+	[self.tableView reloadData];
+}
+
+- (void)searchBarSearchButtonClicked:(UISearchBar *)searchBar { [searchBar resignFirstResponder]; }
 
 - (void)clear { [self.selected removeAllObjects]; self.onChange(self.selected); [self.tableView reloadData]; }
 
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return self.options.count; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return self.shown.count; }
 
-- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-	return L(@"Nothing selected = no filter.");
-}
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section { return self.note; }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-	UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+	UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"o"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"o"];
 	cell.backgroundColor = [FGTheme surface];
 	cell.textLabel.textColor = [FGTheme text];
 	cell.tintColor = [FGTheme accent];
-	NSArray *o = self.options[indexPath.row];
+	NSArray *o = self.shown[indexPath.row];
 	cell.textLabel.text = L(o[1]);
 	cell.accessoryType = [self.selected containsObject:o[0]] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
 	return cell;
@@ -161,10 +179,15 @@ static UIView *FGLockCover;
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
 	[tableView deselectRowAtIndexPath:indexPath animated:YES];
-	id v = self.options[indexPath.row][0];
-	if ([self.selected containsObject:v]) [self.selected removeObject:v]; else [self.selected addObject:v];
+	id v = self.shown[indexPath.row][0];
+	if ([self.selected containsObject:v]) [self.selected removeObject:v];
+	else {
+		if (self.limit == 1) [self.selected removeAllObjects];
+		if (self.limit > 1 && (NSInteger)self.selected.count >= self.limit) return;
+		[self.selected addObject:v];
+	}
 	self.onChange(self.selected);
-	[tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
+	[tableView reloadData];
 }
 
 @end
@@ -688,11 +711,14 @@ static UIView *FGLockCover;
 	[FGAPI hidden:^(id json, NSInteger s, NSError *e) {
 		self.ids = [NSMutableArray array];
 		for (NSDictionary *h in FGDicts([FGUtil value:json path:@"hides"])) [self.ids addObject:[FGUtil str:h[@"profileId"]]];
+		[self refreshAll];
 		[self.tableView reloadData];
-		[FGAPI profiles:self.ids completion:^(id pj, NSInteger ps, NSError *pe) {
-			for (NSDictionary *p in FGDicts([FGUtil value:pj path:@"profiles"])) self.profiles[[FGUtil str:p[@"profileId"]]] = p;
-			[self.tableView reloadData];
-		}];
+		for (NSUInteger i = 0; i < self.ids.count; i += 30) {
+			[FGAPI profiles:[self.ids subarrayWithRange:NSMakeRange(i, MIN((NSUInteger)30, self.ids.count - i))] completion:^(id pj, NSInteger ps, NSError *pe) {
+				for (NSDictionary *p in FGDicts([FGUtil value:pj path:@"profiles"])) self.profiles[[FGUtil str:p[@"profileId"]]] = p;
+				[self.tableView reloadData];
+			}];
+		}
 	}];
 }
 
@@ -728,7 +754,24 @@ static UIView *FGLockCover;
 	[FGAPI hide:pid on:NO completion:^(id j, NSInteger s, NSError *e) {
 		if (e) { [FGUtil alert:self title:L(@"Failed") message:e.localizedDescription]; return; }
 		[self.ids removeObject:pid];
+		[self refreshAll];
 		[self.tableView reloadData];
+	}];
+}
+
+- (void)refreshAll {
+	self.navigationItem.rightBarButtonItem = self.ids.count
+		? [[UIBarButtonItem alloc] initWithTitle:L(@"Unhide all") style:UIBarButtonItemStylePlain target:self action:@selector(unhideAll)] : nil;
+}
+
+- (void)unhideAll {
+	[FGActions confirm:[NSString stringWithFormat:L(@"Unhide %lu profile(s)?"), (unsigned long)self.ids.count] message:L(@"They come back in your grid.") button:L(@"Unhide all") from:self action:^{
+		[FGAPI unhideAll:^(id j, NSInteger s, NSError *e) {
+			if (e) { [FGUtil alert:self title:L(@"Failed") message:e.localizedDescription]; return; }
+			[self.ids removeAllObjects];
+			[self refreshAll];
+			[self.tableView reloadData];
+		}];
 	}];
 }
 

@@ -10,6 +10,7 @@
 @property (nonatomic, strong) UIView *dot;
 @property (nonatomic, strong) UILabel *badge;
 @property (nonatomic, strong) UIImageView *mark;    // Right Now
+@property (nonatomic, strong) UIImageView *plane;   // travelling: instead of the dot
 @end
 
 @implementation FGProfileCell
@@ -49,6 +50,9 @@
 		_mark = [[UIImageView alloc] initWithImage:[FGIcons jet:[FGIcons rightNowColor]]];
 		_mark.contentMode = UIViewContentModeScaleAspectFit;
 		[self.contentView addSubview:_mark];
+		_plane = [UIImageView new];
+		_plane.contentMode = UIViewContentModeScaleAspectFit;
+		[self.contentView addSubview:_plane];
 	}
 	return self;
 }
@@ -74,6 +78,9 @@
 	if (!self.dot.hidden) {
 		self.dot.frame = CGRectMake(pad, bottom - line / 2 - 4, 8, 8);
 		x += 11;
+	} else if (!self.plane.hidden) {
+		self.plane.frame = CGRectMake(pad - 1, bottom - line / 2 - 6, 12, 12);
+		x += 13;
 	}
 	self.meta.frame = CGRectMake(x, bottom - line, w - x - pad, line);
 	CGFloat bw = MAX(18, [self.badge sizeThatFits:CGSizeMake(60, 18)].width + 8);
@@ -88,7 +95,10 @@
 	[self.photo fg_setURL:url placeholder:nil];
 	self.name.text = [FGUtil str:p[@"displayName"]];
 	BOOL online = [FGUtil isOnline:p[@"onlineUntil"]];
-	self.dot.hidden = !online;
+	BOOL visiting = FGFlag(p[@"isVisiting"]);
+	self.dot.hidden = !online || visiting;
+	self.plane.hidden = !visiting;
+	if (visiting) self.plane.image = [FGPeople planeOnline:online];
 	NSMutableArray *meta = [NSMutableArray array];
 	if (!online && FGDbl(p[@"lastOnline"]) > 0) [meta addObject:[FGUtil agoText:p[@"lastOnline"]]];
 	NSString *distance = [FGUtil distanceText:p[@"distanceMeters"]];
@@ -576,6 +586,7 @@
 @property (nonatomic, strong) NSArray *albums;
 @property (nonatomic) BOOL favorite;
 @property (nonatomic) BOOL isMe;
+@property (nonatomic, strong, nullable) NSDictionary *note;   // {notes, phoneNumber}
 @end
 
 @implementation FGProfileViewController
@@ -635,8 +646,11 @@
 		if ([name isEqualToString:@"3"]) { [FGUtil alert:self title:L(@"Profile unavailable") message:nil]; return; }
 		self.profile = p;
 		self.favorite = FGFlag(p[@"isFavorite"]);
+		if ([p isKindOfClass:[NSDictionary class]]) [FGPeople learn:@[p]];
+		if (self.favorite) [self loadNote];
 		[self render];
 	}];
+	[FGProfileFields prepare:^{ if (self.profile) [self render]; }];   // names of genders, pronouns and tags
 	if (self.isMe) return;
 	[FGAPI sharedAlbumsOf:self.profileId completion:^(id json, NSInteger status, NSError *error) {
 		NSArray *albums = [FGUtil value:json path:@"albums"];
@@ -684,14 +698,48 @@
 	UILabel *title = [self line:[head componentsJoinedByString:@", "] size:24 color:[FGTheme text]];
 	if (self.isMe) title.text = [title.text stringByAppendingString:L(@"  (you)")];
 	title.font = [UIFont systemFontOfSize:24 weight:UIFontWeightBold];
-	[self.stack addArrangedSubview:title];
+	if (self.favorite && !self.isMe) {
+		// Favorites have a private note, kept by Grindr, next to the age.
+		UIButton *note = [UIButton buttonWithType:UIButtonTypeSystem];
+		[note setImage:[FGIcons named:@"note"] forState:UIControlStateNormal];
+		NSString *text = [FGUtil str:self.note[@"notes"]];
+		if (!text.length) text = [FGUtil str:self.note[@"phoneNumber"]];
+		[note setTitle:[@" " stringByAppendingString:text.length ? [text stringByReplacingOccurrencesOfString:@"\n" withString:@" "] : L(@"Note")] forState:UIControlStateNormal];
+		note.titleLabel.font = [UIFont systemFontOfSize:14];
+		note.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+		note.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+		note.accessibilityLabel = L(@"Private note");
+		[note addTarget:self action:@selector(editNote) forControlEvents:UIControlEventTouchUpInside];
+		[title setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+		[title setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+		[note setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+		title.numberOfLines = 1;
+		title.adjustsFontSizeToFitWidth = YES;
+		UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[title, note]];
+		row.spacing = 12;
+		row.alignment = UIStackViewAlignmentCenter;
+		[title.widthAnchor constraintLessThanOrEqualToAnchor:row.widthAnchor multiplier:0.72].active = YES;
+		[self.stack addArrangedSubview:row];
+	} else [self.stack addArrangedSubview:title];
 
 	NSMutableArray *meta = [NSMutableArray array];
 	if ([FGUtil isOnline:p[@"onlineUntil"]]) [meta addObject:L(@"Online")];
 	else if (p[@"lastSeen"]) [meta addObject:[NSString stringWithFormat:L(@"Seen %@ ago"), [FGUtil agoText:p[@"lastSeen"]]]];
 	NSString *dist = [FGUtil distanceText:p[@"distance"]];
 	if (dist.length) [meta addObject:dist];
-	if (meta.count) [self.stack addArrangedSubview:[self line:[meta componentsJoinedByString:@" · "] size:14 color:[FGTheme muted]]];
+	if (FGFlag(p[@"isVisiting"])) [meta addObject:L(@"Travelling")];
+	if (meta.count) {
+		UILabel *state = [self line:[meta componentsJoinedByString:@" · "] size:14 color:[FGTheme muted]];
+		if (FGFlag(p[@"isVisiting"])) {
+			BOOL online = [FGUtil isOnline:p[@"onlineUntil"]];
+			NSMutableAttributedString *t = [[NSMutableAttributedString alloc] initWithAttributedString:
+				[FGIcons text:@"plane" color:online ? [FGTheme online] : [UIColor colorWithWhite:0.65 alpha:1] font:state.font]];
+			[t appendAttributedString:[[NSAttributedString alloc] initWithString:[@" " stringByAppendingString:state.text]
+				attributes:@{NSFontAttributeName: state.font, NSForegroundColorAttributeName: [FGTheme muted]}]];
+			state.attributedText = t;
+		}
+		[self.stack addArrangedSubview:state];
+	}
 	UIStackView *actions = [UIStackView new];
 	actions.axis = UILayoutConstraintAxisHorizontal;
 	actions.distribution = UIStackViewDistributionFill;
@@ -727,12 +775,24 @@
 	if (about.length) [self.stack addArrangedSubview:[self line:about size:15 color:[FGTheme text]]];
 
 	NSMutableArray *facts = [NSMutableArray array];
-	if (FGDbl(p[@"height"]) > 0) [facts addObject:[NSString stringWithFormat:L(@"Height: %.0f cm"), FGDbl(p[@"height"])]];
-	if (FGDbl(p[@"weight"]) > 0) [facts addObject:[NSString stringWithFormat:L(@"Weight: %.0f kg"), FGDbl(p[@"weight"]) / 1000.0]];
-	NSArray *tags = p[@"profileTags"];
-	if ([tags isKindOfClass:[NSArray class]] && tags.count) [facts addObject:[L(@"Tags: ") stringByAppendingString:[tags componentsJoinedByString:@", "]]];
 	if ([p[@"rightNow"] isKindOfClass:[NSString class]] && ![p[@"rightNow"] isEqualToString:@"NOT_ACTIVE"]) [facts addObject:L(@"Right Now active")];
 	for (NSString *f in facts) [self.stack addArrangedSubview:[self line:f size:14 color:[FGTheme muted]]];
+
+	NSString *section = nil;
+	for (NSArray<NSString *> *line in [FGProfileFields linesFor:p]) {
+		if (![line[0] isEqualToString:section]) {
+			section = line[0];
+			UILabel *h = [self line:L(section) size:17 color:[FGTheme text]];
+			h.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+			[self.stack addArrangedSubview:h];
+		}
+		NSMutableAttributedString *t = [[NSMutableAttributedString alloc] initWithString:[L(line[1]) stringByAppendingString:@"  "]
+			attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:14], NSForegroundColorAttributeName: [FGTheme muted]}];
+		[t appendAttributedString:[[NSAttributedString alloc] initWithString:line[2] attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:14], NSForegroundColorAttributeName: [FGTheme text]}]];
+		UILabel *l = [self line:@"" size:14 color:[FGTheme text]];
+		l.attributedText = t;
+		[self.stack addArrangedSubview:l];
+	}
 
 	if (self.albums.count) {
 		UILabel *h = [self line:L(@"Albums shared with you") size:17 color:[FGTheme text]];
@@ -842,7 +902,9 @@
 	[FGAPI favorite:self.profileId on:on completion:^(id json, NSInteger s, NSError *e) {
 		if (e) { [FGUtil alert:self title:L(@"Could not update favorites") message:e.localizedDescription]; return; }
 		self.favorite = on;
-		[b setImage:[FGIcons star:on] forState:UIControlStateNormal];
+		[FGPeople setFavorite:on of:self.profileId];
+		[self render];
+		if (on) [self loadNote];
 	}];
 }
 
@@ -861,18 +923,19 @@
 	[FGActions present:a from:self];
 }
 
-- (void)editNote {
-	[FGAPI note:self.profileId completion:^(id json, NSInteger s, NSError *e) {
-		UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Private note") message:L(@"Only you can see it") preferredStyle:UIAlertControllerStyleAlert];
-		[a addTextFieldWithConfigurationHandler:^(UITextField *f) { f.text = [FGUtil str:[FGUtil value:json path:@"notes"]]; }];
-		[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
-		[a addAction:[UIAlertAction actionWithTitle:L(@"Save") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-			[FGAPI setNote:self.profileId text:a.textFields.firstObject.text completion:^(id j, NSInteger st, NSError *err) {
-				if (err) [FGUtil alert:self title:L(@"Could not save the note") message:err.localizedDescription];
-			}];
-		}]];
-		[self presentViewController:a animated:YES completion:nil];
+- (void)loadNote {
+	[FGAPI note:self.profileId completion:^(NSDictionary *note, NSError *e) {
+		if (e || (!note && !self.note)) return;
+		self.note = note;
+		if (self.profile && self.favorite) [self render];
 	}];
+}
+
+- (void)editNote {
+	FGNoteViewController *vc = [[FGNoteViewController alloc] initWithProfileId:self.profileId name:[FGUtil str:self.profile[@"displayName"]]];
+	__weak typeof(self) me = self;
+	vc.onSaved = ^(NSDictionary *note) { me.note = note; if (me.profile) [me render]; };
+	[self.navigationController pushViewController:vc animated:YES];
 }
 
 @end

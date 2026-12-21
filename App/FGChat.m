@@ -96,7 +96,10 @@ static NSString *const FGState = @"fgState";   // on messages being sent: "sendi
 @property (nonatomic, strong) UIView *replyBar;
 @property (nonatomic, strong) UILabel *replyLabel;
 @property (nonatomic, strong) NSLayoutConstraint *replyHeight;
+@property (nonatomic, strong) UIView *headView;
 @property (nonatomic, strong) UIImageView *headPicture;
+@property (nonatomic, strong) UIImageView *headPlane;
+@property (nonatomic, strong) UIButton *sendButton;
 @property (nonatomic, strong) UILabel *headTitle;
 @property (nonatomic, strong) UILabel *headState;
 @property (nonatomic, strong) UIView *headDot;
@@ -142,10 +145,15 @@ static __weak FGChatViewController *FGOpenChat;
 - (void)viewDidLoad {
 	[super viewDidLoad];
 	self.view.backgroundColor = [FGTheme background];
-	self.navigationItem.titleView = [self header];
+	// Right against the back arrow.
+	self.headView = [self header];
+	self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:self.headView];
+	self.navigationItem.leftItemsSupplementBackButton = YES;
 	UIBarButtonItem *call = [[UIBarButtonItem alloc] initWithImage:[FGIcons named:@"call"] style:UIBarButtonItemStylePlain target:self action:@selector(videoCall)];
 	call.accessibilityLabel = L(@"Video call");
-	self.navigationItem.rightBarButtonItems = @[[[UIBarButtonItem alloc] initWithTitle:@"•••" style:UIBarButtonItemStylePlain target:self action:@selector(menu)], call];
+	UIBarButtonItem *media = [[UIBarButtonItem alloc] initWithImage:[FGIcons named:@"images"] style:UIBarButtonItemStylePlain target:self action:@selector(openMedia)];
+	media.accessibilityLabel = L(@"Photos and albums");
+	self.navigationItem.rightBarButtonItems = @[[[UIBarButtonItem alloc] initWithTitle:@"•••" style:UIBarButtonItemStylePlain target:self action:@selector(menu)], call, media];
 	[self refreshHeader];
 
 	self.table = [UITableView new];
@@ -184,12 +192,26 @@ static __weak FGChatViewController *FGOpenChat;
 	[self.replyBar addSubview:noReply];
 	self.replyHeight = [self.replyBar.heightAnchor constraintEqualToConstant:0];
 
-	UIButton *attach = [UIButton buttonWithType:UIButtonTypeSystem];
-	attach.translatesAutoresizingMaskIntoConstraints = NO;
-	[attach setTitle:@"＋" forState:UIControlStateNormal];
-	attach.titleLabel.font = [UIFont systemFontOfSize:26];
-	[attach addTarget:self action:@selector(attach) forControlEvents:UIControlEventTouchUpInside];
-	[self.composer addSubview:attach];
+	// Everything that can be sent, in one row above the text.
+	UIStackView *tools = [UIStackView new];
+	tools.translatesAutoresizingMaskIntoConstraints = NO;
+	tools.distribution = UIStackViewDistributionFillEqually;
+	void (^tool)(NSString *, NSString *, SEL) = ^(NSString *icon, NSString *label, SEL action) {
+		UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+		[b setImage:[FGIcons named:icon] forState:UIControlStateNormal];
+		b.tintColor = [FGTheme muted];
+		b.accessibilityLabel = label;
+		[b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+		[tools addArrangedSubview:b];
+	};
+	tool(@"image", L(@"Photo"), @selector(attachPhoto));
+	tool(@"mic-line", L(@"Voice message"), @selector(attachVoice));
+	if (![[NSUserDefaults standardUserDefaults] boolForKey:@"fg.giphy.off"]) tool(@"gif", L(@"GIF"), @selector(attachGif));
+	tool(@"sticker", L(@"Gaymoji"), @selector(attachGaymoji));
+	tool(@"phrases", L(@"Saved phrases"), @selector(attachPhrase));
+	tool(@"album", L(@"Share an album"), @selector(attachAlbum));
+	tool(@"here", L(@"My location"), @selector(attachLocation));
+	[self.composer addSubview:tools];
 
 	self.input = [UITextView new];
 	self.input.translatesAutoresizingMaskIntoConstraints = NO;
@@ -206,8 +228,13 @@ static __weak FGChatViewController *FGOpenChat;
 
 	UIButton *send = [UIButton buttonWithType:UIButtonTypeSystem];
 	send.translatesAutoresizingMaskIntoConstraints = NO;
-	[send setTitle:L(@"Send") forState:UIControlStateNormal];
-	send.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+	[send setImage:[FGIcons named:@"send"] forState:UIControlStateNormal];
+	send.tintColor = [FGTheme accentText];
+	send.backgroundColor = [FGTheme accent];
+	send.layer.cornerRadius = 18;
+	send.accessibilityLabel = L(@"Send");
+	send.alpha = 0.45;
+	self.sendButton = send;
 	[send addTarget:self action:@selector(sendText) forControlEvents:UIControlEventTouchUpInside];
 	[self.composer addSubview:send];
 
@@ -221,10 +248,11 @@ static __weak FGChatViewController *FGOpenChat;
 		[self.composer.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
 		[self.composer.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
 		self.composerBottom,
-		[attach.leadingAnchor constraintEqualToAnchor:self.composer.leadingAnchor constant:8],
-		[attach.bottomAnchor constraintEqualToAnchor:self.composer.bottomAnchor constant:-8],
-		[attach.widthAnchor constraintEqualToConstant:36],
-		[self.input.leadingAnchor constraintEqualToAnchor:attach.trailingAnchor constant:4],
+		[tools.topAnchor constraintEqualToAnchor:self.replyBar.bottomAnchor constant:2],
+		[tools.leadingAnchor constraintEqualToAnchor:self.composer.leadingAnchor constant:4],
+		[tools.trailingAnchor constraintEqualToAnchor:self.composer.trailingAnchor constant:-4],
+		[tools.heightAnchor constraintEqualToConstant:40],
+		[self.input.leadingAnchor constraintEqualToAnchor:self.composer.leadingAnchor constant:10],
 		[self.replyBar.topAnchor constraintEqualToAnchor:self.composer.topAnchor],
 		[self.replyBar.leadingAnchor constraintEqualToAnchor:self.composer.leadingAnchor],
 		[self.replyBar.trailingAnchor constraintEqualToAnchor:self.composer.trailingAnchor],
@@ -235,13 +263,15 @@ static __weak FGChatViewController *FGOpenChat;
 		[noReply.trailingAnchor constraintEqualToAnchor:self.replyBar.trailingAnchor constant:-8],
 		[noReply.centerYAnchor constraintEqualToAnchor:self.replyBar.centerYAnchor],
 		[noReply.widthAnchor constraintEqualToConstant:40],
-		[self.input.topAnchor constraintEqualToAnchor:self.replyBar.bottomAnchor constant:8],
+		[self.input.topAnchor constraintEqualToAnchor:tools.bottomAnchor constant:2],
 		[self.input.bottomAnchor constraintEqualToAnchor:self.composer.bottomAnchor constant:-8],
 		[self.input.heightAnchor constraintLessThanOrEqualToConstant:120],
 		[self.input.heightAnchor constraintGreaterThanOrEqualToConstant:36],
 		[send.leadingAnchor constraintEqualToAnchor:self.input.trailingAnchor constant:8],
 		[send.trailingAnchor constraintEqualToAnchor:self.composer.trailingAnchor constant:-10],
-		[send.bottomAnchor constraintEqualToAnchor:self.composer.bottomAnchor constant:-12],
+		[send.bottomAnchor constraintEqualToAnchor:self.composer.bottomAnchor constant:-8],
+		[send.widthAnchor constraintEqualToConstant:36],
+		[send.heightAnchor constraintEqualToConstant:36],
 	]];
 
 	NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
@@ -298,12 +328,12 @@ static __weak FGChatViewController *FGOpenChat;
 
 // Picture, name and state; a tap on it opens the profile.
 - (UIView *)header {
-	CGFloat w = MIN(230, [UIScreen mainScreen].bounds.size.width - 190);
+	CGFloat w = MIN(240, [UIScreen mainScreen].bounds.size.width - 192);   // back arrow and three buttons
 	UIView *v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 40)];
 	[v.widthAnchor constraintEqualToConstant:w].active = YES;
 	[v.heightAnchor constraintEqualToConstant:40].active = YES;
 	self.headPicture = [[UIImageView alloc] initWithFrame:CGRectMake(0, 3, 34, 34)];
-	self.headPicture.layer.cornerRadius = 17;
+	self.headPicture.layer.cornerRadius = 6;
 	self.headPicture.clipsToBounds = YES;
 	self.headPicture.contentMode = UIViewContentModeScaleAspectFill;
 	self.headPicture.backgroundColor = [FGTheme surface2];
@@ -312,6 +342,9 @@ static __weak FGChatViewController *FGOpenChat;
 	self.headDot.layer.cornerRadius = 5;
 	self.headDot.backgroundColor = [FGTheme online];
 	[v addSubview:self.headDot];
+	self.headPlane = [[UIImageView alloc] initWithFrame:CGRectMake(22, 24, 16, 16)];
+	self.headPlane.contentMode = UIViewContentModeScaleAspectFit;
+	[v addSubview:self.headPlane];
 	self.headTitle = [[UILabel alloc] init];
 	self.headTitle.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
 	self.headTitle.textColor = [FGTheme text];
@@ -330,7 +363,10 @@ static __weak FGChatViewController *FGOpenChat;
 	BOOL online = [FGUtil isOnline:self.person[@"onlineUntil"]];
 	NSString *hash = [FGUtil str:self.person[@"mediaHash"]];
 	if (hash.length) [self.headPicture fg_setURL:[FGUtil thumbURL:hash] placeholder:nil];
-	self.headDot.hidden = !online;
+	BOOL visiting = [FGPeople visiting:self.profileId];
+	self.headDot.hidden = !online || visiting;
+	self.headPlane.hidden = !visiting;
+	if (visiting) self.headPlane.image = [FGPeople planeOnline:online];
 	self.headTitle.text = self.idleTitle;
 	NSMutableArray *state = [NSMutableArray array];
 	if (self.busy.length) [state addObject:self.busy];
@@ -342,16 +378,21 @@ static __weak FGChatViewController *FGOpenChat;
 	}
 	self.headState.text = [state componentsJoinedByString:@" · "];
 	self.headState.textColor = self.theyType || self.busy.length ? [FGTheme accent] : [FGTheme muted];
-	CGFloat w = self.navigationItem.titleView.bounds.size.width - 42;
+	CGFloat w = self.headView.bounds.size.width - 42;
 	BOOL two = self.headState.text.length > 0;
 	self.headTitle.frame = CGRectMake(42, two ? 2 : 10, w, 20);
 	self.headState.frame = CGRectMake(42, 21, w, 16);
-	self.navigationItem.titleView.accessibilityLabel = [NSString stringWithFormat:@"%@, %@", self.idleTitle, self.headState.text];
+	self.headView.accessibilityLabel = [NSString stringWithFormat:@"%@, %@", self.idleTitle, self.headState.text];
 	// Used by the back button of the next screen.
 	self.navigationItem.backBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"" style:UIBarButtonItemStylePlain target:nil action:nil];
 }
 
 - (void)setBusy:(NSString *)busy { _busy = [busy copy]; [self refreshHeader]; }
+
+- (void)openMedia {
+	[self.view endEditing:YES];
+	[self.navigationController pushViewController:[[FGReceivedPhotosViewController alloc] initWithConversationId:self.conversationId profileId:self.profileId name:self.name] animated:YES];
+}
 
 - (void)videoCall {
 	[self.view endEditing:YES];
@@ -365,9 +406,7 @@ static __weak FGChatViewController *FGOpenChat;
 		[a addAction:[UIAlertAction actionWithTitle:title style:style handler:^(UIAlertAction *x) { run(); }]];
 	};
 	item(L(@"Profile"), UIAlertActionStyleDefault, ^{ [self openProfile]; });
-	item(L(@"Photos received here"), UIAlertActionStyleDefault, ^{
-		[self.navigationController pushViewController:[[FGReceivedPhotosViewController alloc] initWithConversationId:self.conversationId] animated:YES];
-	});
+	item(L(@"Photos and albums"), UIAlertActionStyleDefault, ^{ [self openMedia]; });
 	item(L(@"Add to favorites"), UIAlertActionStyleDefault, ^{
 		[FGAPI favorite:self.profileId on:YES completion:^(id j, NSInteger s, NSError *e) {
 			[FGUtil alert:self title:e ? L(@"Failed") : L(@"Added to favorites") message:e.localizedDescription];
@@ -437,6 +476,7 @@ static __weak FGChatViewController *FGOpenChat;
 
 - (void)textViewDidChange:(UITextView *)textView {
 	textView.scrollEnabled = textView.contentSize.height > 120;
+	self.sendButton.alpha = textView.text.length ? 1 : 0.45;
 	[self announceTyping:textView.text.length ? @"Typing" : @"Cleared"];
 }
 
@@ -703,49 +743,55 @@ static __weak FGChatViewController *FGOpenChat;
 	[self send:@{@"type": @"Text", @"body": @{@"text": text}}];
 }
 
-- (void)attach {
-	UIAlertController *a = [UIAlertController alertControllerWithTitle:nil message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-	[a addAction:[UIAlertAction actionWithTitle:L(@"Photo") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-		// Grindr's saved chat photos ("private photos"), with an Add tile.
-		FGPrivatePhotosViewController *picker = [FGPrivatePhotosViewController new];
-		__weak typeof(self) ws = self;
-		picker.onPick = ^(NSArray<NSDictionary *> *media, BOOL viewOnce) { [ws sendPhotos:media viewOnce:viewOnce]; };
-		[self.navigationController pushViewController:picker animated:YES];
-	}]];
-	__weak typeof(self) weakSelf = self;
-	[a addAction:[UIAlertAction actionWithTitle:L(@"Saved phrases") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-		FGPhrasesViewController *phrases = [[FGPhrasesViewController alloc] initWithStyle:UITableViewStyleGrouped];
-		phrases.onPick = ^(NSString *phrase) {
-			UITextView *input = weakSelf.input;
-			input.text = input.text.length ? [NSString stringWithFormat:@"%@ %@", input.text, phrase] : phrase;
-			[weakSelf textViewDidChange:input];
-			dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [input becomeFirstResponder]; });
-		};
-		[self.navigationController pushViewController:phrases animated:YES];
-	}]];
-	[a addAction:[UIAlertAction actionWithTitle:L(@"Voice message") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-		FGVoiceRecorder *rec = [[FGVoiceRecorder alloc] initWithCompletion:^(NSData *m4a, NSInteger durationMs) {
-			[weakSelf sendVoice:m4a length:durationMs];
-		}];
-		[self.navigationController pushViewController:rec animated:YES];
-	}]];
-	if (![[NSUserDefaults standardUserDefaults] boolForKey:@"fg.giphy.off"]) {
-		[a addAction:[UIAlertAction actionWithTitle:L(@"GIF") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-			[self.navigationController pushViewController:[[FGGifPicker alloc] initWithCompletion:^(NSDictionary *m) { [weakSelf send:m]; }] animated:YES];
-		}]];
-	}
-	[a addAction:[UIAlertAction actionWithTitle:L(@"Gaymoji") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-		[self.navigationController pushViewController:[[FGGaymojiPicker alloc] initWithCompletion:^(NSDictionary *m) { [weakSelf send:m]; }] animated:YES];
-	}]];
-	[a addAction:[UIAlertAction actionWithTitle:L(@"Share an album") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-		FGAlbumsViewController *albums = [[FGAlbumsViewController alloc] initWithStyle:UITableViewStylePlain];
-		albums.shareTarget = self.profileId;
-		albums.onShared = ^{ [self loadLatest]; };
-		[self.navigationController pushViewController:albums animated:YES];
-	}]];
-	[a addAction:[UIAlertAction actionWithTitle:L(@"My location") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self sendLocation]; }]];
+- (void)attachPhoto {
+	// Grindr's saved chat photos ("private photos"), with an Add tile.
+	FGPrivatePhotosViewController *picker = [FGPrivatePhotosViewController new];
+	__weak typeof(self) me = self;
+	picker.onPick = ^(NSArray<NSDictionary *> *media, BOOL viewOnce) { [me sendPhotos:media viewOnce:viewOnce]; };
+	[self.navigationController pushViewController:picker animated:YES];
+}
+
+- (void)attachPhrase {
+	FGPhrasesViewController *phrases = [[FGPhrasesViewController alloc] initWithStyle:UITableViewStyleGrouped];
+	__weak typeof(self) me = self;
+	phrases.onPick = ^(NSString *phrase) {
+		UITextView *input = me.input;
+		input.text = input.text.length ? [NSString stringWithFormat:@"%@ %@", input.text, phrase] : phrase;
+		[me textViewDidChange:input];
+		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [input becomeFirstResponder]; });
+	};
+	[self.navigationController pushViewController:phrases animated:YES];
+}
+
+- (void)attachVoice {
+	__weak typeof(self) me = self;
+	[self.navigationController pushViewController:[[FGVoiceRecorder alloc] initWithCompletion:^(NSData *aac, NSInteger ms) { [me sendVoice:aac length:ms]; }] animated:YES];
+}
+
+- (void)attachGif {
+	__weak typeof(self) me = self;
+	[self.navigationController pushViewController:[[FGGifPicker alloc] initWithCompletion:^(NSDictionary *m) { [me send:m]; }] animated:YES];
+}
+
+- (void)attachGaymoji {
+	__weak typeof(self) me = self;
+	[self.navigationController pushViewController:[[FGGaymojiPicker alloc] initWithCompletion:^(NSDictionary *m) { [me send:m]; }] animated:YES];
+}
+
+- (void)attachAlbum {
+	FGAlbumsViewController *albums = [[FGAlbumsViewController alloc] initWithStyle:UITableViewStylePlain];
+	albums.shareTarget = self.profileId;
+	__weak typeof(self) me = self;
+	albums.onShared = ^{ [me loadLatest]; };
+	[self.navigationController pushViewController:albums animated:YES];
+}
+
+// One tap away from the text now: asks before giving the exact position.
+- (void)attachLocation {
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Send your exact location?") message:nil preferredStyle:UIAlertControllerStyleAlert];
 	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
-	[FGActions present:a from:self];
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Send") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self sendLocation]; }]];
+	[self presentViewController:a animated:YES completion:nil];
 }
 
 - (void)sendVoice:(NSData *)aac length:(NSInteger)length {
@@ -1253,27 +1299,38 @@ static __weak FGChatViewController *FGOpenChat;
 
 @interface FGReceivedPhotosViewController ()
 @property (nonatomic, copy) NSString *conversationId;
+@property (nonatomic, copy) NSString *profileId;
+@property (nonatomic, copy) NSString *name;
 @property (nonatomic, strong) NSArray<NSString *> *urls;
+@property (nonatomic, strong) NSArray<NSDictionary *> *albums;
+@property (nonatomic) NSInteger loading;
 @property (nonatomic, strong) UILabel *note;
 @end
 
 @implementation FGReceivedPhotosViewController
 
-- (instancetype)initWithConversationId:(NSString *)conversationId {
+- (instancetype)initWithConversationId:(NSString *)conversationId profileId:(NSString *)profileId name:(NSString *)name {
 	UICollectionViewFlowLayout *layout = [UICollectionViewFlowLayout new];
 	CGFloat side = floor(([UIScreen mainScreen].bounds.size.width - 16) / 3);
 	layout.itemSize = CGSizeMake(side, side);
 	layout.minimumInteritemSpacing = 4;
 	layout.minimumLineSpacing = 4;
 	layout.sectionInset = UIEdgeInsetsMake(4, 4, 4, 4);
-	if ((self = [super initWithCollectionViewLayout:layout])) _conversationId = [conversationId copy];
+	layout.headerReferenceSize = CGSizeMake(100, 34);
+	if ((self = [super initWithCollectionViewLayout:layout])) {
+		_conversationId = [conversationId copy];
+		_profileId = [profileId copy];
+		_name = [name copy];
+	}
 	return self;
 }
 
 - (void)viewDidLoad {
 	[super viewDidLoad];
-	self.title = L(@"Photos received here");
+	self.title = L(@"Photos and albums");
 	self.collectionView.backgroundColor = [FGTheme background];
+	self.collectionView.alwaysBounceVertical = YES;
+	[self.collectionView registerClass:[UICollectionReusableView class] forSupplementaryViewOfKind:UICollectionElementKindSectionHeader withReuseIdentifier:@"h"];
 	[self.collectionView registerClass:[UICollectionViewCell class] forCellWithReuseIdentifier:@"c"];
 	self.note = [FGTheme label:15 weight:UIFontWeightRegular color:[FGTheme muted]];
 	self.note.translatesAutoresizingMaskIntoConstraints = YES;
@@ -1281,16 +1338,47 @@ static __weak FGChatViewController *FGOpenChat;
 	self.note.numberOfLines = 0;
 	self.note.text = L(@"Loading…");
 	self.collectionView.backgroundView = self.note;
+	self.loading = 2;
+	[FGAPI sharedAlbumsOf:self.profileId completion:^(id json, NSInteger status, NSError *error) {
+		self.albums = FGDicts([FGUtil value:json path:@"albums"]);
+		[self loaded:error];
+	}];
 	[FGAPI receivedPhotos:self.conversationId completion:^(id json, NSInteger status, NSError *error) {
 		NSMutableArray *urls = [NSMutableArray array];
 		for (NSDictionary *i in FGDicts([FGUtil value:json path:@"images"])) if ([FGUtil str:i[@"url"]].length) [urls addObject:[FGUtil str:i[@"url"]]];
 		self.urls = urls;
-		self.note.text = error ? error.localizedDescription : urls.count ? nil : L(@"No photo received here.");
-		[self.collectionView reloadData];
+		[self loaded:error];
 	}];
 }
 
-- (NSInteger)collectionView:(UICollectionView *)cv numberOfItemsInSection:(NSInteger)section { return self.urls.count; }
+- (void)loaded:(NSError *)error {
+	self.loading--;
+	BOOL empty = !self.urls.count && !self.albums.count;
+	self.note.text = !empty ? nil : self.loading ? L(@"Loading…") : error ? error.localizedDescription : L(@"No photo nor album received here.");
+	[self.collectionView reloadData];
+}
+
+- (NSInteger)numberOfSectionsInCollectionView:(UICollectionView *)cv { return 2; }
+
+- (NSInteger)collectionView:(UICollectionView *)cv numberOfItemsInSection:(NSInteger)section { return section == 0 ? self.albums.count : self.urls.count; }
+
+- (CGSize)collectionView:(UICollectionView *)cv layout:(UICollectionViewLayout *)layout referenceSizeForHeaderInSection:(NSInteger)section {
+	return [self collectionView:cv numberOfItemsInSection:section] ? CGSizeMake(100, 34) : CGSizeZero;
+}
+
+- (UICollectionReusableView *)collectionView:(UICollectionView *)cv viewForSupplementaryElementOfKind:(NSString *)kind atIndexPath:(NSIndexPath *)ip {
+	UICollectionReusableView *v = [cv dequeueReusableSupplementaryViewOfKind:kind withReuseIdentifier:@"h" forIndexPath:ip];
+	UILabel *l = [v viewWithTag:5];
+	if (!l) {
+		l = [[UILabel alloc] initWithFrame:CGRectMake(8, 6, cv.bounds.size.width - 16, 24)];
+		l.tag = 5;
+		l.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+		l.textColor = [FGTheme text];
+		[v addSubview:l];
+	}
+	l.text = ip.section == 0 ? L(@"Albums shared with you") : L(@"Photos received here");
+	return v;
+}
 
 - (UICollectionViewCell *)collectionView:(UICollectionView *)cv cellForItemAtIndexPath:(NSIndexPath *)ip {
 	UICollectionViewCell *cell = [cv dequeueReusableCellWithReuseIdentifier:@"c" forIndexPath:ip];
@@ -1304,11 +1392,43 @@ static __weak FGChatViewController *FGOpenChat;
 		iv.backgroundColor = [FGTheme surface2];
 		[cell.contentView addSubview:iv];
 	}
+	UILabel *label = [cell.contentView viewWithTag:8];
+	if (!label) {
+		CGRect b = cell.contentView.bounds;
+		label = [[UILabel alloc] initWithFrame:CGRectMake(0, b.size.height - 22, b.size.width, 22)];
+		label.tag = 8;
+		label.font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
+		label.textColor = [UIColor whiteColor];
+		label.textAlignment = NSTextAlignmentCenter;
+		label.backgroundColor = [UIColor colorWithWhite:0 alpha:0.55];
+		[cell.contentView addSubview:label];
+	}
+	label.hidden = ip.section != 0;
+	if (ip.section == 0) {
+		NSDictionary *a = self.albums[ip.item];
+		NSDictionary *first = FGDicts(a[@"content"]).firstObject ?: a[@"coverContent"];
+		NSString *cover = [FGUtil str:[first isKindOfClass:[NSDictionary class]] ? first[@"thumbUrl"] ?: first[@"coverUrl"] ?: first[@"location"] : nil];
+		[iv fg_setURL:cover.length ? cover : nil placeholder:cover.length ? nil : [FGIcons named:@"album" color:[FGTheme muted]]];
+		iv.contentMode = cover.length ? UIViewContentModeScaleAspectFill : UIViewContentModeCenter;
+		NSString *name = [FGUtil str:a[@"albumName"]];
+		NSInteger count = FGAlbumCount(a[@"contentCount"]);
+		label.text = [NSString stringWithFormat:@"%@%@", name.length ? name : L(@"Album"), count ? [NSString stringWithFormat:@" (%ld)", (long)count] : @""];
+		return cell;
+	}
+	iv.contentMode = UIViewContentModeScaleAspectFill;
 	[iv fg_setURL:self.urls[ip.item] placeholder:nil];
 	return cell;
 }
 
 - (void)collectionView:(UICollectionView *)cv didSelectItemAtIndexPath:(NSIndexPath *)ip {
+	if (ip.section == 0) {
+		NSDictionary *a = self.albums[ip.item];
+		FGAlbumViewController *vc = [[FGAlbumViewController alloc] initWithAlbumId:[FGUtil str:a[@"albumId"]] title:self.name mine:NO];
+		vc.ownerId = self.profileId;
+		vc.ownerName = self.name;
+		[self.navigationController pushViewController:vc animated:YES];
+		return;
+	}
 	// Ordinary chat photos: same rule as in the conversation, saving allowed.
 	[self presentViewController:[[FGPhotoViewer alloc] initWithURLs:self.urls index:ip.item allowSave:YES] animated:YES completion:nil];
 }

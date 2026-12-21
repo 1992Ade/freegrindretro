@@ -10,8 +10,8 @@
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundleName</key><string>FreeGrindRetro</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>1.4</string>
-	<key>CFBundleVersion</key><string>6</string>
+	<key>CFBundleShortVersionString</key><string>1.5</string>
+	<key>CFBundleVersion</key><string>7</string>
 	<key>CFBundleIcons</key>
 	<dict>
 		<key>CFBundlePrimaryIcon</key>
@@ -69,7 +69,7 @@
 	<key>NSLocationWhenInUseUsageDescription</key><string>Your location finds people near you. Grindr receives an approximate position.</string>
 	<key>NSPhotoLibraryUsageDescription</key><string>Pick photos to send or add to your profile and albums.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key><string>Save photos to your library.</string>
-	<key>NSCameraUsageDescription</key><string>Video calls, photos to send, and reading the code shown by another iPhone.</string>
+	<key>NSCameraUsageDescription</key><string>Video calls, photos to send, and reading the code shown by another Free Grind Retro app.</string>
 	<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><false/></dict>
 </dict>
 </plist>

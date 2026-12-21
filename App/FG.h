@@ -107,11 +107,14 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 + (NSString *)code;                        // language in use
 @end
 
-// Row with a round picture (always 56 pt), title, detail, unread badge and an
+// Row with a square picture (always 56 pt), title, detail, unread badge and an
 // optional square photo on the right. The picture has its own tap.
 @interface FGRowCell : UITableViewCell
 @property (nonatomic, strong, readonly) UIImageView *picture;
 @property (nonatomic, strong, readonly) UIView *online;
+@property (nonatomic) BOOL favorite;       // star at the top left of the picture
+@property (nonatomic) BOOL rightNow;       // splash at the top right
+- (void)showOnline:(BOOL)online visiting:(BOOL)visiting;   // green dot, or a plane (gray offline)
 @property (nonatomic, strong, readonly) UILabel *title;
 @property (nonatomic, strong, readonly) UILabel *detail;
 @property (nonatomic, strong, readonly) UILabel *badge;
@@ -136,6 +139,16 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 + (void)block:(NSString *)profileId name:(nullable NSString *)name from:(UIViewController *)vc done:(nullable void (^)(void))done;
 + (void)hide:(NSString *)profileId from:(UIViewController *)vc;
 + (void)report:(NSString *)profileId from:(UIViewController *)vc;
+@end
+
+// What the lists do not all say about a person, learnt from the others.
+@interface FGPeople : NSObject
++ (void)learn:(NSArray<NSDictionary *> *)profiles;
++ (BOOL)visiting:(NSString *)profileId;
++ (BOOL)favorite:(NSString *)profileId;
++ (BOOL)rightNow:(NSString *)profileId;
++ (void)setFavorite:(BOOL)favorite of:(NSString *)profileId;
++ (UIImage *)planeOnline:(BOOL)online;
 @end
 
 @interface FGPhrases : NSObject
@@ -246,8 +259,16 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 + (void)favorite:(NSString *)profileId on:(BOOL)on completion:(FGJSONBlock)completion;
 + (void)block:(NSString *)profileId on:(BOOL)on completion:(FGJSONBlock)completion;
 + (void)blocks:(FGJSONBlock)completion;
-+ (void)note:(NSString *)profileId completion:(FGJSONBlock)completion;
-+ (void)setNote:(NSString *)profileId text:(NSString *)text completion:(FGJSONBlock)completion;
+// {notes, phoneNumber} of a favorite, kept by Grindr; nil when there is none.
++ (void)note:(NSString *)profileId completion:(void (^)(NSDictionary *_Nullable note, NSError *_Nullable error))completion;
++ (void)setNote:(NSString *)profileId text:(NSString *)text phone:(NSString *)phone completion:(FGJSONBlock)completion;
++ (void)unblockAll:(FGJSONBlock)completion;
++ (void)unhideAll:(FGJSONBlock)completion;
+// Home and travel status: OFF, ON or AUTO.
++ (void)home:(FGJSONBlock)completion;
++ (void)setHomeLatitude:(double)lat longitude:(double)lon completion:(FGJSONBlock)completion;
++ (void)travelStatus:(FGJSONBlock)completion;
++ (void)setTravelStatus:(NSString *)status completion:(FGJSONBlock)completion;
 + (void)report:(NSString *)profileId reason:(NSString *)reason comment:(NSString *)comment completion:(FGJSONBlock)completion;
 + (void)sharedAlbumsOf:(NSString *)profileId completion:(FGJSONBlock)completion;
 + (void)albumsSharedWithMe:(FGJSONBlock)completion;
@@ -274,6 +295,11 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 + (void)uploadRightNowPhoto:(NSData *)jpeg completion:(FGJSONBlock)completion;
 + (void)uploadVoice:(NSData *)aac length:(NSInteger)milliseconds completion:(FGJSONBlock)completion;
 + (void)deleteAccount:(FGJSONBlock)completion;
+// The whole profile at once: the only way Grindr keeps the name and the text.
++ (void)replaceMyProfile:(NSDictionary *)profile completion:(FGJSONBlock)completion;
++ (void)trips:(FGJSONBlock)completion;
++ (void)addTrip:(NSDictionary *)trip completion:(FGJSONBlock)completion;
++ (void)removeTrip:(NSString *)tripId completion:(FGJSONBlock)completion;
 + (void)placesSearch:(NSString *)query completion:(FGJSONBlock)completion;
 + (void)settings:(FGJSONBlock)completion;
 + (void)putSettings:(NSDictionary *)settings completion:(FGJSONBlock)completion;
@@ -298,6 +324,7 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 // Sound: @"" iOS's, @"freegrind" Free Grind's, @"none".
 + (NSArray<NSArray<NSString *> *> *)sounds;
 + (NSString *)soundName;
++ (void)inAppAlert;                        // sound and vibration while the app is open, as chosen
 + (nullable UNNotificationSound *)sound;
 + (void)useSound:(NSString *)sound;        // stores it and plays it once
 // App icon badge = unread messages + taps received since Interest was last opened.
@@ -362,6 +389,17 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 @interface FGEditProfileViewController : UITableViewController
 @end
 
+// The fields of a Grindr profile: names, choices and texts.
+@interface FGProfileFields : NSObject
++ (NSArray<NSArray *> *)optionsFor:(NSString *)key;                 // value, label
++ (nullable NSString *)textOf:(nullable id)value key:(NSString *)key; // number or list of numbers -> names
++ (void)prepare:(nullable void (^)(void))done;                      // genders, pronouns and tags come from Grindr
++ (NSArray<NSArray<NSString *> *> *)linesFor:(NSDictionary *)profile; // section, name, text: what the profile shows
+@end
+
+@interface FGTripsViewController : UITableViewController
+@end
+
 @interface FGMyPhotosViewController : UICollectionViewController
 @end
 
@@ -384,6 +422,8 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 // Map: tap or long-press to place a pin, then use it as your location;
 // or go back to GPS. Saved places are kept for quick reuse.
 @interface FGLocationViewController : UIViewController
+// Set: chooses a place without moving there (home).
+@property (nonatomic, copy, nullable) void (^onPick)(CLLocationCoordinate2D place, NSString *name);
 @property (nonatomic, copy, nullable) void (^onChange)(void);
 @end
 
@@ -398,6 +438,8 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 
 // Multi-choice list (genders, positions, tribes…).
 @interface FGChecklistViewController : UITableViewController
+@property (nonatomic) NSInteger limit;              // most choices; 0 = any number, 1 = the new one replaces the old
+@property (nonatomic, copy, nullable) NSString *note;
 - (instancetype)initWithTitle:(NSString *)title options:(NSArray<NSArray *> *)options selected:(NSArray *)selected
 	onChange:(void (^)(NSArray *selected))onChange;
 @end
@@ -421,6 +463,7 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 // Phosphor icons kept as pictures (no SF Symbols on iOS 12).
 @interface FGIcons : NSObject
 + (UIImage *)named:(NSString *)name;
++ (UIImage *)named:(NSString *)name color:(UIColor *)color;
 + (NSAttributedString *)text:(NSString *)name color:(UIColor *)color font:(UIFont *)font;   // inside a text
 + (UIImage *)pin;                          // location
 + (UIImage *)sliders;
@@ -479,9 +522,15 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 - (instancetype)initForEmail:(BOOL)email;
 @end
 
-// Photos received in a conversation.
+// Private note on a favorite, kept by Grindr.
+@interface FGNoteViewController : UIViewController
+- (instancetype)initWithProfileId:(NSString *)profileId name:(nullable NSString *)name;
+@property (nonatomic, copy, nullable) void (^onSaved)(NSDictionary *note);
+@end
+
+// Photos received in a conversation, and the albums that person shares.
 @interface FGReceivedPhotosViewController : UICollectionViewController
-- (instancetype)initWithConversationId:(NSString *)conversationId;
+- (instancetype)initWithConversationId:(NSString *)conversationId profileId:(NSString *)profileId name:(nullable NSString *)name;
 @end
 
 @interface FGPhotoViewer : UIViewController

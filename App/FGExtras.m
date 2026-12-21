@@ -137,8 +137,8 @@ static UITableViewCell *FGXCell(UITableViewCellStyle style) {
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-	if (section == 3) return @"A post ends on its own after its time. Hide it to take it off the feed now.";
-	if (section == 2 && self.active) return @"The photo can only be set when creating a post.";
+	if (section == 3) return L(@"A post ends on its own after its time. Hide it to take it off the feed now.");
+	if (section == 2 && self.active) return L(@"The photo can only be set when creating a post.");
 	return nil;
 }
 
@@ -159,7 +159,7 @@ static UITableViewCell *FGXCell(UITableViewCellStyle style) {
 		} else {
 			NSArray *options = @[@"DISTANCE_AND_MAP", @"DISTANCE_ONLY", @"NONE"];
 			NSArray *labels = @[@"Show distance and map", @"Show distance only", @"Hide my location"];
-			cell.textLabel.text = labels[indexPath.row - 1];
+			cell.textLabel.text = L(labels[indexPath.row - 1]);
 			cell.accessoryType = [self.shareLocation isEqualToString:options[indexPath.row - 1]] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
 		}
 	} else if (indexPath.section == 2) {
@@ -167,7 +167,7 @@ static UITableViewCell *FGXCell(UITableViewCellStyle style) {
 		cell.imageView.image = self.preview;
 		cell.textLabel.textColor = self.active ? [FGTheme muted] : [FGTheme accent];
 	} else {
-		BOOL hidden = FGFlag(self.active[@"hidden"]);
+		BOOL hidden = [[FGUtil str:self.active[@"postStatus"]] isEqualToString:@"HIDDEN"];
 		cell.textLabel.text = hidden ? L(@"Show my post again") : L(@"Hide my post");
 		cell.textLabel.textColor = [FGTheme danger];
 	}
@@ -196,11 +196,11 @@ static UITableViewCell *FGXCell(UITableViewCellStyle style) {
 		p.delegate = self;
 		[self presentViewController:p animated:YES completion:nil];
 	} else if (indexPath.section == 3) {
-		BOOL hidden = !FGFlag(self.active[@"hidden"]);
+		BOOL hidden = ![[FGUtil str:self.active[@"postStatus"]] isEqualToString:@"HIDDEN"];
 		[FGAPI hideRightNowPost:[FGUtil str:self.active[@"id"] ?: self.active[@"postId"]] hidden:hidden completion:^(id j, NSInteger s, NSError *e) {
 			if (e) { [FGUtil alert:self title:L(@"Failed") message:e.localizedDescription]; return; }
 			NSMutableDictionary *m = [self.active mutableCopy];
-			m[@"hidden"] = @(hidden);
+			m[@"postStatus"] = hidden ? @"HIDDEN" : @"ACTIVE";
 			self.active = m;
 			[tableView reloadData];
 			if (self.onDone) self.onDone();
@@ -248,7 +248,7 @@ static UITableViewCell *FGXCell(UITableViewCellStyle style) {
 	if (self.text.length) post[@"text"] = self.text;
 	[FGAPI createRightNowPost:post completion:^(id json, NSInteger s, NSError *e) {
 		if (e) {
-			NSString *msg = s == 400 ? @"You already have a post running." : e.localizedDescription;
+			NSString *msg = s == 400 ? L(@"You already have a post running.") : e.localizedDescription;
 			[FGUtil alert:self title:L(@"Not posted") message:msg];
 			return;
 		}
@@ -546,6 +546,79 @@ static NSString *const FGGiphyKey = @"zf7gBZ531pHaTJN3ne0jDdAepsNreB2X";
 	if (duration < 0.5 || data.length < 500) { [self.navigationController popViewControllerAnimated:YES]; return; }
 	self.completion(data, (NSInteger)(duration * 1000));
 	[self.navigationController popViewControllerAnimated:YES];
+}
+
+@end
+
+#pragma mark - Private note on a favorite
+
+@interface FGNoteViewController ()
+@property (nonatomic, copy) NSString *profileId;
+@property (nonatomic, strong) UITextView *text;
+@property (nonatomic, strong) UITextField *phone;
+@end
+
+@implementation FGNoteViewController
+
+- (instancetype)initWithProfileId:(NSString *)profileId name:(NSString *)name {
+	if ((self = [super init])) {
+		_profileId = [profileId copy];
+		self.title = name.length ? name : L(@"Private note");
+	}
+	return self;
+}
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.view.backgroundColor = [FGTheme background];
+	self.text = [UITextView new];
+	self.text.backgroundColor = [FGTheme surface2];
+	self.text.textColor = [FGTheme text];
+	self.text.tintColor = [FGTheme accent];
+	self.text.font = [UIFont systemFontOfSize:16];
+	self.text.layer.cornerRadius = 10;
+	self.text.textContainerInset = UIEdgeInsetsMake(10, 8, 10, 8);
+	self.text.keyboardAppearance = UIKeyboardAppearanceDark;
+	[self.text.heightAnchor constraintEqualToConstant:150].active = YES;
+	self.phone = [FGTheme field:L(@"Phone number")];
+	self.phone.keyboardType = UIKeyboardTypePhonePad;
+	UILabel *about = [FGTheme label:13 weight:UIFontWeightRegular color:[FGTheme muted]];
+	about.numberOfLines = 0;
+	about.text = L(@"Only you can see it. Grindr keeps it with your favorites: you find it on your other devices.");
+	UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.text, self.phone, about]];
+	stack.axis = UILayoutConstraintAxisVertical;
+	stack.spacing = 12;
+	stack.translatesAutoresizingMaskIntoConstraints = NO;
+	[self.view addSubview:stack];
+	[NSLayoutConstraint activateConstraints:@[
+		[stack.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:14],
+		[stack.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:14],
+		[stack.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-14],
+	]];
+	// Nothing can be saved before the current note is known: it would be lost.
+	self.text.editable = NO;
+	self.phone.enabled = NO;
+	[FGAPI note:self.profileId completion:^(NSDictionary *note, NSError *e) {
+		if (e) { [FGUtil alert:self title:L(@"Could not load the note") message:e.localizedDescription]; return; }
+		self.text.text = [FGUtil str:note[@"notes"]];
+		self.phone.text = [FGUtil str:note[@"phoneNumber"]];
+		self.text.editable = YES;
+		self.phone.enabled = YES;
+		self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemSave target:self action:@selector(save)];
+		[self.text becomeFirstResponder];
+	}];
+}
+
+- (void)save {
+	NSCharacterSet *blank = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+	NSString *text = [self.text.text stringByTrimmingCharactersInSet:blank] ?: @"", *phone = [self.phone.text stringByTrimmingCharactersInSet:blank] ?: @"";
+	self.navigationItem.rightBarButtonItem.enabled = NO;
+	[FGAPI setNote:self.profileId text:text phone:phone completion:^(id j, NSInteger s, NSError *e) {
+		self.navigationItem.rightBarButtonItem.enabled = YES;
+		if (e) { [FGUtil alert:self title:L(@"Could not save the note") message:e.localizedDescription]; return; }
+		if (self.onSaved) self.onSaved(@{@"notes": text, @"phoneNumber": phone});
+		[self.navigationController popViewControllerAnimated:YES];
+	}];
 }
 
 @end

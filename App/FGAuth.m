@@ -151,11 +151,11 @@ static NSString *const FGTransferMark = @"FGR1:";
 
 - (void)viewDidLoad {
 	[super viewDidLoad];
-	self.title = L(@"Open on another iPhone");
+	self.title = L(@"Open in another Free Grind Retro app");
 	self.view.backgroundColor = [FGTheme background];
 	UILabel *how = [FGTheme label:15 weight:UIFontWeightRegular color:[FGTheme text]];
 	how.numberOfLines = 0;
-	how.text = L(@"On the other iPhone, install Free Grind Retro and tap “From another iPhone” on the sign-in screen, then point its camera at this code.");
+	how.text = L(@"On the other device, open Free Grind Retro and tap “From another Free Grind Retro app” on the sign-in screen, then point its camera at this code.");
 	self.code = [UIImageView new];
 	self.code.contentMode = UIViewContentModeScaleAspectFit;
 	self.code.layer.magnificationFilter = kCAFilterNearest;
@@ -215,14 +215,14 @@ static NSString *const FGTransferMark = @"FGR1:";
 
 - (void)viewDidLoad {
 	[super viewDidLoad];
-	self.title = L(@"From another iPhone");
+	self.title = L(@"Scan the code");
 	self.view.backgroundColor = [UIColor blackColor];
 	self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemCancel target:self action:@selector(cancel)];
 	self.note = [FGTheme label:15 weight:UIFontWeightRegular color:[UIColor whiteColor]];
 	self.note.numberOfLines = 0;
 	self.note.textAlignment = NSTextAlignmentCenter;
 	self.note.backgroundColor = [UIColor colorWithWhite:0 alpha:0.6];
-	self.note.text = L(@"On the iPhone already signed in: Me → Open on another iPhone. Point the camera at the code.");
+	self.note.text = L(@"In the Free Grind Retro app already signed in: Me → Open in another Free Grind Retro app. Point the camera at the code.");
 	[self.view addSubview:self.note];
 	[NSLayoutConstraint activateConstraints:@[
 		[self.note.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-20],
@@ -272,7 +272,7 @@ static NSString *const FGTransferMark = @"FGR1:";
 		NSDictionary *d = [FGUtil parseJSON:[text substringFromIndex:FGTransferMark.length]];
 		NSDictionary *session = [d isKindOfClass:[NSDictionary class]] ? d[@"s"] : nil;
 		if (![session isKindOfClass:[NSDictionary class]]) continue;
-		if (fabs([[NSDate date] timeIntervalSince1970] - FGDbl(d[@"t"])) > 180) { self.note.text = L(@"This code is too old. Close it and open it again on the other iPhone."); continue; }
+		if (fabs([[NSDate date] timeIntervalSince1970] - FGDbl(d[@"t"])) > 180) { self.note.text = L(@"This code is too old. Close it and open it again on the other device."); continue; }
 		self.found = YES;
 		self.note.text = L(@"Opening your account…");
 		[[FGCore shared] importSession:session completion:^(NSDictionary *result) {

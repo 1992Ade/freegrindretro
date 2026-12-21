@@ -71,7 +71,10 @@
 	NSString *pid = [FGUtil str:p[@"profileId"]];
 	__weak typeof(self) me = self;
 	cell.onPicture = ^{ [FGActions openProfile:me.navigationController profile:pid]; };
-	cell.online.hidden = ![FGUtil isOnline:p[@"onlineUntil"]];
+	[cell showOnline:[FGUtil isOnline:p[@"onlineUntil"]] visiting:p[@"isVisiting"] ? FGFlag(p[@"isVisiting"]) : [FGPeople visiting:pid]];
+	cell.favorite = p[@"isFavorite"] ? FGFlag(p[@"isFavorite"]) : [FGPeople favorite:pid];
+	NSString *rn = [FGUtil str:p[@"rightNow"] ?: p[@"rightNowStatus"]];
+	cell.rightNow = rn.length ? ![rn isEqualToString:@"NOT_ACTIVE"] : [FGPeople rightNow:pid];
 	NSString *name = [FGUtil str:p[@"displayName"]];
 	if (!name.length) name = L(@"Someone");
 	NSMutableArray *what = [NSMutableArray array], *meta = [NSMutableArray array];
@@ -115,6 +118,7 @@
 @property (nonatomic, copy) NSString *note;
 @property (nonatomic, strong) FGChipBar *bar;
 @property (nonatomic, copy) NSString *shownFilters;
+@property (nonatomic, strong, nullable) NSDictionary *mine;   // my own post
 @end
 
 @implementation FGRightNowViewController
@@ -127,13 +131,55 @@
 	[self.refreshControl addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
 	self.navigationItem.titleView = [[UIImageView alloc] initWithImage:[FGIcons jet:[FGIcons rightNowColor]]];
 	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:L(@"My post") style:UIBarButtonItemStylePlain target:self action:@selector(compose)];
+	self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:L(@"Activate") style:UIBarButtonItemStyleDone target:self action:@selector(activate)];
 	self.bar = [[FGChipBar alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 48)];
 	__weak typeof(self) me = self;
 	self.bar.onTap = ^(NSInteger i) { [me chipTapped:i]; };
 	self.tableView.tableHeaderView = self.bar;
 }
 
-- (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self refreshChips]; [self reload]; }
+- (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self refreshChips]; [self reload]; [self loadMine]; }
+
+#pragma mark My own Right Now
+
+- (void)loadMine {
+	[FGAPI activeRightNowPost:^(id json, NSInteger s, NSError *e) {
+		if (e) return;
+		NSDictionary *post = [FGUtil value:json path:@"post"];
+		self.mine = [post isKindOfClass:[NSDictionary class]] ? post : nil;
+		double left = (FGDbl(self.mine[@"expiration"]) - [[NSDate date] timeIntervalSince1970] * 1000) / 60000;
+		if (self.mine && FGDbl(self.mine[@"expiration"]) > 0 && left <= 0) self.mine = nil;
+		BOOL on = self.mine && ![[FGUtil str:self.mine[@"postStatus"]] isEqualToString:@"HIDDEN"];
+		self.navigationItem.leftBarButtonItem.title = !on ? L(@"Activate") : left > 0 ? [NSString stringWithFormat:@"%@ · %.0f min", L(@"Active"), ceil(left)] : L(@"Active");
+		self.navigationItem.leftBarButtonItem.tintColor = on ? [FGIcons rightNowColor] : nil;
+	}];
+}
+
+- (void)activate {
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Right Now") message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+	FGJSONBlock done = ^(id json, NSInteger s, NSError *e) {
+		if (e) [FGUtil alert:self title:L(@"Failed") message:e.localizedDescription];
+		else if ([[FGUtil str:[FGUtil value:json path:@"post.postStatus"]] isEqualToString:@"AWAITING_PAYMENT"])
+			[FGUtil alert:self title:L(@"No free post left") message:L(@"Grindr limits free Right Now posts.")];
+		[self loadMine];
+		[self reload];
+	};
+	if (self.mine) {
+		BOOL hidden = [[FGUtil str:self.mine[@"postStatus"]] isEqualToString:@"HIDDEN"];
+		NSString *postId = [FGUtil str:self.mine[@"id"] ?: self.mine[@"postId"]];
+		[a addAction:[UIAlertAction actionWithTitle:hidden ? L(@"Activate again") : L(@"Deactivate") style:hidden ? UIAlertActionStyleDefault : UIAlertActionStyleDestructive
+			handler:^(UIAlertAction *x) { [FGAPI hideRightNowPost:postId hidden:!hidden completion:done]; }]];
+		[a addAction:[UIAlertAction actionWithTitle:L(@"Edit my post") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self compose]; }]];
+	} else {
+		a.message = L(@"You appear in Right Now for an hour. Grindr limits the free posts.");
+		[a addAction:[UIAlertAction actionWithTitle:L(@"Activate now") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+			[FGAPI createRightNowPost:@{@"shareLocation": @"DISTANCE_ONLY", @"hosting": @NO, @"media": @[]} completion:done];
+		}]];
+		[a addAction:[UIAlertAction actionWithTitle:L(@"Add a text or a photo") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self compose]; }]];
+	}
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+	[FGActions present:a from:self];
+}
 
 #pragma mark Filters (sort, age, position, hosting, as in Open Grind)
 
@@ -224,6 +270,16 @@
 		self.posts = posts;
 		self.note = e ? e.localizedDescription : (posts.count ? nil : L(@"No Right Now posts with these filters."));
 		[self.tableView reloadData];
+		// The posts do not say who is a favorite.
+		NSMutableArray *ids = [NSMutableArray array];
+		for (NSDictionary *post in posts) {
+			NSString *pid = [FGUtil str:[self profileOf:post][@"profileId"]];
+			if (pid.length) [ids addObject:pid];
+		}
+		if (ids.count) [FGAPI profiles:ids completion:^(id pj, NSInteger ps, NSError *pe) {
+			[FGPeople learn:FGDicts([FGUtil value:pj path:@"profiles"])];
+			[self.tableView reloadData];
+		}];
 	}];
 }
 
@@ -273,7 +329,9 @@
 	[head addObject:name.length ? name : L(@"Someone")];
 	if (FGInt(profile[@"age"]) > 0) [head addObject:[FGUtil str:profile[@"age"]]];
 	cell.title.text = [head componentsJoinedByString:@", "];
-	cell.online.hidden = ![FGUtil isOnline:post[@"onlineUntil"]];
+	[cell showOnline:[FGUtil isOnline:post[@"onlineUntil"]] visiting:[FGPeople visiting:pid]];
+	cell.favorite = [FGPeople favorite:pid];
+	cell.rightNow = YES;
 	cell.detail.text = [self detailOf:post];
 	NSDictionary *photo = [self photoOf:post];
 	if (photo) {
@@ -316,6 +374,7 @@
 			return FGDbl(b[@"blockedTime"]) < FGDbl(a[@"blockedTime"]) ? NSOrderedAscending : NSOrderedDescending;
 		}];
 		self.profiles = [sorted mutableCopy];
+		[self refreshAll];
 		if (e) [FGUtil alert:self title:L(@"Could not load the list") message:e.localizedDescription];
 		[self.tableView reloadData];
 		NSMutableArray *ids = [NSMutableArray array];
@@ -356,7 +415,24 @@
 	[FGAPI block:pid on:NO completion:^(id j, NSInteger s, NSError *e) {
 		if (e) { [FGUtil alert:self title:L(@"Failed") message:e.localizedDescription]; return; }
 		[self.profiles removeObject:blocked];
+		[self refreshAll];
 		[self.tableView reloadData];
+	}];
+}
+
+- (void)refreshAll {
+	self.navigationItem.rightBarButtonItem = self.profiles.count
+		? [[UIBarButtonItem alloc] initWithTitle:L(@"Unblock all") style:UIBarButtonItemStylePlain target:self action:@selector(unblockAll)] : nil;
+}
+
+- (void)unblockAll {
+	[FGActions confirm:[NSString stringWithFormat:L(@"Unblock %lu profile(s)?"), (unsigned long)self.profiles.count] message:L(@"They can see you and write to you again.") button:L(@"Unblock all") from:self action:^{
+		[FGAPI unblockAll:^(id j, NSInteger s, NSError *e) {
+			if (e) { [FGUtil alert:self title:L(@"Failed") message:e.localizedDescription]; return; }
+			[self.profiles removeAllObjects];
+			[self refreshAll];
+			[self.tableView reloadData];
+		}];
 	}];
 }
 

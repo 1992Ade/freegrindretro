@@ -81,6 +81,11 @@
 		[stack.trailingAnchor constraintEqualToAnchor:panel.trailingAnchor constant:-12],
 	]];
 
+	if (self.onPick) {
+		self.title = L(@"Home");
+		[self.useHere setTitle:L(@"Set as home") forState:UIControlStateNormal];
+		[gps setTitle:L(@"My GPS position") forState:UIControlStateNormal];
+	}
 	FGLocation *loc = [FGLocation shared];
 	if (loc.geohash.length) {
 		CLLocationCoordinate2D c = [FGUtil coordinateForGeohash:loc.geohash];
@@ -91,6 +96,12 @@
 }
 
 - (void)updateStatus {
+	if (self.onPick) {
+		self.status.text = self.pin ? self.pinName : L(@"Tap the map or search a city: where do you live?");
+		self.useHere.enabled = self.pin != nil;
+		self.useHere.alpha = self.pin ? 1 : 0.4;
+		return;
+	}
 	FGLocation *loc = [FGLocation shared];
 	NSString *now = loc.manual ? [NSString stringWithFormat:L(@"Now: %@ (moved)"), [loc manualName] ?: @"pin"] : L(@"Now: your GPS position");
 	self.status.text = self.pin ? [NSString stringWithFormat:L(@"%@\nPin: %@"), now, self.pinName ?: L(@"dropped pin")]
@@ -150,6 +161,11 @@
 - (void)moveHere {
 	if (!self.pin) return;
 	CLLocationCoordinate2D c = self.pin.coordinate;
+	if (self.onPick) {
+		self.onPick(c, self.pinName ?: @"");
+		[self.navigationController popViewControllerAnimated:YES];
+		return;
+	}
 	[[FGLocation shared] setManualLatitude:c.latitude longitude:c.longitude name:self.pinName ?: @"Pin"];
 	[self rememberPlace:c name:self.pinName];
 	if (self.onChange) self.onChange();
@@ -157,6 +173,12 @@
 }
 
 - (void)useGPS {
+	if (self.onPick) {
+		CLLocation *here = self.map.userLocation.location ?: [CLLocationManager new].location;
+		if (!here) { [FGUtil alert:self title:L(@"Location unavailable") message:nil]; return; }
+		[self showPlace:here.coordinate name:nil];
+		return;
+	}
 	[[FGLocation shared] clearManual];
 	[[FGLocation shared] refresh:^(NSString *geohash) {
 		if (self.onChange) self.onChange();
