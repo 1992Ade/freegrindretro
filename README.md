@@ -67,10 +67,10 @@ The sound is iOS's, Free Grind's or none (**Me → Notification sound**). Muted 
 | | Email and password | Google | Facebook | Apple | From another Free Grind Retro app |
 |---|---|---|---|---|---|
 | **iOS 15** | ✅ | ✅ | ✅ | ✅ (Touch ID) | Shows or reads the code |
-| **iOS 12** | ✅ | ✅ | ⚠️ Often stuck on Facebook's cookie notice | ❌ | Use this if the others fail |
+| **iOS 12** | ✅ | ✅ | ❌ Blocked by its security checks: use the QR code | ❌ | Use this if the others fail |
 
 - **Google** on iOS 12 to 13.3 uses iOS's own sign-in window, like the official app.
-- **Facebook** on iOS 12: its cookie notice covers the page. The bar at the bottom offers the same choices (*Refuse cookies*, *Accept*), or hides the notice. It lets you type your login, but Facebook then answered that it is not available on this browser. From 1.6, the app asks for the page again in other versions (*Other version* does it by hand). Not confirmed yet: [tell me](../../issues/new/choose) whether it helps.
+- **Facebook** on iOS 12: we tried, and it stays blocked. The app gets past the cookie notice, but the first sign-in page stops right after the login, probably on a reCAPTCHA that iOS 12's WebKit can't run. *Other version* went further, up to Facebook's request to confirm the sign-in on another device. If it fails, don't insist (too many attempts trigger more checks): **use the QR code** below.
 - **Apple** on iOS 12: not possible. Signing in with Touch ID came with iOS 13, and Apple's web page no longer works in iOS 12's WebKit.
 
 ### If your account can't sign in on the old phone
@@ -95,13 +95,15 @@ Download `FreeGrindRetro-<version>.ipa` from the [latest release](../../releases
 |---|---|---|
 | **Jailbreak + AppSync Unified** (recommended on iOS 12–13) | Jailbroken devices | ✅ Permanent (the device must be jailbroken when you open the app) |
 | **TrollStore** (recommended from iOS 14) | iOS 14.0 – 16.6.1, 16.7 RC, 17.0 | ✅ Permanent, no jailbreak |
-| **Sideload** with an Apple ID | Any other device or version | ⏳ 7 days with a free Apple ID, then sign it again; 1 year with a paid developer account |
+| **Sideload** with an Apple ID | Any other device or version | ⏳ 7 days with a free Apple ID, then sign it again (SideStore does it without a computer); 1 year with a paid developer account |
 
 **Jailbreak + AppSync**: follow the [iOS 12 tutorial](https://github.com/1992Ade/Versions_for_iOS12_Jailbreak_and_AppSync#readme) (jailbreak, AppSync Unified, Filza), then open the `.ipa` in Filza → **Install**.
 
 **TrollStore**: open or share the `.ipa` with [TrollStore](https://github.com/opa334/TrollStore) → **Install**.
 
-**Sideload**: install the `.ipa` from a computer with [Plume Impactor](https://github.com/khcrysalis/PlumeImpactor/releases) (or a similar tool: Sideloadly, AltStore, SideStore) and your Apple ID, then trust it in *Settings → General → Device Management*. Install the new signature **over** the app, without deleting it, to stay signed in.
+**Sideload**: [SideStore](https://sidestore.io) is the one I recommend on iOS 14 and later. You need a computer only once, to install it; after that it signs the app again **on the iPhone itself**, without a computer. Its companion app LocalDevVPN must be on while it does so. Then open the `.ipa` in SideStore.
+
+On iOS 12 and 13, or if you prefer a computer: [Plume Impactor](https://github.com/khcrysalis/PlumeImpactor/releases) (or Sideloadly, AltStore) with your Apple ID, then trust it in *Settings → General → Device Management*. Install the new signature **over** the app, without deleting it, to stay signed in.
 
 ## Build
 
