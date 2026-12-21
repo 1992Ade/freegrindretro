@@ -34,7 +34,7 @@ If the app can't sign in at all, see [Signing in](#signing-in-what-works-decembe
 | **Shared albums** | Albums a profile shared with you, on their profile and in a grid in Messages, with the time left and shortcuts to the profile and the conversation |
 | **Photo saving** | Save public profile photos and ordinary chat photos to Photos (Free Grind feature) |
 | Messages | Icon filters (unread, favorites, online, Right Now, distance, position, read by the other person); pin, mute, mark as read, delete several at once. The first button opens every filter of the Explorer (age, body, tribes…), applied by the app |
-| Conversation | Text, up to 10 photos at once, view-once photos, voice messages (recorded and played in the app), **video calls**, GIF (GIPHY), gaymoji, album sharing with a duration, location, saved phrases; replies with quote, reactions, translation, read receipts, typing status, unsend. A received view-once photo can be seen again until the conversation is closed |
+| Conversation | Text, up to 10 photos at once, view-once photos, voice messages (recorded and played in the app), swipe from one received photo to the next, **video calls**, GIF (GIPHY), gaymoji, album sharing with a duration, location, saved phrases; replies with quote, reactions, translation, read receipts, typing status, unsend. A received view-once photo can be seen again until the conversation is closed |
 | Interest | Taps received, viewers |
 | Right Now | Feed with sort, age, position and hosting filters; activate Right Now in one tap, or with a text and a photo |
 | My profile | Every section of the official editor: name, text, tags, stats, tribes, expectations, identity, health, social networks, trips |
@@ -66,7 +66,7 @@ The sound is iOS's, Free Grind's or none (**Me → Notification sound**). Muted 
 ### If your account can't sign in on the old phone
 
 1. Install Free Grind Retro on a more recent iPhone (a friend's will do) and sign in there.
-2. *Me → Open in another Free Grind Retro app*: a QR code appears.
+2. *Me → Open on another device*: a QR code appears.
 3. On the old iPhone, tap *From another Free Grind Retro app* on the sign-in screen and point the camera at the code.
 
 The code opens the account without a password: show it to nobody else, and sign out of the borrowed phone afterwards.

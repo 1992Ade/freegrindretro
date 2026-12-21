@@ -151,7 +151,7 @@ static NSString *const FGTransferMark = @"FGR1:";
 
 - (void)viewDidLoad {
 	[super viewDidLoad];
-	self.title = L(@"Open in another Free Grind Retro app");
+	self.title = L(@"Open on another device");
 	self.view.backgroundColor = [FGTheme background];
 	UILabel *how = [FGTheme label:15 weight:UIFontWeightRegular color:[FGTheme text]];
 	how.numberOfLines = 0;
@@ -222,7 +222,7 @@ static NSString *const FGTransferMark = @"FGR1:";
 	self.note.numberOfLines = 0;
 	self.note.textAlignment = NSTextAlignmentCenter;
 	self.note.backgroundColor = [UIColor colorWithWhite:0 alpha:0.6];
-	self.note.text = L(@"In the Free Grind Retro app already signed in: Me → Open in another Free Grind Retro app. Point the camera at the code.");
+	self.note.text = L(@"In the Free Grind Retro app already signed in: Me → Open on another device. Point the camera at the code.");
 	[self.view addSubview:self.note];
 	[NSLayoutConstraint activateConstraints:@[
 		[self.note.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-20],

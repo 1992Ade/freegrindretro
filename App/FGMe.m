@@ -53,7 +53,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	return @[
 		@[@"View my profile", @"Edit profile", @"Private photos", @"My albums"],
 		@[@"Home", @"Show that I travel"],
-		@[@"Account & privacy", @"Change password", @"Change email", @"Open in another Free Grind Retro app", @"Blocked profiles", @"Hidden profiles"],
+		@[@"Account & privacy", @"Change password", @"Change email", @"Open on another device", @"Blocked profiles", @"Hidden profiles"],
 		@[@"Notifications", @"Real-time notifications", @"Notification sound", @"Sound in the app", @"Vibration in the app"],
 		@[@"Display", @"Language", @"Saved phrases", @"App icon", @"App lock", @"Clear image cache", @"Check for updates", @"Journal", @"About Free Grind Retro"],
 		@[@"Sign out", @"Delete my account"],
@@ -294,7 +294,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	else if ([title isEqualToString:@"Blocked profiles"]) vc = [[FGBlockedViewController alloc] initWithStyle:UITableViewStylePlain];
 	else if ([title hasPrefix:@"About"]) { [self about]; return; }
 	else if ([title isEqualToString:@"Journal"]) vc = [[FGJournalViewController alloc] initWithStyle:UITableViewStyleGrouped];
-	else if ([title isEqualToString:@"Open in another Free Grind Retro app"]) vc = [FGTransferViewController new];
+	else if ([title isEqualToString:@"Open on another device"]) vc = [FGTransferViewController new];
 	else if ([title isEqualToString:@"Delete my account"]) { [self deleteAccount]; return; }
 	else if ([title isEqualToString:@"Sign out"]) { [self signOut]; return; }
 	if (vc) [self.navigationController pushViewController:vc animated:YES];
@@ -803,8 +803,11 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 @property (nonatomic, strong) NSArray<NSString *> *urls;
 @property (nonatomic) NSInteger index;
 @property (nonatomic) BOOL allowSave;
+@property (nonatomic) BOOL asking;
+@property (nonatomic) CGSize laidOut;
 @property (nonatomic, strong) UIScrollView *pages;
-@property (nonatomic, strong) NSMutableArray<UIScrollView *> *zooms;
+@property (nonatomic, strong) UILabel *count;
+@property (nonatomic, strong) NSMutableDictionary<NSNumber *, UIScrollView *> *zooms;   // only the photo shown and its neighbours
 @end
 
 @implementation FGPhotoViewer
@@ -826,18 +829,92 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 
 - (BOOL)prefersStatusBarHidden { return YES; }
 
+// White with a black outline: readable on any photo.
++ (NSAttributedString *)outlined:(NSString *)text {
+	return [[NSAttributedString alloc] initWithString:text attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:20 weight:UIFontWeightBold],
+		NSForegroundColorAttributeName: [UIColor whiteColor], NSStrokeColorAttributeName: [UIColor blackColor], NSStrokeWidthAttributeName: @(-4)}];
+}
+
++ (void)shade:(UIView *)v {
+	v.layer.shadowColor = [UIColor blackColor].CGColor;
+	v.layer.shadowOpacity = 0.9;
+	v.layer.shadowRadius = 2;
+	v.layer.shadowOffset = CGSizeZero;
+}
+
+- (UIButton *)button:(NSString *)title action:(SEL)action {
+	UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+	b.translatesAutoresizingMaskIntoConstraints = NO;
+	[b setAttributedTitle:[FGPhotoViewer outlined:title] forState:UIControlStateNormal];
+	[b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+	[FGPhotoViewer shade:b];
+	[self.view addSubview:b];
+	[b.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:14].active = YES;
+	[b.heightAnchor constraintEqualToConstant:44].active = YES;
+	return b;
+}
+
 - (void)viewDidLoad {
 	[super viewDidLoad];
 	self.view.backgroundColor = [UIColor blackColor];
-	CGRect b = self.view.bounds;
-	self.pages = [[UIScrollView alloc] initWithFrame:b];
+	self.zooms = [NSMutableDictionary dictionary];
+	self.pages = [[UIScrollView alloc] initWithFrame:self.view.bounds];
 	self.pages.pagingEnabled = YES;
-	self.pages.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-	self.pages.contentSize = CGSizeMake(b.size.width * self.urls.count, b.size.height);
+	self.pages.showsHorizontalScrollIndicator = NO;
+	self.pages.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+	self.pages.delegate = self;
 	[self.view addSubview:self.pages];
-	self.zooms = [NSMutableArray array];
-	for (NSUInteger i = 0; i < self.urls.count; i++) {
-		UIScrollView *z = [[UIScrollView alloc] initWithFrame:CGRectMake(i * b.size.width, 0, b.size.width, b.size.height)];
+
+	UIButton *close = [self button:L(@"Close") action:@selector(close)];
+	[close.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16].active = YES;
+	if (self.allowSave) {
+		UIButton *save = [self button:L(@"Save") action:@selector(save)];
+		[save.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16].active = YES;
+	}
+	self.count = [UILabel new];
+	self.count.translatesAutoresizingMaskIntoConstraints = NO;
+	[FGPhotoViewer shade:self.count];
+	[self.view addSubview:self.count];
+	[self.count.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor].active = YES;
+	[self.count.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-14].active = YES;
+
+	UISwipeGestureRecognizer *down = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(close)];
+	down.direction = UISwipeGestureRecognizerDirectionDown;
+	[self.view addGestureRecognizer:down];
+}
+
+- (void)viewDidLayoutSubviews {
+	[super viewDidLayoutSubviews];
+	if (CGSizeEqualToSize(self.laidOut, self.view.bounds.size)) return;
+	self.laidOut = self.view.bounds.size;
+	[self rebuild];
+}
+
+// Lays the pages out again around the photo shown (first display, or older photos put before it).
+- (void)rebuild {
+	CGSize s = self.view.bounds.size;
+	for (UIScrollView *z in self.zooms.allValues) [z removeFromSuperview];
+	[self.zooms removeAllObjects];
+	NSInteger now = self.index;
+	self.pages.delegate = nil;
+	self.pages.frame = self.view.bounds;
+	self.pages.contentSize = CGSizeMake(s.width * self.urls.count, s.height);
+	self.pages.contentOffset = CGPointMake(now * s.width, 0);
+	self.pages.delegate = self;
+	[self show:now];
+}
+
+- (void)show:(NSInteger)index {
+	self.index = index;
+	CGSize s = self.pages.bounds.size;
+	for (NSNumber *n in self.zooms.allKeys) {
+		if (labs(n.integerValue - index) > 1) { [self.zooms[n] removeFromSuperview]; [self.zooms removeObjectForKey:n]; }
+		else if (n.integerValue != index) self.zooms[n].zoomScale = 1;
+	}
+	for (NSInteger i = MAX(0, index - 1); i <= MIN((NSInteger)self.urls.count - 1, index + 1); i++) {
+		if (self.zooms[@(i)]) continue;
+		UIScrollView *z = [[UIScrollView alloc] initWithFrame:CGRectMake(i * s.width, 0, s.width, s.height)];
+		z.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
 		z.minimumZoomScale = 1;
 		z.maximumZoomScale = 4;
 		z.delegate = self;
@@ -848,37 +925,50 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		else [iv fg_setURL:self.urls[i] placeholder:nil];
 		[z addSubview:iv];
 		[self.pages addSubview:z];
-		[self.zooms addObject:z];
+		self.zooms[@(i)] = z;
 	}
-	self.pages.contentOffset = CGPointMake(self.index * b.size.width, 0);
-
-	UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
-	close.frame = CGRectMake(12, 24, 70, 40);
-	[close setTitle:L(@"Close") forState:UIControlStateNormal];
-	[close setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-	[close addTarget:self action:@selector(close) forControlEvents:UIControlEventTouchUpInside];
-	[self.view addSubview:close];
-
-	if (self.allowSave) {
-		UIButton *save = [UIButton buttonWithType:UIButtonTypeSystem];
-		save.frame = CGRectMake(b.size.width - 82, 24, 70, 40);
-		save.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
-		[save setTitle:L(@"Save") forState:UIControlStateNormal];
-		[save setTitleColor:[FGTheme accent] forState:UIControlStateNormal];
-		[save addTarget:self action:@selector(save) forControlEvents:UIControlEventTouchUpInside];
-		[self.view addSubview:save];
-	}
-	UISwipeGestureRecognizer *down = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(close)];
-	down.direction = UISwipeGestureRecognizerDirectionDown;
-	[self.view addGestureRecognizer:down];
+	self.count.attributedText = self.urls.count > 1 ? [FGPhotoViewer outlined:[NSString stringWithFormat:@"%ld / %lu", (long)index + 1, (unsigned long)self.urls.count]] : nil;
+	if (index <= 1) [self askOlder];
 }
 
-- (UIView *)viewForZoomingInScrollView:(UIScrollView *)scrollView { return [scrollView viewWithTag:1]; }
+- (void)askOlder {
+	if (!self.older || self.asking) return;
+	self.asking = YES;
+	__weak typeof(self) weak = self;
+	self.older(^(NSArray<NSString *> *urls) {
+		FGPhotoViewer *me = weak;
+		if (!me) return;
+		if (!urls.count) { me.older = nil; me.asking = NO; return; }
+		[me putBefore:urls];
+	});
+}
+
+// Never under a moving finger: the page would jump.
+- (void)putBefore:(NSArray<NSString *> *)urls {
+	if (self.pages.dragging || self.pages.decelerating || self.zooms[@(self.index)].zoomScale > 1) {
+		__weak typeof(self) weak = self;
+		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [weak putBefore:urls]; });
+		return;
+	}
+	self.asking = NO;
+	self.urls = [urls arrayByAddingObjectsFromArray:self.urls];
+	self.index += urls.count;
+	if (self.laidOut.width > 0) [self rebuild];
+}
+
+- (void)scrollViewDidScroll:(UIScrollView *)scrollView {
+	if (scrollView != self.pages || self.pages.bounds.size.width < 1) return;
+	NSInteger i = (NSInteger)round(scrollView.contentOffset.x / self.pages.bounds.size.width);
+	i = MAX(0, MIN((NSInteger)self.urls.count - 1, i));
+	if (i != self.index) [self show:i];
+}
+
+- (UIView *)viewForZoomingInScrollView:(UIScrollView *)scrollView { return scrollView == self.pages ? nil : [scrollView viewWithTag:1]; }
 
 - (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
 
 - (void)save {
-	NSInteger i = (NSInteger)round(self.pages.contentOffset.x / MAX(1, self.pages.bounds.size.width));
+	NSInteger i = self.index;
 	if (i < 0 || i >= (NSInteger)self.urls.count) return;
 	[[FGImageLoader shared] loadData:self.urls[i] completion:^(NSData *data) {
 		dispatch_async(dispatch_get_main_queue(), ^{

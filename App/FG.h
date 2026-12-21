@@ -537,6 +537,8 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 - (instancetype)initWithImage:(UIImage *)image;   // shown only, never saved
 // allowSave: only for photos the sender did not limit (no view-once, no album).
 - (instancetype)initWithURLs:(NSArray<NSString *> *)urls index:(NSInteger)index allowSave:(BOOL)allowSave;
+// Asked near the first photo: gives the older ones, to put before it (nil when there are none left).
+@property (nonatomic, copy, nullable) void (^older)(void (^found)(NSArray<NSString *> *_Nullable urls));
 @end
 
 NS_ASSUME_NONNULL_END

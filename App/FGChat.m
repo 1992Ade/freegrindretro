@@ -542,21 +542,67 @@ static __weak FGChatViewController *FGOpenChat;
 	return @"";
 }
 
-- (void)loadOlder {
+// Ordinary photos of the conversation sent by the same person, oldest first.
+// View-once photos stay apart: they are opened one by one.
+- (NSArray<NSDictionary *> *)photosFrom:(NSString *)sender {
+	NSMutableArray *photos = [NSMutableArray array];
+	for (NSDictionary *m in self.messages) {
+		if (m[FGState] || FGFlag(m[@"unsent"]) || ![[FGUtil str:m[@"type"]] isEqualToString:@"Image"] || ![[FGUtil str:m[@"senderId"]] isEqualToString:sender]) continue;
+		if ([FGUtil str:[FGUtil value:m path:@"body.url"]].length) [photos addObject:m];
+	}
+	return photos;
+}
+
+- (void)openPhoto:(NSDictionary *)m {
+	NSString *sender = [FGUtil str:m[@"senderId"]];
+	NSArray *photos = [self photosFrom:sender];
+	NSUInteger index = [photos indexOfObjectIdenticalTo:m];
+	if (index == NSNotFound) { photos = @[m]; index = 0; }
+	FGPhotoViewer *viewer = [[FGPhotoViewer alloc] initWithURLs:[photos valueForKeyPath:@"body.url"] index:index allowSave:YES];
+	__block NSString *first = [FGUtil str:[photos.firstObject objectForKey:@"messageId"]];
+	__weak typeof(self) weak = self;
+	viewer.older = ^(void (^found)(NSArray<NSString *> *)) {
+		[weak photosBefore:first from:sender tries:8 found:^(NSArray<NSDictionary *> *more) {
+			if (more.count) first = [FGUtil str:more.firstObject[@"messageId"]];
+			found([more valueForKeyPath:@"body.url"]);
+		}];
+	};
+	[self presentViewController:viewer animated:YES completion:nil];
+}
+
+// Goes back through the conversation until it meets older photos.
+- (void)photosBefore:(NSString *)messageId from:(NSString *)sender tries:(NSInteger)tries found:(void (^)(NSArray<NSDictionary *> *))found {
+	NSMutableArray *more = [NSMutableArray array];
+	for (NSDictionary *m in [self photosFrom:sender]) {
+		if ([[FGUtil str:m[@"messageId"]] isEqualToString:messageId]) break;
+		[more addObject:m];
+	}
+	if (more.count || !tries || self.noMore || !self.pageKey.length) { found(more); return; }
+	[self loadOlder:^{ [self photosBefore:messageId from:sender tries:tries - 1 found:found]; }];
+}
+
+- (void)loadOlder { [self loadOlder:nil]; }
+
+- (void)loadOlder:(void (^)(void))done {
+	if (self.loadingOlder && done) {   // already on its way: look again shortly
+		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), done);
+		return;
+	}
 	if (self.loadingOlder || self.noMore || !self.pageKey.length) return;
 	self.loadingOlder = YES;
 	[FGAPI messages:self.conversationId pageKey:self.pageKey completion:^(id json, NSInteger status, NSError *error) {
 		self.loadingOlder = NO;
 		NSArray *list = [FGUtil value:json path:@"messages"];
-		if (error || ![list isKindOfClass:[NSArray class]] || !list.count) { self.noMore = YES; return; }
+		if (error || ![list isKindOfClass:[NSArray class]] || !list.count) { self.noMore = YES; if (done) done(); return; }
 		NSUInteger before = self.messages.count;
 		CGFloat fromBottom = self.table.contentSize.height - self.table.contentOffset.y;
 		[self ingest:list];
-		if (self.messages.count == before) { self.noMore = YES; return; }
+		if (self.messages.count == before) { self.noMore = YES; if (done) done(); return; }
 		self.pageKey = [self oldestPageKey];
 		[self.table reloadData];
 		[self.table layoutIfNeeded];
 		self.table.contentOffset = CGPointMake(0, self.table.contentSize.height - fromBottom);
+		if (done) done();
 	}];
 }
 
@@ -1027,7 +1073,7 @@ static __weak FGChatViewController *FGOpenChat;
 	if (m[FGState]) { if ([m[FGState] isEqual:@"failed"]) [self retry:m]; return; }
 	if ([type isEqualToString:@"Image"]) {
 		// Ordinary chat photo: saving allowed (Free Grind feature).
-		[self presentViewController:[[FGPhotoViewer alloc] initWithURLs:@[[FGUtil str:b[@"url"]]] index:0 allowSave:YES] animated:YES completion:nil];
+		[self openPhoto:m];
 	} else if ([type isEqualToString:@"ExpiringImage"]) {
 		[self openOnce:m];
 	} else if ([self isAlbum:type]) {
