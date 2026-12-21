@@ -11,6 +11,16 @@ It is not a port of the Free Grind / Open Grind interface: those run in a WebVie
 - **Core** (`core/`, Rust): Open Grind's [grindr.rs](https://git.opengrind.org/open-grind/grindr.rs) library (MIT), the one Open Grind itself runs on: sign-in, token refresh, request fingerprint, real-time WebSocket, signed media uploads. When Open Grind fixes the API, updating the `grindr` crate brings the fix here.
 - **App** (`App/`, Objective-C, UIKit): written for iOS 12, light on memory.
 
+## Thank you
+
+A big thank you to the developers of **[Open Grind](https://git.opengrind.org/open-grind/open-grind)** and **[Free Grind](https://github.com/imaoreo/free-grind)** (imaoreo). They did the hard part: understanding how Grindr works, documenting it and sharing their code. Without them, this app would not exist. If you like it, support their projects first.
+
+## Maintenance
+
+I update Free Grind Retro **from time to time**, following Open Grind's progress. There is no schedule and no promise.
+
+Ideally, the Open Grind or Free Grind teams would maintain a light version for old iPhones themselves: they know the subject far better than I do. If they are interested, everything here is theirs to reuse.
+
 ## Tested on, and reporting a problem
 
 I tested the app on an **iPhone 5s (iOS 12.5.8)** and on an iPhone with iOS 15, and corrected the bugs I found. **I no longer have the iPhone 5s**: the latest iOS 12 corrections (voice messages, video calls…) could not be tried on it again.
