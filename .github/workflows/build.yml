@@ -101,5 +101,6 @@ jobs:
           files: ${{ env.IPA }}
           body: |
             Native Grindr client for iOS 12 and later.
-            iOS 12-13: jailbreak + AppSync Unified, install the .ipa with Filza. iOS 14-17: TrollStore.
+            Permanent: jailbreak + AppSync Unified (iOS 12-13) or TrollStore (iOS 14.0-16.6.1, 16.7 RC, 17.0). Otherwise, sideload it (7 days with a free Apple ID).
+            Steps: see the README.
             Built from ${{ github.sha }}.

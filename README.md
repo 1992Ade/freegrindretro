@@ -4,7 +4,7 @@
 
 **[Download the .ipa](../../releases/latest)**
 
-Native, unofficial Grindr client for old iPhones (iPhone 5s, 6, 6 Plus… on iOS 12), for jailbroken devices with AppSync Unified.
+Native, unofficial Grindr client made for old iPhones (iPhone 5s, 6, 6 Plus… on iOS 12); it also runs on later versions. It installs with a jailbreak and AppSync Unified, TrollStore, or any sideloading tool.
 
 It is not a port of the Free Grind / Open Grind interface: those run in a WebView that iOS 12 cannot display. Free Grind Retro keeps the **features** with its own native UIKit interface, and reuses the part that matters most, the network layer:
 
@@ -43,11 +43,19 @@ Account creation is not available, as in Open Grind: create the account in the o
 
 ## Install
 
-1. Jailbreak and AppSync: follow the tutorial of [Versions for iOS 12](https://github.com/1992Ade/Versions_for_iOS12_Jailbreak_and_AppSync#readme).
-2. Download `FreeGrindRetro-<version>.ipa` from the [latest release](../../releases/latest).
-3. Open it in Filza and install.
+Download `FreeGrindRetro-<version>.ipa` from the [latest release](../../releases/latest). The same file serves every method, on iOS 12 and later. Prefer a **permanent** one:
 
-The same .ipa also installs with TrollStore on iOS 14–17 (no jailbreak needed); both notification modes work there too.
+| Method | For | Lasts |
+|---|---|---|
+| **Jailbreak + AppSync Unified** (recommended on iOS 12–13) | Jailbroken devices | ✅ Permanent (the device must be jailbroken when you open the app) |
+| **TrollStore** (recommended from iOS 14) | iOS 14.0 – 16.6.1, 16.7 RC, 17.0 | ✅ Permanent, no jailbreak |
+| **Sideload** with an Apple ID | Any other device or version | ⏳ 7 days with a free Apple ID, then sign it again; 1 year with a paid developer account |
+
+**Jailbreak + AppSync**: follow the [iOS 12 tutorial](https://github.com/1992Ade/Versions_for_iOS12_Jailbreak_and_AppSync#readme) (jailbreak, AppSync Unified, Filza), then open the `.ipa` in Filza → **Install**.
+
+**TrollStore**: open or share the `.ipa` with [TrollStore](https://github.com/opa334/TrollStore) → **Install**.
+
+**Sideload**: install the `.ipa` from a computer with [Plume Impactor](https://github.com/khcrysalis/PlumeImpactor/releases) (or a similar tool: Sideloadly, AltStore, SideStore) and your Apple ID, then trust it in *Settings → General → Device Management*. Install the new signature **over** the app, without deleting it, to stay signed in.
 
 ## Build
 
