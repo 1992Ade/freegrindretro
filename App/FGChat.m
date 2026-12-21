@@ -13,6 +13,10 @@ static NSString *const FGState = @"fgState";   // on messages being sent: "sendi
 @property (nonatomic, strong) UILabel *day;       // date above the first message of a day
 @property (nonatomic, strong) UILabel *quote;     // the message this one answers
 @property (nonatomic, strong) UIView *quoteBar;
+// Voice message
+@property (nonatomic, strong) UIImageView *playIcon;
+@property (nonatomic, strong) UIProgressView *playBar;
+@property (nonatomic, strong) UILabel *playTime;
 @end
 
 @implementation FGMessageCell
@@ -46,6 +50,15 @@ static NSString *const FGState = @"fgState";   // on messages being sent: "sendi
 		_quote.numberOfLines = 2;
 		_quote.font = [UIFont systemFontOfSize:13];
 		[_bubble addSubview:_quote];
+		_playIcon = [UIImageView new];
+		_playIcon.contentMode = UIViewContentModeCenter;
+		[_bubble addSubview:_playIcon];
+		_playBar = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
+		[_bubble addSubview:_playBar];
+		_playTime = [UILabel new];
+		_playTime.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightRegular];
+		_playTime.textAlignment = NSTextAlignmentRight;
+		[_bubble addSubview:_playTime];
 		_quoteBar = [UIView new];
 		_quoteBar.layer.cornerRadius = 1.5;
 		[_bubble addSubview:_quoteBar];
@@ -90,7 +103,14 @@ static NSString *const FGState = @"fgState";   // on messages being sent: "sendi
 @property (nonatomic, copy) NSString *busy;
 @property (nonatomic, strong) NSDictionary *person;        // profile summary sent with the messages
 @property (nonatomic, strong) NSDateFormatter *dayFormat;
+@property (nonatomic, strong) AVAudioPlayer *voice;        // voice message being played
+@property (nonatomic, copy) NSString *voiceId;
+@property (nonatomic, strong) NSTimer *voiceTimer;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSData *> *voices;
+@property (nonatomic, strong) NSTimer *readTimer;
 @end
+
+static __weak FGChatViewController *FGOpenChat;
 
 @implementation FGChatViewController
 
@@ -123,7 +143,9 @@ static NSString *const FGState = @"fgState";   // on messages being sent: "sendi
 	[super viewDidLoad];
 	self.view.backgroundColor = [FGTheme background];
 	self.navigationItem.titleView = [self header];
-	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"•••" style:UIBarButtonItemStylePlain target:self action:@selector(menu)];
+	UIBarButtonItem *call = [[UIBarButtonItem alloc] initWithImage:[FGIcons named:@"call"] style:UIBarButtonItemStylePlain target:self action:@selector(videoCall)];
+	call.accessibilityLabel = L(@"Video call");
+	self.navigationItem.rightBarButtonItems = @[[[UIBarButtonItem alloc] initWithTitle:@"•••" style:UIBarButtonItemStylePlain target:self action:@selector(menu)], call];
 	[self refreshHeader];
 
 	self.table = [UITableView new];
@@ -235,9 +257,37 @@ static NSString *const FGState = @"fgState";   // on messages being sent: "sendi
 	}
 }
 
++ (NSString *)openConversation { return FGOpenChat.conversationId; }
+
+- (void)viewDidAppear:(BOOL)animated {
+	[super viewDidAppear:animated];
+	FGOpenChat = self;
+	// Grindr announces "read" only to its subscribers; asked again, the
+	// conversation always says it.
+	[self.readTimer invalidate];
+	__weak typeof(self) me = self;
+	self.readTimer = [NSTimer scheduledTimerWithTimeInterval:8 repeats:YES block:^(NSTimer *t) { [me askRead]; }];
+}
+
+- (void)askRead {
+	NSDictionary *last = self.newestStored;
+	if (!last || [UIApplication sharedApplication].applicationState != UIApplicationStateActive) return;
+	if (![[FGUtil str:last[@"senderId"]] isEqualToString:self.myId] || FGDbl(last[@"timestamp"]) <= self.lastRead) return;
+	[FGAPI messages:self.conversationId pageKey:nil completion:^(id json, NSInteger status, NSError *error) {
+		double read = FGDbl([FGUtil value:json path:@"lastReadTimestamp"]);
+		if (error || read <= self.lastRead) return;
+		self.lastRead = read;
+		[self.table reloadData];
+	}];
+}
+
 - (void)viewWillDisappear:(BOOL)animated {
 	[super viewWillDisappear:animated];
 	[self announceTyping:@"Cleared"];
+	if (FGOpenChat == self) FGOpenChat = nil;
+	[self.readTimer invalidate];
+	self.readTimer = nil;
+	[self stopVoice];
 }
 
 #pragma mark Typing and read receipts
@@ -248,7 +298,7 @@ static NSString *const FGState = @"fgState";   // on messages being sent: "sendi
 
 // Picture, name and state; a tap on it opens the profile.
 - (UIView *)header {
-	CGFloat w = MIN(230, [UIScreen mainScreen].bounds.size.width - 150);
+	CGFloat w = MIN(230, [UIScreen mainScreen].bounds.size.width - 190);
 	UIView *v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 40)];
 	[v.widthAnchor constraintEqualToConstant:w].active = YES;
 	[v.heightAnchor constraintEqualToConstant:40].active = YES;
@@ -302,6 +352,11 @@ static NSString *const FGState = @"fgState";   // on messages being sent: "sendi
 }
 
 - (void)setBusy:(NSString *)busy { _busy = [busy copy]; [self refreshHeader]; }
+
+- (void)videoCall {
+	[self.view endEditing:YES];
+	[FGCalls call:self.profileId name:self.name from:self];
+}
 
 - (void)menu {
 	[self.view endEditing:YES];
@@ -670,7 +725,7 @@ static NSString *const FGState = @"fgState";   // on messages being sent: "sendi
 	}]];
 	[a addAction:[UIAlertAction actionWithTitle:L(@"Voice message") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
 		FGVoiceRecorder *rec = [[FGVoiceRecorder alloc] initWithCompletion:^(NSData *m4a, NSInteger durationMs) {
-			[weakSelf sendVoice:m4a];
+			[weakSelf sendVoice:m4a length:durationMs];
 		}];
 		[self.navigationController pushViewController:rec animated:YES];
 	}]];
@@ -693,13 +748,13 @@ static NSString *const FGState = @"fgState";   // on messages being sent: "sendi
 	[FGActions present:a from:self];
 }
 
-- (void)sendVoice:(NSData *)m4a {
+- (void)sendVoice:(NSData *)aac length:(NSInteger)length {
 	self.busy = L(@"Uploading…");
-	[FGAPI uploadVoice:m4a completion:^(id json, NSInteger status, NSError *error) {
+	[FGAPI uploadVoice:aac length:length completion:^(id json, NSInteger status, NSError *error) {
 		self.busy = nil;
 		NSNumber *mediaId = [FGUtil value:json path:@"mediaId"];
 		if (error || !mediaId) { [FGUtil alert:self title:L(@"Upload failed") message:error.localizedDescription]; return; }
-		[self send:@{@"type": @"Audio", @"body": @{@"mediaId": mediaId}}];
+		[self send:@{@"type": @"Audio", @"body": @{@"mediaId": mediaId}} preview:@{@"mediaId": mediaId, @"length": @(length)}];
 	}];
 }
 
@@ -820,6 +875,11 @@ static NSString *const FGState = @"fgState";   // on messages being sent: "sendi
 		*quote = CGSizeMake(MIN(inner - 10, ceil(r.size.width)), MIN(33, ceil(r.size.height)));
 	}
 	CGFloat above = q ? quote->height + 14 : 0;
+	if ([[FGUtil str:m[@"type"]] isEqualToString:@"Audio"] && !FGFlag(m[@"unsent"])) {
+		*text = CGSizeZero;
+		*bubble = CGSizeMake(MIN(220, W * 0.72), above + 46);
+		return;
+	}
 	if ([self imageFor:m]) {
 		BOOL withText = [[FGUtil str:m[@"type"]] isEqualToString:@"ProfilePhotoReply"] || [self isAlbum:[FGUtil str:m[@"type"]]];
 		*text = withText ? CGSizeMake(176, 28) : CGSizeZero;
@@ -881,6 +941,18 @@ static NSString *const FGState = @"fgState";   // on messages being sent: "sendi
 		cell.body.frame = CGRectMake(12, y + 10, text.width, text.height);
 	}
 
+	BOOL voice = [[FGUtil str:m[@"type"]] isEqualToString:@"Audio"] && !FGFlag(m[@"unsent"]);
+	cell.playIcon.hidden = cell.playBar.hidden = cell.playTime.hidden = !voice;
+	if (voice) {
+		cell.playIcon.frame = CGRectMake(8, y + 8, 30, 30);
+		cell.playBar.frame = CGRectMake(46, y + 22, bubble.width - 46 - 58, 3);
+		cell.playTime.frame = CGRectMake(bubble.width - 54, y + 8, 44, 30);
+		cell.playIcon.tintColor = cell.playTime.textColor = ink;
+		cell.playBar.progressTintColor = ink;
+		cell.playBar.trackTintColor = [ink colorWithAlphaComponent:0.25];
+		[self showVoice:m in:cell];
+	}
+
 	NSMutableString *meta = [NSMutableString stringWithString:[FGUtil agoText:m[@"timestamp"]]];
 	if ([m[FGState] isEqual:@"sending"]) meta = [L(@"Sending…") mutableCopy];
 	if ([m[FGState] isEqual:@"failed"]) meta = [[@"⚠️ " stringByAppendingString:L(@"Not sent, tap to try again")] mutableCopy];
@@ -922,11 +994,105 @@ static NSString *const FGState = @"fgState";   // on messages being sent: "sendi
 	} else if ([type isEqualToString:@"Location"]) {
 		NSString *url = [NSString stringWithFormat:@"https://maps.apple.com/?ll=%@,%@", b[@"lat"], b[@"lon"]];
 		[[UIApplication sharedApplication] openURL:[NSURL URLWithString:url] options:@{} completionHandler:nil];
-	} else if ([type isEqualToString:@"Audio"] || [type isEqualToString:@"Video"] || [type isEqualToString:@"NonExpiringVideo"]) {
+	} else if ([type isEqualToString:@"Audio"]) {
+		[self toggleVoice:m];
+	} else if ([type isEqualToString:@"Video"] || [type isEqualToString:@"NonExpiringVideo"]) {
 		NSString *url = [FGUtil str:b[@"url"]];
 		if (url.length) [self playMedia:url limited:NO];
 		else [self openVideo:m];
 	}
+}
+
+#pragma mark Voice messages
+
+- (void)showVoice:(NSDictionary *)m in:(FGMessageCell *)cell {
+	BOOL current = [self.voiceId isEqualToString:[FGUtil str:m[@"messageId"]]];
+	NSDictionary *b = [m[@"body"] isKindOfClass:[NSDictionary class]] ? m[@"body"] : @{};
+	double total = current && self.voice.duration > 0 ? self.voice.duration : FGDbl(b[@"length"]) / 1000;
+	double at = current ? self.voice.currentTime : 0;
+	cell.playIcon.image = [FGIcons named:current && self.voice.playing ? @"pause" : @"play"];
+	[cell.playBar setProgress:total > 0 ? (float)MIN(1, at / total) : 0 animated:NO];
+	NSInteger shown = (NSInteger)round(current && at > 0 ? at : total);
+	cell.playTime.text = shown > 0 || current ? [NSString stringWithFormat:@"%ld:%02ld", (long)shown / 60, (long)shown % 60] : @"";
+}
+
+- (void)refreshVoice {
+	NSUInteger row = self.voiceId ? [self rowOf:self.voiceId] : NSNotFound;
+	if (row == NSNotFound) return;
+	FGMessageCell *cell = [self.table cellForRowAtIndexPath:[NSIndexPath indexPathForRow:row inSection:0]];
+	if (cell) [self showVoice:self.messages[row] in:cell];
+}
+
+- (void)stopVoice {
+	if (!self.voice) return;
+	[self.voice stop];
+	self.voice.currentTime = 0;
+	[self.voiceTimer invalidate];
+	self.voiceTimer = nil;
+	[self refreshVoice];
+	self.voice = nil;
+	self.voiceId = nil;
+	[[AVAudioSession sharedInstance] setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:nil];
+	[[FGNotifier shared] enterForegroundAudio];
+}
+
+- (void)toggleVoice:(NSDictionary *)m {
+	NSString *mid = [FGUtil str:m[@"messageId"]];
+	if ([self.voiceId isEqualToString:mid] && self.voice) {
+		self.voice.playing ? [self.voice pause] : [self.voice play];
+		[self refreshVoice];
+		return;
+	}
+	[self stopVoice];
+	if (self.voices[mid]) { [self play:self.voices[mid] of:mid]; return; }
+	self.busy = L(@"Loading…");
+	void (^fetch)(NSString *) = ^(NSString *url) {
+		[[FGCore shared] fetchMedia:url video:NO completion:^(NSData *data) {
+			dispatch_async(dispatch_get_main_queue(), ^{
+				self.busy = nil;
+				if (!data.length) { [FGUtil alert:self title:L(@"Could not load the media") message:nil]; return; }
+				if (!self.voices) self.voices = [NSMutableDictionary dictionary];
+				self.voices[mid] = data;
+				[self play:data of:mid];
+			});
+		}];
+	};
+	NSDictionary *b = [m[@"body"] isKindOfClass:[NSDictionary class]] ? m[@"body"] : @{};
+	NSString *url = [FGUtil str:b[@"url"]];
+	double end = FGDbl(b[@"expiresAt"]) / 1000;
+	if (url.length && (end <= 0 || end > [[NSDate date] timeIntervalSince1970] + 10)) { fetch(url); return; }
+	// The address lasts 15 minutes: ask for a new one.
+	[FGAPI message:mid in:self.conversationId completion:^(id json, NSInteger status, NSError *error) {
+		NSString *fresh = [FGUtil str:[FGUtil value:json path:@"message.body.url"]];
+		if (fresh.length) { fetch(fresh); return; }
+		self.busy = nil;
+		[FGUtil alert:self title:L(@"Could not load the media") message:error.localizedDescription];
+	}];
+}
+
+- (void)play:(NSData *)data of:(NSString *)mid {
+	AVAudioSession *session = [AVAudioSession sharedInstance];
+	[session setCategory:AVAudioSessionCategoryPlayback error:nil];
+	[session setActive:YES error:nil];
+	// Raw AAC says nothing about itself: name it from its first bytes.
+	const uint8_t *b = data.bytes;
+	NSString *hint = data.length > 12 && b[0] == 0xFF && (b[1] & 0xF6) == 0xF0 ? @"public.aac-audio"
+		: data.length > 12 && memcmp(b + 4, "ftyp", 4) == 0 ? AVFileTypeAppleM4A : nil;
+	NSError *error = nil;
+	self.voice = [[AVAudioPlayer alloc] initWithData:data fileTypeHint:hint error:&error];
+	if (!self.voice || ![self.voice play]) {
+		self.voice = nil;
+		[FGJournal record:@"voice.play" payload:@{@"error": error.localizedDescription ?: @"", @"bytes": @(data.length), @"start": [[data subdataWithRange:NSMakeRange(0, MIN((NSUInteger)8, data.length))] description]}];
+		[FGUtil alert:self title:L(@"This voice message can't be played") message:error.localizedDescription];
+		return;
+	}
+	self.voiceId = mid;
+	__weak typeof(self) me = self;
+	self.voiceTimer = [NSTimer scheduledTimerWithTimeInterval:0.2 repeats:YES block:^(NSTimer *t) {
+		if (!me) { [t invalidate]; return; }
+		if (!me.voice.playing && me.voice.currentTime == 0) [me stopVoice]; else [me refreshVoice];
+	}];
+	[self refreshVoice];
 }
 
 - (void)doubleTapped:(UITapGestureRecognizer *)g {

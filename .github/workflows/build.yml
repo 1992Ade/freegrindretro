@@ -52,6 +52,42 @@ jobs:
           fi
           ls -la Resources
 
+      # Video calls: Agora's kit, the same version as the official app (iOS 9+).
+      - name: Fetch the video call frameworks
+        run: |
+          set -e
+          mkdir -p /tmp/agora && cd /tmp/agora
+          get() {   # name, address, SHA-256
+            curl -sfL --retry 3 "$2" -o "$1.zip"
+            echo "$3  $1.zip" | shasum -a 256 -c -
+            unzip -q "$1.zip" -d "$1"
+          }
+          for list in https://raw.githubusercontent.com/AgoraIO/AgoraRtcEngine_iOS/4.5.2/Package.swift \
+                      https://raw.githubusercontent.com/AgoraIO/AgoraInfra_iOS/1.3.5/Package.swift; do
+            curl -sfL "$list"; echo
+          done > packages.txt
+          python3 - > wanted.txt <<'EOF'
+          import re
+          text = open("packages.txt").read()
+          for name, url, checksum in re.findall(r'name: "(\w+)",\s*url: "([^"]+)",\s*checksum: "([0-9a-f]{64})"', text):
+              if name in ("AgoraRtcKit", "Agoraffmpeg", "AgoraSoundTouch", "aosl", "AgoraInfra_iOS"):
+                  print(name, url, checksum)
+          EOF
+          cat wanted.txt
+          while read -r name url checksum; do get "$name" "$url" "$checksum"; done < wanted.txt
+          mkdir -p Frameworks
+          for name in AgoraRtcKit Agoraffmpeg AgoraSoundTouch aosl; do
+            src=$(find . -path ./Frameworks -prune -o -type d -name "$name.framework" -print | grep -v -i -E "simulator|maccatalyst|macos" | head -1)
+            test -n "$src"
+            cp -R "$src" Frameworks/
+            f="Frameworks/$name.framework"
+            rm -rf "$f/Headers" "$f/Modules" "$f/_CodeSignature" "$f/PrivateHeaders"
+            lipo "$f/$name" -thin arm64 -output "$f/$name.arm64" 2>/dev/null && mv "$f/$name.arm64" "$f/$name" || true
+            lipo -info "$f/$name"
+            otool -L "$f/$name" | grep "@rpath" || true
+          done
+          du -sh Frameworks
+
       - name: Install build tools
         run: brew install ldid make xz
 
@@ -63,7 +99,7 @@ jobs:
           git clone --depth 1 --filter=blob:none --no-checkout https://github.com/theos/sdks.git
           cd sdks
           git sparse-checkout init --cone
-          git sparse-checkout set iPhoneOS16.5.sdk
+          git sparse-checkout set iPhoneOS16.5.sdk iPhoneOS12.4.sdk
           git checkout
 
       - name: Build the app
@@ -78,12 +114,24 @@ jobs:
           version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)
           rm -rf Payload && mkdir Payload
           cp -R "$APP" Payload/
+          mkdir -p Payload/FreeGrindRetro.app/Frameworks
+          cp -R /tmp/agora/Frameworks/*.framework Payload/FreeGrindRetro.app/Frameworks/
+          for f in Payload/FreeGrindRetro.app/Frameworks/*.framework; do ldid -S "$f/$(basename "$f" .framework)"; done
           ldid -S Payload/FreeGrindRetro.app/FreeGrindRetro
           otool -l Payload/FreeGrindRetro.app/FreeGrindRetro | grep -A3 -E "LC_VERSION_MIN_IPHONEOS|LC_BUILD_VERSION" | head -8
           out="FreeGrindRetro-${version}.ipa"
           zip -qry "$out" Payload
           echo "IPA=$out" >> "$GITHUB_ENV"
           echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      # A symbol iOS 12 lacks would stop the app at launch.
+      - name: Check against iOS 12.4
+        run: |
+          python3 -m venv /tmp/venv && /tmp/venv/bin/pip -q install lief
+          app=Payload/FreeGrindRetro.app
+          /tmp/venv/bin/python tools/check-ios12.py "$THEOS/sdks/iPhoneOS12.4.sdk" "$app/FreeGrindRetro" \
+            "$app"/Frameworks/*.framework/AgoraRtcKit "$app"/Frameworks/*.framework/Agoraffmpeg \
+            "$app"/Frameworks/*.framework/AgoraSoundTouch "$app"/Frameworks/*.framework/aosl
 
       - uses: actions/upload-artifact@v4
         with:

@@ -10,9 +10,9 @@ APPLICATION_NAME = FreeGrindRetro
 
 FreeGrindRetro_FILES = $(wildcard App/*.m)
 FreeGrindRetro_CFLAGS = -fobjc-arc -Icore -Wno-deprecated-declarations -Wno-unused-variable
-FreeGrindRetro_FRAMEWORKS = UIKit Foundation CoreGraphics QuartzCore CoreLocation WebKit Photos UserNotifications AVFoundation MapKit ImageIO LocalAuthentication AVKit AudioToolbox \
+FreeGrindRetro_FRAMEWORKS = UIKit Foundation CoreGraphics QuartzCore CoreLocation WebKit Photos UserNotifications AVFoundation MapKit ImageIO LocalAuthentication AVKit AudioToolbox AuthenticationServices CoreImage \
 	Security SystemConfiguration CFNetwork CoreFoundation
-FreeGrindRetro_LDFLAGS = core/target/aarch64-apple-ios/release/libfgcore.a -lresolv -lc++ -lz
+FreeGrindRetro_LDFLAGS = core/target/aarch64-apple-ios/release/libfgcore.a -lresolv -lc++ -lz -Wl,-rpath,@executable_path/Frameworks
 FreeGrindRetro_RESOURCE_DIRS = Resources
 
 include $(THEOS_MAKE_PATH)/application.mk

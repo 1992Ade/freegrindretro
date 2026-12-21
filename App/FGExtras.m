@@ -1,5 +1,6 @@
 #import "FG.h"
 #import <AVFoundation/AVFoundation.h>
+#import <AudioToolbox/AudioToolbox.h>
 
 static UITableViewCell *FGXCell(UITableViewCellStyle style) {
 	UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:style reuseIdentifier:nil];
@@ -462,6 +463,7 @@ static NSString *const FGGiphyKey = @"zf7gBZ531pHaTJN3ne0jDdAepsNreB2X";
 #pragma mark - Voice recorder
 
 @interface FGVoiceRecorder ()
+@property (nonatomic) NSTimeInterval length;
 @property (nonatomic, copy) void (^completion)(NSData *, NSInteger);
 @property (nonatomic, strong) AVAudioRecorder *recorder;
 @property (nonatomic, strong) UILabel *timeLabel;
@@ -515,10 +517,10 @@ static NSString *const FGGiphyKey = @"zf7gBZ531pHaTJN3ne0jDdAepsNreB2X";
 			if (!granted) { [FGUtil alert:self title:L(@"No access to the microphone") message:L(@"Allow it in Settings → Privacy → Microphone.")]; return; }
 			[session setCategory:AVAudioSessionCategoryPlayAndRecord withOptions:AVAudioSessionCategoryOptionDefaultToSpeaker error:nil];
 			[session setActive:YES error:nil];
-			self.path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"fg-voice.m4a"];
+			self.path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"fg-voice.aac"];
 			[[NSFileManager defaultManager] removeItemAtPath:self.path error:nil];
-			NSDictionary *settings = @{AVFormatIDKey: @(kAudioFormatMPEG4AAC), AVSampleRateKey: @44100,
-				AVNumberOfChannelsKey: @1, AVEncoderAudioQualityKey: @(AVAudioQualityMedium)};
+			NSDictionary *settings = @{AVFormatIDKey: @(kAudioFormatMPEG4AAC), AVSampleRateKey: @16000,
+				AVNumberOfChannelsKey: @1, AVEncoderBitRateKey: @32000, AVAudioFileTypeKey: @(kAudioFileAAC_ADTSType)};
 			self.recorder = [[AVAudioRecorder alloc] initWithURL:[NSURL fileURLWithPath:self.path] settings:settings error:nil];
 			if (![self.recorder recordForDuration:120]) { [FGUtil alert:self title:L(@"Could not record") message:nil]; return; }
 			[self.record setTitle:L(@"Stop and send") forState:UIControlStateNormal];
@@ -529,18 +531,20 @@ static NSString *const FGGiphyKey = @"zf7gBZ531pHaTJN3ne0jDdAepsNreB2X";
 
 - (void)tick {
 	NSTimeInterval t = self.recorder.currentTime;
+	if (t > self.length) self.length = t;   // back to 0 once stopped
 	self.timeLabel.text = [NSString stringWithFormat:@"%d:%02d", (int)t / 60, (int)t % 60];
 	if (!self.recorder.recording) [self finish];
 }
 
 - (void)finish {
 	[self.timer invalidate];
-	NSTimeInterval duration = self.recorder.currentTime;
+	NSTimeInterval duration = MAX(self.length, self.recorder.currentTime);
+	self.length = 0;
 	if (self.recorder.recording) [self.recorder stop];
 	[[AVAudioSession sharedInstance] setActive:NO error:nil];
 	NSData *data = [NSData dataWithContentsOfFile:self.path];
-	if (data.length < 1000) { [self.navigationController popViewControllerAnimated:YES]; return; }
-	self.completion(data, (NSInteger)(MAX(duration, 1) * 1000));
+	if (duration < 0.5 || data.length < 500) { [self.navigationController popViewControllerAnimated:YES]; return; }
+	self.completion(data, (NSInteger)(duration * 1000));
 	[self.navigationController popViewControllerAnimated:YES];
 }
 

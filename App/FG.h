@@ -2,6 +2,7 @@
 // Native UIKit client (iOS 12+) on top of fgcore (grindr crate, Open Grind).
 #import <UIKit/UIKit.h>
 #import <CoreLocation/CoreLocation.h>
+#import <UserNotifications/UserNotifications.h>
 
 // User-facing text: the English string is the key; translations live in
 // Resources/<lang>.lproj/Localizable.strings (en fr de es it pt ru zh-Hans).
@@ -83,6 +84,9 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 - (void)signInEmail:(NSString *)email password:(NSString *)password completion:(void (^)(NSDictionary *result))completion;
 - (void)signInProvider:(NSString *)provider token:(NSString *)token completion:(void (^)(NSDictionary *result))completion;
 - (void)signOut;
+// Opening the same account on another iPhone.
+- (nullable NSDictionary *)exportSession;
+- (void)importSession:(NSDictionary *)session completion:(void (^)(NSDictionary *result))completion;
 - (void)request:(NSString *)method path:(NSString *)path body:(nullable id)body completion:(FGJSONBlock)completion;
 // Without the session (signed out).
 - (void)publicRequest:(NSString *)method path:(NSString *)path body:(nullable id)body completion:(FGJSONBlock)completion;
@@ -148,7 +152,34 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 + (void)presentFrom:(UIViewController *)vc limit:(NSInteger)limit completion:(void (^)(NSArray<NSData *> *jpegs))completion;
 @end
 
+@interface FGSystemSignIn : NSObject
++ (instancetype)shared;
+// provider: google or facebook. error "" = cancelled.
+- (void)signIn:(NSString *)provider completion:(void (^)(NSArray<NSString *> *_Nullable tokens, NSString *_Nullable error))completion;
+@end
+
+@interface FGTransferViewController : UIViewController
+@end
+
+@interface FGScanViewController : UIViewController
+@property (nonatomic, copy, nullable) void (^onResult)(NSDictionary *result);
+@end
+
+@interface FGCalls : NSObject
++ (void)start;
++ (void)call:(NSString *)profileId name:(nullable NSString *)name from:(UIViewController *)vc;
+@end
+
+@interface FGCallViewController : UIViewController
+// channel: of an incoming call; nil to call.
+- (instancetype)initWithProfile:(NSString *)profileId name:(nullable NSString *)name channel:(nullable NSString *)channel;
+@end
+
+@interface FGJournalViewController : UITableViewController
+@end
+
 @interface FGJournal : NSObject
++ (NSString *)report;                      // the lines, with the versions of the app and of iOS
 + (void)record:(NSString *)type payload:(nullable id)payload;
 + (NSArray<NSString *> *)lines;
 + (void)clear;
@@ -241,7 +272,8 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 + (void)updateRightNowPost:(NSString *)postId changes:(NSDictionary *)changes completion:(FGJSONBlock)completion;
 + (void)hideRightNowPost:(NSString *)postId hidden:(BOOL)hidden completion:(FGJSONBlock)completion;
 + (void)uploadRightNowPhoto:(NSData *)jpeg completion:(FGJSONBlock)completion;
-+ (void)uploadVoice:(NSData *)m4a completion:(FGJSONBlock)completion;
++ (void)uploadVoice:(NSData *)aac length:(NSInteger)milliseconds completion:(FGJSONBlock)completion;
++ (void)deleteAccount:(FGJSONBlock)completion;
 + (void)placesSearch:(NSString *)query completion:(FGJSONBlock)completion;
 + (void)settings:(FGJSONBlock)completion;
 + (void)putSettings:(NSDictionary *)settings completion:(FGJSONBlock)completion;
@@ -260,11 +292,13 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 @property (nonatomic) BOOL realtime;
 - (void)enterBackground;
 - (void)enterForeground;
+- (void)enterForegroundAudio;              // after a voice message: back to the usual sound
 - (void)rememberName:(NSString *)name forProfile:(NSString *)profileId;
 - (void)rememberMuted:(BOOL)muted conversation:(NSString *)conversationId;
 // Sound: @"" iOS's, @"freegrind" Free Grind's, @"none".
 + (NSArray<NSArray<NSString *> *> *)sounds;
 + (NSString *)soundName;
++ (nullable UNNotificationSound *)sound;
 + (void)useSound:(NSString *)sound;        // stores it and plays it once
 // App icon badge = unread messages + taps received since Interest was last opened.
 - (void)setUnreadMessages:(NSInteger)count;
@@ -312,6 +346,7 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 
 @interface FGChatViewController : UIViewController
 @property (nonatomic, copy, readonly) NSString *profileId;
++ (nullable NSString *)openConversation;   // the one on screen
 - (instancetype)initWithConversationId:(nullable NSString *)conversationId profileId:(NSString *)profileId name:(nullable NSString *)name;
 @end
 
@@ -354,6 +389,7 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 
 @interface FGFiltersViewController : UITableViewController
 @property (nonatomic, copy) void (^onChange)(void);
+@property (nonatomic) BOOL inbox;           // the filters of Messages instead of the grid
 + (NSDictionary *)currentFilters;          // cascade query parameters
 + (NSMutableDictionary *)stored;            // raw stored filters
 + (void)store:(NSDictionary *)filters;

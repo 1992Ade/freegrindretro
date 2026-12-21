@@ -12,14 +12,15 @@
 
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, RwLock};
 
 use grindr::{
 	AuthEvent, Bytes, Credentials, DeviceInfo, DeviceSigningKey, GrindrClient,
 	GrindrError, MediaFetcher, MediaRequest, Method, Session, WsCommand,
 	WsConnectionState,
 };
-use once_cell::sync::{Lazy, OnceCell};
+use once_cell::sync::Lazy;
 use serde_json::{json, Value};
 use tokio::runtime::Runtime;
 
@@ -35,9 +36,13 @@ static RUNTIME: Lazy<Runtime> = Lazy::new(|| {
 struct Core {
 	dir: PathBuf,
 	client: GrindrClient,
+	/// The event loop of this client runs.
+	listening: AtomicBool,
 }
 
-static CORE: OnceCell<Core> = OnceCell::new();
+// Replaced as a whole when a session comes from another iPhone. The former
+// one is leaked: background tasks still hold it, signed out and idle.
+static CORE: RwLock<Option<&'static Core>> = RwLock::new(None);
 
 /// Callback for websocket events: (event type, full event JSON, context).
 pub type FgEventCallback =
@@ -95,7 +100,7 @@ fn write_json<T: serde::Serialize>(path: &PathBuf, value: &T) {
 }
 
 fn core() -> Option<&'static Core> {
-	CORE.get()
+	*CORE.read().unwrap()
 }
 
 /// Keeps `session.json` and `signing.json` in step with the client, and
@@ -172,28 +177,79 @@ pub extern "C" fn fg_init(dir: *const c_char) -> i32 {
 
 	let credentials: Option<Credentials> = read_json(&dir.join("session.json"));
 	let has_session = credentials.is_some();
+	if !start_core(dir, device, credentials) {
+		return -1;
+	}
+	has_session as i32
+}
+
+fn start_core(dir: PathBuf, device: DeviceInfo, credentials: Option<Credentials>) -> bool {
 	let session = credentials.map(|credentials| Session {
 		credentials,
 		token: None,
 	});
-
 	let client = match GrindrClient::new(device, session) {
 		Ok(client) => client,
-		Err(_) => return -1,
+		Err(_) => return false,
 	};
-
 	if let Some(key) = read_json::<DeviceSigningKey>(&dir.join("signing.json")) {
 		let client = client.clone();
 		RUNTIME.block_on(async move {
 			let _ = client.restore_signing_key(key).await;
 		});
 	}
+	let core: &'static Core = Box::leak(Box::new(Core { dir, client, listening: AtomicBool::new(false) }));
+	*CORE.write().unwrap() = Some(core);
+	spawn_watchers(core);
+	true
+}
 
-	if CORE.set(Core { dir, client }).is_err() {
-		return -1;
+/// What another iPhone needs to open the same account, as JSON. A secret.
+#[no_mangle]
+pub extern "C" fn fg_export_session() -> *mut c_char {
+	let credentials = core().and_then(|core| {
+		core.client
+			.session_receiver()
+			.borrow()
+			.as_ref()
+			.map(|session| session.credentials.clone())
+	});
+	match credentials {
+		Some(credentials) => out(json!({ "ok": true, "session": credentials })),
+		None => out(json!({ "ok": false, "error": "not signed in" })),
 	}
-	spawn_watchers(core().unwrap());
-	has_session as i32
+}
+
+/// Opens an account exported by another iPhone, and checks it with Grindr.
+#[no_mangle]
+pub extern "C" fn fg_import_session(session_json: *const c_char) -> *mut c_char {
+	let (Some(old), Some(text)) = (core(), cstr(session_json)) else {
+		return out(json!({ "ok": false, "error": "bad arguments" }));
+	};
+	let Ok(credentials) = serde_json::from_str::<Credentials>(&text) else {
+		return out(json!({ "ok": false, "error": "unreadable session" }));
+	};
+	let device = {
+		let client = old.client.clone();
+		RUNTIME.block_on(async move { client.current_device().await })
+	};
+	old.client.set_active(false);
+	let _ = std::fs::remove_file(old.dir.join("signing.json"));
+	if !start_core(old.dir.clone(), device, Some(credentials)) {
+		return out(json!({ "ok": false, "error": "could not start" }));
+	}
+	let Some(new) = core() else {
+		return out(json!({ "ok": false, "error": "could not start" }));
+	};
+	let client = new.client.clone();
+	let result = RUNTIME.block_on(async move { client.refresh_session().await });
+	if result.is_err() {
+		// Nothing half-open is kept.
+		let client = new.client.clone();
+		RUNTIME.block_on(async move { client.sign_out().await });
+		let _ = std::fs::remove_file(new.dir.join("session.json"));
+	}
+	signed_in_result(result)
 }
 
 fn signed_in_result(
@@ -459,8 +515,7 @@ pub extern "C" fn fg_ws_start(cb: FgEventCallback, ctx: *mut c_void) {
 		ctx: ctx as usize,
 	});
 
-	static STARTED: OnceCell<()> = OnceCell::new();
-	if STARTED.set(()).is_err() {
+	if core.listening.swap(true, Ordering::SeqCst) {
 		return;
 	}
 

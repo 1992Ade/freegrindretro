@@ -76,6 +76,7 @@
 	if ([FGCore shared].hasSession) [FGAppLock lockIfNeeded:self.window];
 	if (report) {
 		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+			[FGJournal record:@"crash" payload:@{@"report": report}];
 			[self showCrashReport:report];
 		});
 	}
@@ -84,6 +85,7 @@
 
 - (void)showMain {
 	[[FGCore shared] start];
+	[FGCalls start];
 	[[FGNotifier shared] performSelector:@selector(requestBadgePermission)];   // also starts listening
 	[FGAPI taps:^(id json, NSInteger s, NSError *e) {
 		if (!e) [[FGNotifier shared] updateTaps:[FGUtil value:json path:@"profiles"]];
@@ -224,7 +226,8 @@
 	title.text = L(@"Free Grind Retro");
 	title.textAlignment = NSTextAlignmentCenter;
 	UILabel *sub = [FGTheme label:14 weight:UIFontWeightRegular color:[FGTheme muted]];
-	sub.text = L(@"Unofficial client for older iPhones");
+	sub.numberOfLines = 0;
+	sub.text = L(@"Light, unofficial client for older iPhones, from iOS 12");
 	sub.textAlignment = NSTextAlignmentCenter;
 
 	self.email = [FGTheme field:L(@"Email")];
@@ -248,6 +251,9 @@
 	UIButton *facebook = [FGTheme secondaryButton:L(@"Continue with Facebook")];
 	[facebook addTarget:self action:@selector(signInFacebook) forControlEvents:UIControlEventTouchUpInside];
 
+	UIButton *transfer = [FGTheme secondaryButton:L(@"From another iPhone")];
+	[transfer addTarget:self action:@selector(signInTransfer) forControlEvents:UIControlEventTouchUpInside];
+
 	UILabel *note = [FGTheme label:12 weight:UIFontWeightRegular color:[FGTheme muted]];
 	note.numberOfLines = 0;
 	note.textAlignment = NSTextAlignmentCenter;
@@ -256,7 +262,7 @@
 	self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhite];
 	self.spinner.hidesWhenStopped = YES;
 
-	self.stack = [[UIStackView alloc] initWithArrangedSubviews:@[logo, title, sub, self.email, self.password, signIn, forgot, google, apple, facebook, self.spinner, note]];
+	self.stack = [[UIStackView alloc] initWithArrangedSubviews:@[logo, title, sub, self.email, self.password, signIn, forgot, google, apple, facebook, transfer, self.spinner, note]];
 	self.stack.axis = UILayoutConstraintAxisVertical;
 	self.stack.spacing = 14;
 	self.stack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -321,7 +327,42 @@
 	[self presentViewController:a animated:YES completion:nil];
 }
 
+- (void)signInTransfer {
+	FGScanViewController *scan = [FGScanViewController new];
+	scan.onResult = ^(NSDictionary *result) { [self handle:result]; };
+	[self presentViewController:[[UINavigationController alloc] initWithRootViewController:scan] animated:YES completion:nil];
+}
+
+// iOS 12 to 13.3: iOS's own window first, the built-in page if it fails.
+- (void)signInSystem:(NSString *)provider {
+	[[FGSystemSignIn shared] signIn:provider completion:^(NSArray<NSString *> *tokens, NSString *error) {
+		if (!tokens.count) {
+			if (error.length) [FGJournal record:@"signin" payload:@{@"provider": provider, @"error": error}];
+			UIAlertController *a = [UIAlertController alertControllerWithTitle:error.length ? L(@"Sign-in failed") : L(@"Sign-in cancelled") message:error preferredStyle:UIAlertControllerStyleAlert];
+			[a addAction:[UIAlertAction actionWithTitle:L(@"Try the other window") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self signInPage:provider]; }]];
+			[a addAction:[UIAlertAction actionWithTitle:L(@"Close") style:UIAlertActionStyleCancel handler:nil]];
+			[self presentViewController:a animated:YES completion:nil];
+			return;
+		}
+		[self busy:YES];
+		[self provider:provider tokens:tokens];
+	}];
+}
+
+- (void)provider:(NSString *)provider tokens:(NSArray<NSString *> *)tokens {
+	[[FGCore shared] signInProvider:provider token:tokens.firstObject completion:^(NSDictionary *result) {
+		if (!FGFlag(result[@"ok"]) && tokens.count > 1) { [self provider:provider tokens:[tokens subarrayWithRange:NSMakeRange(1, tokens.count - 1)]]; return; }
+		if (!FGFlag(result[@"ok"])) [FGJournal record:@"signin" payload:@{@"provider": provider, @"refused": [FGUtil str:result[@"error"]]}];
+		[self handle:result];
+	}];
+}
+
 - (void)signInWith:(NSString *)provider {
+	if (@available(iOS 13.4, *)) { [self signInPage:provider]; return; }
+	if ([provider isEqualToString:@"apple"]) [self signInPage:provider]; else [self signInSystem:provider];
+}
+
+- (void)signInPage:(NSString *)provider {
 	FGWebAuthViewController *web = [[FGWebAuthViewController alloc] initWithProvider:provider completion:^(NSString *token, NSString *error) {
 		[self dismissViewControllerAnimated:YES completion:nil];
 		if (!token) {
@@ -348,7 +389,7 @@
 // (grindr-google-oauth-webextension), which hands the token to
 // web.grindr.com/__open_grind_oauth__.
 
-@interface FGWebAuthViewController () <WKNavigationDelegate, WKUIDelegate>
+@interface FGWebAuthViewController () <WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler>
 @property (nonatomic, copy) NSString *provider;
 @property (nonatomic, copy) void (^completion)(NSString *, NSString *);
 @property (nonatomic, copy) NSString *nonce;
@@ -441,6 +482,13 @@
 	}
 
 	if (self.oldWebKit) {
+		// Before the page's own scripts, and before the Google one above.
+		NSArray *others = config.userContentController.userScripts;
+		[config.userContentController removeAllUserScripts];
+		NSString *polyfill = [self resource:@"polyfill" ext:@"js"];
+		if (polyfill) [config.userContentController addUserScript:[[WKUserScript alloc] initWithSource:polyfill injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:NO]];
+		for (WKUserScript *s in others) [config.userContentController addUserScript:s];
+		[config.userContentController addScriptMessageHandler:self name:@"fgreport"];
 		[config.userContentController addUserScript:[[WKUserScript alloc] initWithSource:[FGWebAuthViewController repairScript]
 			injectionTime:WKUserScriptInjectionTimeAtDocumentEnd forMainFrameOnly:NO]];
 		self.zoom = 1;
@@ -521,11 +569,16 @@
 	return nil;
 }
 
+- (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
+	if ([message.body isKindOfClass:[NSString class]]) [FGJournal record:@"page" payload:@{@"provider": self.provider, @"says": message.body}];
+}
+
 - (void)cancel { [self finish:nil error:nil]; }
 
 - (void)finish:(NSString *)token error:(NSString *)error {
 	if (self.done) return;
 	self.done = YES;
+	[self.web.configuration.userContentController removeScriptMessageHandlerForName:@"fgreport"];   // it holds this screen
 	[self.web stopLoading];
 	self.completion(token, error);
 }

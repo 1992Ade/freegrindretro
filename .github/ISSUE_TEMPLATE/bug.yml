@@ -1,0 +1,33 @@
+name: Problem / Problème
+description: Something does not work / Quelque chose ne marche pas
+body:
+  - type: input
+    id: device
+    attributes:
+      label: iPhone and iOS version / iPhone et version d'iOS
+      placeholder: iPhone 5s, iOS 12.5.8
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installed with / Installé avec
+      options:
+        - Jailbreak + AppSync Unified
+        - TrollStore
+        - Sideloading (Plume Impactor, Sideloadly, AltStore, SideStore…)
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you do, and what happened? / Qu'as-tu fait, et que s'est-il passé ?
+      description: A screenshot helps. Hide faces and names. / Une capture aide. Cache les visages et les noms.
+    validations:
+      required: true
+  - type: textarea
+    id: journal
+    attributes:
+      label: Journal
+      description: "In the app: Me → Journal → Copy. Read it first, it can hold profile numbers. / Dans l'app : Moi → Journal → Copier. Relis-le avant, il peut contenir des numéros de profil."
+      render: text

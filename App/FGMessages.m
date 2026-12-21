@@ -133,6 +133,71 @@
 
 @end
 
+#pragma mark - Details of the people in the inbox
+// For the filters on age, body, tribes…: the inbox does not carry them. One
+// request per profile, three at a time, kept for a day.
+
+@interface FGProfileDetails : NSObject
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSDictionary *> *known;
+@property (nonatomic, strong) NSMutableArray<NSString *> *waiting;
+@property (nonatomic) NSInteger running;
+@property (nonatomic, copy) void (^onChange)(void);
+@end
+
+@implementation FGProfileDetails
+
++ (NSArray *)keys { return @[@"age", @"height", @"weight", @"genders", @"grindrTribes", @"bodyType", @"lookingFor", @"meetAt", @"nsfw", @"relationshipStatus", @"sexualHealth", @"sexualPosition"]; }
+
++ (NSString *)path {
+	return [NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject stringByAppendingPathComponent:@"fg-profiles.json"];
+}
+
+- (instancetype)init {
+	if ((self = [super init])) {
+		_waiting = [NSMutableArray array];
+		_known = [NSMutableDictionary dictionary];
+		NSDictionary *saved = [FGUtil parseJSON:[NSString stringWithContentsOfFile:[FGProfileDetails path] encoding:NSUTF8StringEncoding error:nil] ?: @"{}"];
+		double limit = [[NSDate date] timeIntervalSince1970] - 86400;
+		if ([saved isKindOfClass:[NSDictionary class]]) [saved enumerateKeysAndObjectsUsingBlock:^(NSString *k, NSDictionary *v, BOOL *stop) {
+			if ([v isKindOfClass:[NSDictionary class]] && FGDbl(v[@"at"]) > limit) self->_known[k] = v;
+		}];
+	}
+	return self;
+}
+
+- (nullable NSDictionary *)of:(NSString *)profileId {
+	if (!profileId.length) return nil;
+	NSDictionary *d = self.known[profileId];
+	if (!d && ![self.waiting containsObject:profileId]) { [self.waiting addObject:profileId]; [self next]; }
+	return d;
+}
+
+- (void)forgetWaiting { if (self.waiting.count > (NSUInteger)self.running) [self.waiting removeObjectsInRange:NSMakeRange(self.running, self.waiting.count - self.running)]; }
+
+- (void)next {
+	while (self.running < 3 && self.waiting.count > (NSUInteger)self.running) {
+		NSString *pid = self.waiting[self.running];
+		self.running++;
+		[FGAPI profile:pid completion:^(id json, NSInteger status, NSError *error) {
+			self.running--;
+			[self.waiting removeObject:pid];
+			NSDictionary *p = FGDicts([FGUtil value:json path:@"profiles"]).firstObject;
+			NSMutableDictionary *kept = [@{@"at": @([[NSDate date] timeIntervalSince1970])} mutableCopy];
+			for (NSString *k in [FGProfileDetails keys]) if (p[k] && p[k] != [NSNull null]) kept[k] = p[k];
+			// A profile that can't be read is not asked again and again.
+			self.known[pid] = kept;
+			if (self.onChange) self.onChange();
+			[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(save) object:nil];
+			[self performSelector:@selector(save) withObject:nil afterDelay:3];
+			[self next];
+		}];
+	}
+}
+
+- (void)save { [[FGUtil jsonString:self.known] writeToFile:[FGProfileDetails path] atomically:YES encoding:NSUTF8StringEncoding error:nil]; }
+
+@end
+
 #pragma mark - Inbox
 
 @interface FGInboxViewController ()
@@ -144,7 +209,8 @@
 @property (nonatomic) BOOL again;
 @property (nonatomic, strong) FGChipBar *bar;
 @property (nonatomic, strong) FGReadStates *reads;
-@property (nonatomic) BOOL selecting;   // a swiped row also counts as "editing" for the table
+@property (nonatomic, strong) FGProfileDetails *details;
+@property (nonatomic, readwrite) BOOL selecting;   // a swiped row also counts as "editing" for the table
 @end
 
 @implementation FGInboxViewController
@@ -155,10 +221,13 @@
 	self.entries = @[];
 	self.reads = [FGReadStates new];
 	__weak typeof(self) me = self;
-	self.reads.onChange = ^{
+	self.details = [FGProfileDetails new];
+	void (^changed)(void) = ^{
 		[NSObject cancelPreviousPerformRequestsWithTarget:me selector:@selector(refilter) object:nil];
 		[me performSelector:@selector(refilter) withObject:nil afterDelay:0.3];
 	};
+	self.reads.onChange = changed;
+	self.details.onChange = changed;
 	self.tableView.backgroundColor = [FGTheme background];
 	self.tableView.rowHeight = 80;
 	self.tableView.separatorInset = UIEdgeInsetsMake(0, 80, 0, 0);
@@ -202,92 +271,90 @@
 	[[NSUserDefaults standardUserDefaults] setObject:f forKey:@"fg.inbox.filters"];
 }
 
-- (NSArray *)toggles { return @[@"unreadOnly", @"favoritesOnly", @"onlineNowOnly", @"rightNowOnly", @"", @"readByThem"]; }
+- (NSArray *)toggles { return @[@"", @"unreadOnly", @"favoritesOnly", @"onlineNowOnly", @"rightNowOnly", @"readByThem"]; }
+
+// The filters behind the first button, apart from the icons next to it.
++ (NSInteger)others {
+	NSInteger n = 0;
+	NSDictionary *f = [self filters];
+	for (NSString *k in f) {
+		if ([@[@"unreadOnly", @"favoritesOnly", @"onlineNowOnly", @"rightNowOnly", @"readByThem", @"positions"] containsObject:k]) continue;
+		if ([f[k] isKindOfClass:[NSArray class]] ? [f[k] count] > 0 : FGDbl(f[k]) > 0) n++;
+	}
+	return n;
+}
 
 - (void)refreshChips {
 	NSDictionary *f = [FGInboxViewController filters];
 	BOOL (^on)(NSString *) = ^BOOL(NSString *k) { return FGFlag(f[k]); };
-	BOOL more = FGDbl(f[@"distance"]) > 0 || [f[@"positions"] count] > 0;
+	NSInteger more = [FGInboxViewController others];
 	UIColor *off = [FGTheme muted];
+	NSMutableDictionary *all = [@{@"icon": [FGIcons slidersColored:more ? [FGTheme accent] : off], @"on": @(more > 0), @"label": L(@"Filters")} mutableCopy];
+	if (more) all[@"title"] = [NSString stringWithFormat:@"%ld", (long)more];
 	self.bar.chips = @[
+		all,
 		@{@"icon": [FGIcons envelope:on(@"unreadOnly") ? [FGTheme accent] : off], @"on": @(on(@"unreadOnly")), @"label": L(@"Unread")},
 		@{@"icon": [FGIcons star:on(@"favoritesOnly")], @"on": @(on(@"favoritesOnly")), @"label": L(@"★ Favorites")},
 		@{@"icon": [FGIcons dot:on(@"onlineNowOnly") ? [FGTheme online] : off], @"on": @(on(@"onlineNowOnly")), @"label": L(@"Online")},
 		@{@"icon": [FGIcons jet:on(@"rightNowOnly") ? [FGIcons rightNowColor] : off], @"on": @(on(@"rightNowOnly")), @"label": L(@"Right Now")},
-		@{@"icon": [FGIcons slidersColored:more ? [FGTheme accent] : off], @"on": @(more), @"label": L(@"Filters")},
 		@{@"icon": [FGIcons checks:on(@"readByThem") ? [FGIcons readColor] : off], @"on": @(on(@"readByThem")), @"label": L(@"Read by the other person")},
 	];
 }
 
 - (void)chipTapped:(NSInteger)i {
-	if (i == 4) { [self globalFilters]; return; }
+	if (i == 0) {
+		FGFiltersViewController *all = [[FGFiltersViewController alloc] initWithStyle:UITableViewStyleGrouped];
+		all.inbox = YES;
+		[self.navigationController pushViewController:all animated:YES];
+		return;
+	}
 	NSString *key = self.toggles[i];
 	[FGInboxViewController setFilter:key value:@(!FGFlag([FGInboxViewController filters][key]))];
 	[self refreshChips];
 	[self reload];
 }
 
-- (void)globalFilters {
-	NSDictionary *f = [FGInboxViewController filters];
-	double d = FGDbl(f[@"distance"]);
-	NSUInteger n = [f[@"positions"] count];
-	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Filters") message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-	NSString *distance = d > 0 ? [NSString stringWithFormat:@"%@ : %@", L(@"Distance"), [FGUtil distanceText:@(d)]] : [NSString stringWithFormat:@"%@ : %@", L(@"Distance"), L(@"Any")];
-	[a addAction:[UIAlertAction actionWithTitle:distance style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self pickDistance]; }]];
-	NSString *position = [NSString stringWithFormat:@"%@ : %@", L(@"Position"), n ? [NSString stringWithFormat:L(@"%lu selected"), (unsigned long)n] : L(@"Any")];
-	[a addAction:[UIAlertAction actionWithTitle:position style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self pickPosition]; }]];
-	[a addAction:[UIAlertAction actionWithTitle:L(@"Remove all filters") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
-		[[NSUserDefaults standardUserDefaults] removeObjectForKey:@"fg.inbox.filters"];
-		[self refreshChips];
-		[self reload];
-	}]];
-	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
-	[FGActions present:a from:self];
-}
-
-- (void)pickDistance {
-	BOOL miles = [[NSUserDefaults standardUserDefaults] boolForKey:@"fg.imperial"];
-	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Distance") message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-	for (NSNumber *step in @[@0.5, @1, @2, @3, @5, @10, @20, @30, @50]) {
-		[a addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"%@ %@", step, miles ? @"mi" : @"km"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-			[self setLocal:@"distance" value:@(step.doubleValue * (miles ? 1609.344 : 1000))];
-		}]];
-	}
-	[a addAction:[UIAlertAction actionWithTitle:L(@"Any") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self setLocal:@"distance" value:nil]; }]];
-	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
-	[FGActions present:a from:self];
-}
-
-- (void)pickPosition {
-	NSArray *options = [FGFiltersViewController lists].firstObject[2];
-	FGChecklistViewController *c = [[FGChecklistViewController alloc] initWithTitle:L(@"Position") options:options
-		selected:[FGInboxViewController filters][@"positions"] ?: @[] onChange:^(NSArray *selected) {
-		[FGInboxViewController setFilter:@"positions" value:[selected copy]];
-	}];
-	[self.navigationController pushViewController:c animated:YES];
-}
-
-- (void)setLocal:(NSString *)key value:(nullable id)value {
-	[FGInboxViewController setFilter:key value:value];
-	[self refreshChips];
-	[self reload];
-}
-
 - (BOOL)filtersHere {
 	NSDictionary *f = [FGInboxViewController filters];
-	return FGFlag(f[@"onlineNowOnly"]) || FGFlag(f[@"readByThem"]) || FGDbl(f[@"distance"]) > 0 || [f[@"positions"] count] > 0;
+	return FGFlag(f[@"onlineNowOnly"]) || FGFlag(f[@"readByThem"]) || [FGInboxViewController others] > 0;
+}
+
+// value: a number or a list of numbers; an empty choice keeps everyone.
+static BOOL FGMatches(id value, NSArray *chosen) {
+	if (![chosen isKindOfClass:[NSArray class]] || !chosen.count) return YES;
+	for (id v in [value isKindOfClass:[NSArray class]] ? value : value ? @[value] : @[]) if ([chosen containsObject:@(FGInt(v))]) return YES;
+	return NO;
+}
+
+static BOOL FGWithin(id value, id low, id high) {
+	if (FGDbl(low) <= 0 && FGDbl(high) <= 0) return YES;
+	double v = FGDbl(value);
+	return v > 0 && v >= FGDbl(low) && (FGDbl(high) <= 0 || v <= FGDbl(high));
 }
 
 - (BOOL)keeps:(NSDictionary *)d filters:(NSDictionary *)f {
 	NSDictionary *other = FGDicts(d[@"participants"]).firstObject;
 	if (FGFlag(f[@"onlineNowOnly"]) && ![FGUtil isOnline:other[@"onlineUntil"]]) return NO;
+	if (FGFlag(f[@"photoOnly"]) && ![FGUtil str:other[@"primaryMediaHash"]].length) return NO;
 	double max = FGDbl(f[@"distance"]);
 	if (max > 0) {
 		id m = other[@"distanceMetres"] ?: other[@"distanceMeters"];
-		if (!m || FGDbl(m) > max) return NO;
+		if (!m || m == [NSNull null] || FGDbl(m) > max) return NO;
 	}
-	NSArray *positions = f[@"positions"];
-	if (positions.count && ![positions containsObject:@(FGInt(other[@"position"]))]) return NO;
+	if (!FGMatches(other[@"position"], f[@"sexualPositions"])) return NO;
+	// Details last: they cost a request.
+	NSDictionary *lists = @{@"genders": @"genders", @"tribes": @"grindrTribes", @"bodyTypes": @"bodyType", @"lookingFor": @"lookingFor", @"meetAt": @"meetAt",
+		@"nsfwPics": @"nsfw", @"relationshipStatuses": @"relationshipStatus", @"sexualHealth": @"sexualHealth"};
+	BOOL needed = NO;
+	for (NSString *k in lists) if ([f[k] isKindOfClass:[NSArray class]] && [f[k] count]) needed = YES;
+	for (NSString *k in @[@"ageMin", @"ageMax", @"heightCmMin", @"heightCmMax", @"weightGramsMin", @"weightGramsMax"]) if (FGDbl(f[k]) > 0) needed = YES;
+	if (needed) {
+		NSDictionary *p = [self.details of:[FGUtil str:other[@"profileId"]]];
+		if (!p) return NO;   // being read; the list is filtered again afterwards
+		for (NSString *k in lists) if (!FGMatches(p[lists[k]], f[k])) return NO;
+		if (!FGWithin(p[@"age"], f[@"ageMin"], f[@"ageMax"]) || !FGWithin(p[@"height"], f[@"heightCmMin"], f[@"heightCmMax"])
+			|| !FGWithin(p[@"weight"], f[@"weightGramsMin"], f[@"weightGramsMax"])) return NO;
+	}
 	if (FGFlag(f[@"readByThem"]) && ![[self.reads read:d] boolValue]) return NO;
 	return YES;
 }
@@ -306,6 +373,7 @@
 - (void)reload {
 	if (self.tableView.isEditing) return;
 	if (self.loading) { self.again = YES; return; }
+	if (![FGInboxViewController others]) [self.details forgetWaiting];
 	self.nextPage = 1;
 	self.pages = 0;
 	[self loadPage:YES];
@@ -371,7 +439,7 @@
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
 	if (self.entries.count) return nil;
-	if (self.loading || self.reads.queue.count) return L(@"Loading…");
+	if (self.loading || self.reads.queue.count || self.details.waiting.count) return L(@"Loading…");
 	return self.all.count || [FGInboxViewController filters].count ? L(@"No conversation matches these filters.") : L(@"No conversations.");
 }
 

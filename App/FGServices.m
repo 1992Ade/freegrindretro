@@ -519,9 +519,13 @@ static NSString *FGQuery(NSDictionary *params) {
 
 // Voice notes are recorded in the app, so they go through the signed
 // "taken on Grindr" upload, as in Open Grind.
-+ (void)uploadVoice:(NSData *)m4a completion:(FGJSONBlock)completion {
-	[[FGCore shared] upload:@"/v6/chat/media/upload?takenOnGrindr=true" method:@"POST" contentType:@"audio/mp4" data:m4a signed:YES completion:completion];
+// Voice messages are raw AAC (ADTS), 16 kHz, one channel, with their length.
++ (void)uploadVoice:(NSData *)aac length:(NSInteger)milliseconds completion:(FGJSONBlock)completion {
+	[[FGCore shared] upload:[NSString stringWithFormat:@"/v5/chat/media/upload?length=%ld&takenOnGrindr=false", (long)milliseconds]
+		method:@"POST" contentType:@"audio/aac" data:aac signed:NO completion:completion];
 }
+
++ (void)deleteAccount:(FGJSONBlock)completion { FGReq(@"DELETE", @"/v3/me/profile", nil, completion); }
 
 + (void)placesSearch:(NSString *)query completion:(FGJSONBlock)completion {
 	FGReq(@"GET", [@"/v3/places/search?" stringByAppendingString:FGQuery(@{@"placeName": query})], nil, completion);
@@ -645,6 +649,11 @@ static NSString *FGQuery(NSDictionary *params) {
 	[self stopSilence];
 }
 
+- (void)enterForegroundAudio {
+	if (self.inBackground && self.realtime) [self startSilence];
+	else [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryAmbient error:nil];
+}
+
 - (void)pollInbox {
 	if (!self.inBackground || !self.realtime) return;
 	[self backgroundFetch:^(UIBackgroundFetchResult result) {}];
@@ -663,7 +672,7 @@ static NSString *FGQuery(NSDictionary *params) {
 
 // While in background (real time on), notify each incoming message.
 - (void)wsEvent:(NSNotification *)note {
-	if (!self.inBackground || !self.realtime) return;
+	if (self.inBackground && !self.realtime) return;
 	NSString *type = note.userInfo[@"type"];
 	if (![type isEqualToString:@"chat.v1.message_sent"]) return;
 	NSDictionary *payload = note.userInfo[@"payload"];
@@ -675,10 +684,14 @@ static NSString *FGQuery(NSDictionary *params) {
 	if (!sender.length || !mid.length || [sender isEqualToString:[FGCore shared].profileId]) return;
 	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
 	if ([[d stringArrayForKey:@"fg.muted"] containsObject:[FGUtil str:m[@"conversationId"]]]) return;
+	// App open: nothing to announce for the conversation on screen.
+	if (!self.inBackground && [[FGChatViewController openConversation] isEqualToString:[FGUtil str:m[@"conversationId"]]]) return;
 	NSString *last = [d stringForKey:@"fg.notify.lastMessage"];
 	if ([last isEqualToString:mid]) return;
 	[d setObject:mid forKey:@"fg.notify.lastMessage"];
 	[self markSeen:[FGUtil str:m[@"conversationId"]] at:m[@"timestamp"]];
+
+	if (!self.enabled) { [FGNotifier play:[d stringForKey:@"fg.sound"] ?: @""]; return; }   // app open, notifications off
 
 	NSString *msgType = [FGUtil str:m[@"type"]];
 	NSString *text = [FGUtil str:[FGUtil value:m path:@"body.text"]];
@@ -728,6 +741,10 @@ static NSString *FGQuery(NSDictionary *params) {
 
 + (void)useSound:(NSString *)sound {
 	[[NSUserDefaults standardUserDefaults] setObject:sound forKey:@"fg.sound"];
+	[self play:sound];
+}
+
++ (void)play:(NSString *)sound {
 	if ([sound isEqualToString:@"none"]) return;
 	static SystemSoundID heard;
 	if (!heard) {
@@ -747,7 +764,9 @@ static NSString *FGQuery(NSDictionary *params) {
 }
 
 - (void)requestBadgePermission {
-	[[UNUserNotificationCenter currentNotificationCenter] requestAuthorizationWithOptions:UNAuthorizationOptionBadge
+	[[UNUserNotificationCenter currentNotificationCenter] requestAuthorizationWithOptions:
+		// All at once: iOS only asks the first time.
+		(UNAuthorizationOptionAlert | UNAuthorizationOptionSound | UNAuthorizationOptionBadge)
 		completionHandler:^(BOOL granted, NSError *error) {}];
 }
 

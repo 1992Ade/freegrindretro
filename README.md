@@ -11,21 +11,33 @@ It is not a port of the Free Grind / Open Grind interface: those run in a WebVie
 - **Core** (`core/`, Rust): Open Grind's [grindr.rs](https://git.opengrind.org/open-grind/grindr.rs) library (MIT), the one Open Grind itself runs on: sign-in, token refresh, request fingerprint, real-time WebSocket, signed media uploads. When Open Grind fixes the API, updating the `grindr` crate brings the fix here.
 - **App** (`App/`, Objective-C, UIKit): written for iOS 12, light on memory.
 
+## Tested on, and reporting a problem
+
+I tested the app on an **iPhone 5s (iOS 12.5.8)** and on an iPhone with iOS 15, and corrected the bugs I found. **I no longer have the iPhone 5s**: the latest iOS 12 corrections (sign-in windows, voice messages, video calls) could not be tried on it again.
+
+So if something goes wrong, please [open an issue](../../issues/new/choose) with:
+
+1. your iPhone model, its iOS version and how you installed the app;
+2. what you did, and what you saw (a screenshot helps: hide faces and names);
+3. the **journal**: *Me → Journal → Copy*. It lists what Grindr refused, crashes and sign-in pages that failed. Read it before posting: it can hold profile numbers.
+
+If the app can't sign in at all, use *From another iPhone* on the sign-in screen (see below).
+
 ## Features
 
 | Area | What works |
 |---|---|
-| Sign-in | Email and password (and forgotten password), Google, Apple, Facebook (the same web flows as Open Grind, repaired for iOS 12's old WebKit) |
+| Sign-in | Email and password (and forgotten password), Google, Apple, Facebook, or **from another iPhone** already signed in (QR code) |
 | Explorer | Nearby grid with distance and last connection on each tile, location on a map (drop a pin, or use GPS; saved places), filters, 3–5 columns. One tap opens the profile, two taps the conversation, the arrow goes back to the top |
 | Terminal | Open Grind's command center: `#ID` profile, `?filters`, `/screen`, `@geohash` |
 | Profiles | Photos, details, distance, tap, favorite, private note, ID to copy, block, hide, report |
 | **Shared albums** | Albums a profile shared with you, on their profile and in a grid in Messages, with the time left and shortcuts to the profile and the conversation |
 | **Photo saving** | Save public profile photos and ordinary chat photos to Photos (Free Grind feature) |
-| Messages | Icon filters (unread, favorites, online, Right Now, distance, position, read by the other person); pin, mute, mark as read, delete several at once |
-| Conversation | Text, up to 10 photos at once, view-once photos, voice messages, GIF (GIPHY), gaymoji, album sharing with a duration, location, saved phrases; replies with quote, reactions, translation, read receipts, typing status, unsend. A received view-once photo can be seen again until the conversation is closed |
+| Messages | Icon filters (unread, favorites, online, Right Now, distance, position, read by the other person); pin, mute, mark as read, delete several at once. The first button opens every filter of the Explorer (age, body, tribes…), applied by the app |
+| Conversation | Text, up to 10 photos at once, view-once photos, voice messages (recorded and played in the app), **video calls**, GIF (GIPHY), gaymoji, album sharing with a duration, location, saved phrases; replies with quote, reactions, translation, read receipts, typing status, unsend. A received view-once photo can be seen again until the conversation is closed |
 | Interest | Taps received, viewers |
 | Right Now | Feed with sort, age, position and hosting filters; create, edit and hide your post |
-| Me | Edit profile, photos, albums, account and privacy settings, change password or email, blocked and hidden lists, app lock, language, 24 app icons |
+| Me | Edit profile, photos, albums, account and privacy settings, change password or email, delete the account, blocked and hidden lists, app lock, language, 24 app icons |
 | Notifications | Real time or periodic (see below) |
 
 Not saved on purpose: view-once photos and the content of albums other people share with you stay in the app, as their senders intended.
@@ -38,6 +50,19 @@ Grindr only sends push notifications to its own app, so Free Grind Retro offers 
 - **Notifications** (periodic): iOS wakes the app for background fetch (every 15 minutes or more, at the system's discretion), it checks the inbox and notifies new messages.
 
 The sound is iOS's, Free Grind's or none (**Me → Notification sound**). Muted conversations never notify.
+
+## Signing in on iOS 12
+
+The WebKit of iOS 12 can't display every current sign-in page. On iOS 12 to 13.3:
+
+- **Email and password** need no web page.
+- **Google and Facebook** use iOS's own sign-in window, like the official app; the built-in page stays available if it fails.
+- **Apple** uses the built-in page, with the functions its scripts expect added by the app.
+- **From another iPhone**: on an iPhone where the app is signed in (iOS 15 for instance), *Me → Open on another iPhone* shows a code; the old iPhone reads it with its camera. The code opens the account without a password: show it to nobody else.
+
+## Video calls
+
+Grindr sets up the call and [Agora](https://www.agora.io)'s kit carries picture and sound, as in the official app (about 18 MB). Grindr limits the free time per day. An incoming call rings while the app is open; in the background, only with real-time notifications.
 
 Account creation is not available, as in Open Grind: create the account in the official app or on web.grindr.com.
 
@@ -71,6 +96,7 @@ GitHub Actions (`.github/workflows/build.yml`) builds the Rust core for `aarch64
   Boxicons, coolicons, Phosphor Icons, Tabler Icons (MIT), Material Design Icons, Google Material Icons, Remix Icon, Noto Emoji (Apache 2.0),
   [Solar](https://www.figma.com/community/file/1166831539721848736) by 480 Design, [Streamline Core](https://streamlinehq.com), [Twemoji](https://github.com/jdecked/twemoji) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)),
   a fishing pole by [Delapouite](https://game-icons.net), modified ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)) and Health Icons (CC0). Details in Open Grind's [ARTWORK.md](https://github.com/VityaSchel/open-grind/blob/main/ARTWORK.md).
+- Video calls: Agora RTC SDK 4.5.2 for iOS, © Agora, downloaded from Agora when the app is built, under [its own terms](https://www.agora.io/en/terms-of-service/).
 - License texts: [`licenses/`](licenses).
 
 Not affiliated with or endorsed by Grindr LLC. Using an unofficial client may break Grindr's Terms of Service; your account could be restricted.

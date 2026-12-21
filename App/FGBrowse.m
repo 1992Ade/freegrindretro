@@ -394,6 +394,26 @@
 		@[@"weightGramsMin", @"Minimum weight", @"kg"], @[@"weightGramsMax", @"Maximum weight", @"kg"]];
 }
 
+// The same screen serves the grid (sent to Grindr) and Messages (applied here).
+- (NSMutableDictionary *)filters {
+	return self.inbox ? [[[NSUserDefaults standardUserDefaults] dictionaryForKey:@"fg.inbox.filters"] mutableCopy] ?: [NSMutableDictionary dictionary]
+		: [FGFiltersViewController stored];
+}
+
+- (void)keep:(NSDictionary *)filters {
+	if (self.inbox) [[NSUserDefaults standardUserDefaults] setObject:filters forKey:@"fg.inbox.filters"];
+	else [FGFiltersViewController store:filters];
+}
+
+- (NSArray *)switches {
+	return self.inbox ? @[@[@"unreadOnly", @"Unread"], @[@"favoritesOnly", @"★ Favorites"], @[@"onlineNowOnly", @"● Online now"], @[@"rightNowOnly", @"Right Now"],
+		@[@"readByThem", @"Read by the other person"], @[@"photoOnly", @"With photos"]] : [FGFiltersViewController toggles];
+}
+
+- (NSArray *)numbers {
+	return self.inbox ? [@[@[@"distance", @"Maximum distance", @""]] arrayByAddingObjectsFromArray:[FGFiltersViewController ranges]] : [FGFiltersViewController ranges];
+}
+
 - (void)viewDidLoad {
 	[super viewDidLoad];
 	self.title = L(@"Filters");
@@ -413,7 +433,7 @@
 }
 
 - (void)reset {
-	[FGFiltersViewController store:@{}];
+	[self keep:@{}];
 	[self.tableView reloadData];
 }
 
@@ -427,8 +447,8 @@
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 3; }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-	if (section == 0) return [FGFiltersViewController toggles].count;
-	if (section == 1) return [FGFiltersViewController ranges].count;
+	if (section == 0) return self.switches.count;
+	if (section == 1) return self.numbers.count;
 	return [FGFiltersViewController lists].count + 1;
 }
 
@@ -437,6 +457,7 @@
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+	if (section == 2 && self.inbox) return L(@"Grindr does not sort conversations by these details: the app reads each profile once a day, so the list fills up little by little. Reading a profile this way is not a visit.");
 	return section == 2 ? L(@"Grindr may reserve some filters to subscribers and ignore them for free accounts.") : nil;
 }
 
@@ -452,9 +473,9 @@
 	cell.textLabel.textColor = [FGTheme text];
 	cell.detailTextLabel.textColor = [FGTheme muted];
 	cell.backgroundColor = [FGTheme surface];
-	NSDictionary *f = [FGFiltersViewController stored];
+	NSDictionary *f = [self filters];
 	if (indexPath.section == 0) {
-		NSArray *t = [FGFiltersViewController toggles][indexPath.row];
+		NSArray *t = self.switches[indexPath.row];
 		cell.textLabel.text = L(t[1]);
 		UISwitch *sw = [UISwitch new];
 		sw.on = [f[t[0]] boolValue];
@@ -463,11 +484,11 @@
 		cell.accessoryView = sw;
 		cell.selectionStyle = UITableViewCellSelectionStyleNone;
 	} else if (indexPath.section == 1) {
-		NSArray *r = [FGFiltersViewController ranges][indexPath.row];
+		NSArray *r = self.numbers[indexPath.row];
 		cell.textLabel.text = L(r[1]);
 		double v = [f[r[0]] doubleValue];
 		if ([r[0] hasPrefix:@"weight"]) v /= 1000.0;
-		cell.detailTextLabel.text = v > 0 ? [NSString stringWithFormat:@"%.0f %@", v, r[2]] : L(@"Any");
+		cell.detailTextLabel.text = v <= 0 ? L(@"Any") : [r[0] isEqualToString:@"distance"] ? [FGUtil distanceText:@(v)] : [NSString stringWithFormat:@"%.0f %@", v, r[2]];
 		cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
 	} else if (indexPath.row == 0) {
 		cell.textLabel.text = L(@"Gender");
@@ -482,27 +503,47 @@
 	return cell;
 }
 
+- (void)pickDistance {
+	BOOL miles = [[NSUserDefaults standardUserDefaults] boolForKey:@"fg.imperial"];
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Maximum distance") message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+	void (^set)(NSNumber *) = ^(NSNumber *meters) {
+		NSMutableDictionary *f = [self filters];
+		f[@"distance"] = meters;
+		[self keep:f];
+		[self.tableView reloadData];
+	};
+	for (NSNumber *step in @[@0.5, @1, @2, @3, @5, @10, @20, @30, @50]) {
+		[a addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"%@ %@", step, miles ? @"mi" : @"km"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+			set(@(step.doubleValue * (miles ? 1609.344 : 1000)));
+		}]];
+	}
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Any") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { set(nil); }]];
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+	[FGActions present:a from:self];
+}
+
 - (void)toggled:(UISwitch *)sw {
-	NSMutableDictionary *f = [FGFiltersViewController stored];
-	f[[FGFiltersViewController toggles][sw.tag][0]] = @(sw.on);
-	[FGFiltersViewController store:f];
+	NSMutableDictionary *f = [self filters];
+	f[self.switches[sw.tag][0]] = @(sw.on);
+	[self keep:f];
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
 	[tableView deselectRowAtIndexPath:indexPath animated:YES];
 	if (indexPath.section == 0) return;
 	if (indexPath.section == 1) {
-		NSArray *r = [FGFiltersViewController ranges][indexPath.row];
+		NSArray *r = self.numbers[indexPath.row];
+		if ([r[0] isEqualToString:@"distance"]) { [self pickDistance]; return; }
 		UIAlertController *a = [UIAlertController alertControllerWithTitle:L(r[1]) message:L(@"Leave empty for any") preferredStyle:UIAlertControllerStyleAlert];
 		[a addTextFieldWithConfigurationHandler:^(UITextField *t) { t.keyboardType = UIKeyboardTypeNumberPad; t.placeholder = r[2]; }];
 		[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
 		[a addAction:[UIAlertAction actionWithTitle:L(@"Save") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-			NSMutableDictionary *f = [FGFiltersViewController stored];
+			NSMutableDictionary *f = [self filters];
 			double v = a.textFields.firstObject.text.doubleValue;
 			if ([r[0] hasPrefix:@"weight"]) v *= 1000.0;
 			if ([r[0] hasPrefix:@"age"] && v > 0 && v < 18) v = 18;
 			if (v > 0) f[r[0]] = @((NSInteger)v); else [f removeObjectForKey:r[0]];
-			[FGFiltersViewController store:f];
+			[self keep:f];
 			[tableView reloadData];
 		}]];
 		[self presentViewController:a animated:YES completion:nil];
@@ -512,10 +553,10 @@
 	NSString *title = indexPath.row == 0 ? L(@"Gender") : L([FGFiltersViewController lists][indexPath.row - 1][1]);
 	NSArray *options = indexPath.row == 0 ? (self.genderOptions ?: @[]) : [FGFiltersViewController lists][indexPath.row - 1][2];
 	FGChecklistViewController *c = [[FGChecklistViewController alloc] initWithTitle:title options:options
-		selected:[FGFiltersViewController stored][key] onChange:^(NSArray *selected) {
-		NSMutableDictionary *f = [FGFiltersViewController stored];
+		selected:[self filters][key] onChange:^(NSArray *selected) {
+		NSMutableDictionary *f = [self filters];
 		f[key] = selected ?: @[];
-		[FGFiltersViewController store:f];
+		[self keep:f];
 	}];
 	[self.navigationController pushViewController:c animated:YES];
 }

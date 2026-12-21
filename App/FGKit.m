@@ -1,5 +1,6 @@
 #import "FG.h"
 #import <Photos/Photos.h>
+#include <sys/utsname.h>
 
 // Shared pieces: app language, rows with a fixed-size picture, icon filter
 // bar, multi-photo picker, saved phrases, actions on a profile, event journal.
@@ -533,7 +534,8 @@ NSString *FGLocalized(NSString *key) {
 + (BOOL)knows:(NSString *)type {
 	static NSSet *known;
 	if (!known) known = [NSSet setWithArray:@[@"chat.v1.message_sent", @"chat.v1.message_deleted", @"chat.v1.refresh_dynamic", @"chat.v1.conversation.delete",
-		@"chat.v1.conversation.update", @"chat.v1.conversation_read", @"chat.v1.typing_status", @"chat.v1.message.send.response", @"chat.v1.cache_bomb.inbox", @"rightnow.v1.request", @"tap.v1.tap_sent"]];
+		@"chat.v1.conversation.update", @"chat.v1.conversation_read", @"chat.v1.typing_status", @"chat.v1.message.send.response", @"chat.v1.cache_bomb.inbox", @"rightnow.v1.request", @"tap.v1.tap_sent",
+		@"ws.connection.established", @"videocall.v1.incoming_call"]];
 	return !type.length || [type hasPrefix:@"fg."] || [known containsObject:type];
 }
 
@@ -554,6 +556,60 @@ NSString *FGLocalized(NSString *key) {
 	return text.length ? [text componentsSeparatedByString:@"\n"] : @[];
 }
 
++ (NSString *)report {
+	NSDictionary *v = [[FGCore shared] versions];
+	return [NSString stringWithFormat:@"Free Grind Retro %@ (%@), iOS %@, %@\n%@", [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"],
+		v[@"grindrApp"], [UIDevice currentDevice].systemVersion, [self model], [[self lines] componentsJoinedByString:@"\n"]];
+}
+
++ (NSString *)model {
+	struct utsname u;
+	return uname(&u) == 0 ? @(u.machine) : @"";
+}
+
 + (void)clear { [[NSFileManager defaultManager] removeItemAtPath:[self path] error:nil]; }
+
+@end
+
+#pragma mark - Journal screen
+
+@implementation FGJournalViewController
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.title = L(@"Journal");
+	self.tableView.backgroundColor = [FGTheme background];
+	self.tableView.tableFooterView = [UIView new];
+	self.navigationItem.rightBarButtonItems = @[
+		[[UIBarButtonItem alloc] initWithTitle:L(@"Copy") style:UIBarButtonItemStyleDone target:self action:@selector(copyAll)],
+		[[UIBarButtonItem alloc] initWithTitle:L(@"Clear") style:UIBarButtonItemStylePlain target:self action:@selector(clear)]];
+}
+
+- (void)copyAll {
+	[UIPasteboard generalPasteboard].string = [FGJournal report];
+	[FGUtil alert:self title:L(@"Copied") message:L(@"Paste it in your report. Read it first: it can hold profile numbers.")];
+}
+
+- (void)clear { [FGJournal clear]; [self.tableView reloadData]; }
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return [FGJournal lines].count; }
+
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+	return L(@"What Grindr refused, crashes and pages that failed. It stays on this iPhone until you copy it.");
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section { return [FGJournal lines].count ? nil : L(@"Nothing to report."); }
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)ip {
+	UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"j"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"j"];
+	NSArray *lines = [FGJournal lines];
+	cell.backgroundColor = [FGTheme background];
+	cell.selectionStyle = UITableViewCellSelectionStyleNone;
+	cell.textLabel.numberOfLines = 0;
+	cell.textLabel.textColor = [FGTheme text];
+	cell.textLabel.font = [UIFont fontWithName:@"Menlo" size:11] ?: [UIFont systemFontOfSize:11];
+	cell.textLabel.text = ip.row < (NSInteger)lines.count ? lines[lines.count - 1 - ip.row] : nil;
+	return cell;
+}
 
 @end

@@ -103,7 +103,23 @@ static void FGEventTrampoline(const char *type, const char *json, void *ctx) {
 - (void)signOut {
 	self.hasSession = NO;
 	dispatch_async(self.queue, ^{ fg_sign_out(); });
+	[[NSFileManager defaultManager] removeItemAtPath:[NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject
+		stringByAppendingPathComponent:@"fg-profiles.json"] error:nil];
 	[[FGImageLoader shared] clearMemory];
+}
+
+- (NSDictionary *)exportSession {
+	NSDictionary *d = [FGUtil parseJSON:FGTake(fg_export_session())];
+	return [d[@"session"] isKindOfClass:[NSDictionary class]] ? d[@"session"] : nil;
+}
+
+- (void)importSession:(NSDictionary *)session completion:(void (^)(NSDictionary *))completion {
+	NSString *json = [FGUtil jsonString:session];
+	dispatch_async(self.queue, ^{
+		NSString *text = FGTake(fg_import_session(json.UTF8String));
+		dispatch_async(dispatch_get_main_queue(), ^{ self.started = NO; });   // a new connection to listen to
+		[self signInResult:text completion:completion];
+	});
 }
 
 - (void)finish:(NSString *)text completion:(FGJSONBlock)completion {
@@ -126,8 +142,21 @@ static void FGEventTrampoline(const char *type, const char *json, void *ctx) {
 	dispatch_async(dispatch_get_main_queue(), ^{ completion(json, status, error); });
 }
 
+// Refused requests go in the journal: address without its parameters nor IDs.
++ (FGJSONBlock)noting:(NSString *)method path:(NSString *)path then:(FGJSONBlock)completion {
+	return ^(id json, NSInteger status, NSError *error) {
+		if (status >= 400 && status != 404) {
+			NSString *p = [path componentsSeparatedByString:@"?"].firstObject;
+			p = [p stringByReplacingOccurrencesOfString:@"[0-9]{4,}" withString:@"#" options:NSRegularExpressionSearch range:NSMakeRange(0, p.length)];
+			[FGJournal record:@"http" payload:@{@"status": @(status), @"request": [NSString stringWithFormat:@"%@ %@", method, p], @"answer": error.localizedDescription ?: @""}];
+		}
+		completion(json, status, error);
+	};
+}
+
 - (void)request:(NSString *)method path:(NSString *)path body:(id)body completion:(FGJSONBlock)completion {
 	NSString *bodyText = body ? [FGUtil jsonString:body] : nil;
+	completion = [FGCore noting:method path:path then:completion];
 	dispatch_async(self.queue, ^{
 		NSString *text = FGTake(fg_request(method.UTF8String, path.UTF8String, bodyText.UTF8String));
 		[self finish:text completion:completion];
@@ -143,6 +172,7 @@ static void FGEventTrampoline(const char *type, const char *json, void *ctx) {
 }
 
 - (void)upload:(NSString *)path method:(NSString *)method contentType:(NSString *)type data:(NSData *)data signed:(BOOL)sign completion:(FGJSONBlock)completion {
+	completion = [FGCore noting:method path:path then:completion];
 	dispatch_async(self.queue, ^{
 		NSString *text = FGTake(fg_upload(method.UTF8String, path.UTF8String, type.UTF8String,
 			(const uint8_t *)data.bytes, data.length, sign ? 1 : 0));

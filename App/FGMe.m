@@ -49,10 +49,10 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 - (NSArray *)sections {
 	return @[
 		@[@"View my profile", @"Edit profile", @"Private photos", @"My albums"],
-		@[@"Account & privacy", @"Change password", @"Change email", @"Blocked profiles", @"Hidden profiles"],
+		@[@"Account & privacy", @"Change password", @"Change email", @"Open on another iPhone", @"Blocked profiles", @"Hidden profiles"],
 		@[@"Notifications", @"Real-time notifications", @"Notification sound"],
-		@[@"Display", @"Language", @"Saved phrases", @"App icon", @"App lock", @"Clear image cache", @"Check for updates", @"About Free Grind Retro"],
-		@[@"Sign out"],
+		@[@"Display", @"Language", @"Saved phrases", @"App icon", @"App lock", @"Clear image cache", @"Check for updates", @"Journal", @"About Free Grind Retro"],
+		@[@"Sign out", @"Delete my account"],
 	];
 }
 
@@ -106,7 +106,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		cell.detailTextLabel.text = [FGAppIconViewController currentName];
 	} else if ([title isEqualToString:@"Language"]) {
 		cell.detailTextLabel.text = [FGLanguage currentName];
-	} else if ([title isEqualToString:@"Sign out"]) {
+	} else if ([title isEqualToString:@"Sign out"] || [title isEqualToString:@"Delete my account"]) {
 		cell.textLabel.textColor = [FGTheme danger];
 		cell.accessoryType = UITableViewCellAccessoryNone;
 	} else if ([title isEqualToString:@"Clear image cache"] || [title isEqualToString:@"Check for updates"]) {
@@ -237,6 +237,9 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	else if ([title isEqualToString:@"Account & privacy"]) vc = [[FGAccountSettingsViewController alloc] initWithStyle:UITableViewStyleGrouped];
 	else if ([title isEqualToString:@"Blocked profiles"]) vc = [[FGBlockedViewController alloc] initWithStyle:UITableViewStylePlain];
 	else if ([title hasPrefix:@"About"]) { [self about]; return; }
+	else if ([title isEqualToString:@"Journal"]) vc = [[FGJournalViewController alloc] initWithStyle:UITableViewStyleGrouped];
+	else if ([title isEqualToString:@"Open on another iPhone"]) vc = [FGTransferViewController new];
+	else if ([title isEqualToString:@"Delete my account"]) { [self deleteAccount]; return; }
 	else if ([title isEqualToString:@"Sign out"]) { [self signOut]; return; }
 	if (vc) [self.navigationController pushViewController:vc animated:YES];
 }
@@ -250,6 +253,29 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		"Look and name from Free Grind by imaoreo (MIT).\n\n"
 		"Not affiliated with or endorsed by Grindr LLC.", app, v[@"core"], v[@"grindrApp"]];
 	[FGUtil alert:self title:L(@"Free Grind Retro") message:text];
+}
+
+// Two steps, the second one typed: Grindr cannot undo it.
+- (void)deleteAccount {
+	[FGActions confirm:L(@"Delete your Grindr account?") message:L(@"Your profile, photos, albums and conversations are deleted from Grindr, not only from this app. This can't be undone. A subscription bought in the App Store is not cancelled: do it in the App Store.")
+		button:L(@"Continue") from:self action:^{
+		NSString *word = L(@"DELETE");
+		UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Last step") message:[NSString stringWithFormat:L(@"Type %@ to delete the account for good."), word] preferredStyle:UIAlertControllerStyleAlert];
+		[a addTextFieldWithConfigurationHandler:^(UITextField *t) { t.autocapitalizationType = UITextAutocapitalizationTypeAllCharacters; t.autocorrectionType = UITextAutocorrectionTypeNo; }];
+		[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+		[a addAction:[UIAlertAction actionWithTitle:L(@"Delete my account") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
+			NSString *typed = [a.textFields.firstObject.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+			if ([typed caseInsensitiveCompare:word] != NSOrderedSame) { [FGUtil alert:self title:L(@"Nothing was deleted") message:nil]; return; }
+			[FGAPI deleteAccount:^(id json, NSInteger status, NSError *e) {
+				if (e) { [FGUtil alert:self title:L(@"Failed") message:e.localizedDescription]; return; }
+				[[FGCore shared] signOut];
+				FGAppDelegate *app = (FGAppDelegate *)[UIApplication sharedApplication].delegate;
+				[app showSignIn];
+				[FGUtil alert:app.window.rootViewController title:L(@"Account deleted") message:nil];
+			}];
+		}]];
+		[self presentViewController:a animated:YES completion:nil];
+	}];
 }
 
 - (void)signOut {
