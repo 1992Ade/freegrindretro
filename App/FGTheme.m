@@ -101,6 +101,18 @@ static UIColor *FGHex(uint32_t rgb) {
 
 @end
 
+NSArray<NSDictionary *> *FGDicts(id list) {
+	if (![list isKindOfClass:[NSArray class]]) return @[];
+	NSMutableArray *out = [NSMutableArray arrayWithCapacity:[list count]];
+	for (id item in (NSArray *)list) if ([item isKindOfClass:[NSDictionary class]]) [out addObject:item];
+	return out;
+}
+
+NSInteger FGAlbumCount(id count) {
+	if ([count isKindOfClass:[NSDictionary class]]) return (NSInteger)(FGInt(count[@"imageCount"]) + FGInt(count[@"videoCount"]));
+	return (NSInteger)FGInt(count);
+}
+
 @implementation FGUtil
 
 + (NSString *)geohashForLatitude:(double)lat longitude:(double)lon precision:(NSInteger)precision {

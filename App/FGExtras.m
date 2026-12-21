@@ -110,7 +110,7 @@ static UITableViewCell *FGXCell(UITableViewCellStyle style) {
 		if ([post isKindOfClass:[NSDictionary class]]) {
 			self.active = post;
 			self.text = [FGUtil str:post[@"text"]];
-			self.hosting = [post[@"hosting"] boolValue];
+			self.hosting = FGFlag(post[@"hosting"]);
 			NSString *share = [FGUtil str:post[@"shareLocation"]];
 			if (share.length) self.shareLocation = share;
 		}
@@ -166,7 +166,7 @@ static UITableViewCell *FGXCell(UITableViewCellStyle style) {
 		cell.imageView.image = self.preview;
 		cell.textLabel.textColor = self.active ? [FGTheme muted] : [FGTheme accent];
 	} else {
-		BOOL hidden = [self.active[@"hidden"] boolValue];
+		BOOL hidden = FGFlag(self.active[@"hidden"]);
 		cell.textLabel.text = hidden ? L(@"Show my post again") : L(@"Hide my post");
 		cell.textLabel.textColor = [FGTheme danger];
 	}
@@ -195,7 +195,7 @@ static UITableViewCell *FGXCell(UITableViewCellStyle style) {
 		p.delegate = self;
 		[self presentViewController:p animated:YES completion:nil];
 	} else if (indexPath.section == 3) {
-		BOOL hidden = ![self.active[@"hidden"] boolValue];
+		BOOL hidden = !FGFlag(self.active[@"hidden"]);
 		[FGAPI hideRightNowPost:[FGUtil str:self.active[@"id"] ?: self.active[@"postId"]] hidden:hidden completion:^(id j, NSInteger s, NSError *e) {
 			if (e) { [FGUtil alert:self title:L(@"Failed") message:e.localizedDescription]; return; }
 			NSMutableDictionary *m = [self.active mutableCopy];
@@ -381,7 +381,7 @@ static NSString *const FGGiphyKey = @"zf7gBZ531pHaTJN3ne0jDdAepsNreB2X";
 	if (!gifId.length || !url.length) return;
 	NSDictionary *body = @{
 		@"id": gifId, @"urlPath": url, @"previewPath": url, @"stillPath": still.length ? still : url,
-		@"width": @([orig[@"width"] integerValue]), @"height": @([orig[@"height"] integerValue]),
+		@"width": @(FGInt(orig[@"width"])), @"height": @(FGInt(orig[@"height"])),
 		@"imageHash": [@"giphy/" stringByAppendingString:gifId],
 	};
 	self.completion(@{@"type": @"Giphy", @"body": body});
@@ -418,9 +418,9 @@ static NSString *const FGGiphyKey = @"zf7gBZ531pHaTJN3ne0jDdAepsNreB2X";
 		NSDictionary *json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
 		NSMutableArray *items = [NSMutableArray array];
 		double now = [[NSDate date] timeIntervalSince1970] * 1000;
-		for (NSDictionary *g in ([json isKindOfClass:[NSDictionary class]] ? json[@"gaymoji"] : nil)) {
+		for (NSDictionary *g in FGDicts(([json isKindOfClass:[NSDictionary class]] ? json[@"gaymoji"] : nil))) {
 			if (![g isKindOfClass:[NSDictionary class]] || ![g[@"id"] isKindOfClass:[NSString class]]) continue;
-			if (g[@"expiredTime"] && [g[@"expiredTime"] doubleValue] < now) continue;
+			if (g[@"expiredTime"] && FGDbl(g[@"expiredTime"]) < now) continue;
 			[items addObject:g];
 		}
 		dispatch_async(dispatch_get_main_queue(), ^{

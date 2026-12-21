@@ -40,7 +40,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 - (void)viewWillAppear:(BOOL)animated {
 	[super viewWillAppear:animated];
 	[FGAPI myProfile:^(id json, NSInteger s, NSError *e) {
-		NSDictionary *p = [[FGUtil value:json path:@"profiles"] firstObject];
+		NSDictionary *p = FGDicts([FGUtil value:json path:@"profiles"]).firstObject;
 		if ([p isKindOfClass:[NSDictionary class]]) self.me = p;
 		[self.tableView reloadData];
 	}];
@@ -146,7 +146,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	[[[NSURLSession sharedSession] dataTaskWithURL:api completionHandler:^(NSData *data, NSURLResponse *r, NSError *e) {
 		NSDictionary *json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
 		NSString *latest = nil;
-		for (NSDictionary *asset in json[@"assets"]) {
+		for (NSDictionary *asset in FGDicts(json[@"assets"])) {
 			NSString *name = asset[@"name"];
 			if ([name hasPrefix:@"FreeGrindRetro-"] && [name hasSuffix:@".ipa"]) {
 				latest = [[name stringByReplacingOccurrencesOfString:@"FreeGrindRetro-" withString:@""] stringByReplacingOccurrencesOfString:@".ipa" withString:@""];
@@ -253,7 +253,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	self.edits = [NSMutableDictionary dictionary];
 	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemSave target:self action:@selector(save)];
 	[FGAPI myProfile:^(id json, NSInteger s, NSError *e) {
-		self.me = [[FGUtil value:json path:@"profiles"] firstObject];
+		self.me = FGDicts([FGUtil value:json path:@"profiles"]).firstObject;
 		[self.tableView reloadData];
 	}];
 }
@@ -286,14 +286,14 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	} else if (indexPath.row == (NSInteger)self.fields.count) {
 		cell.textLabel.text = L(@"Show my age");
 		UISwitch *s = [UISwitch new];
-		s.on = [self.edits[@"showAge"] ?: self.me[@"showAge"] boolValue];
+		s.on = FGFlag(self.edits[@"showAge"] ?: self.me[@"showAge"]);
 		s.tag = 1;
 		[s addTarget:self action:@selector(toggle:) forControlEvents:UIControlEventValueChanged];
 		cell.accessoryView = s;
 	} else {
 		cell.textLabel.text = L(@"Show my distance");
 		UISwitch *s = [UISwitch new];
-		s.on = [self.edits[@"showDistance"] ?: self.me[@"showDistance"] boolValue];
+		s.on = FGFlag(self.edits[@"showDistance"] ?: self.me[@"showDistance"]);
 		s.tag = 2;
 		[s addTarget:self action:@selector(toggle:) forControlEvents:UIControlEventValueChanged];
 		cell.accessoryView = s;
@@ -324,8 +324,8 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 - (void)save {
 	if (!self.edits.count) { [self.navigationController popViewControllerAnimated:YES]; return; }
 	NSMutableDictionary *patch = [self.edits mutableCopy];
-	if ([patch[@"weight"] isKindOfClass:[NSNumber class]]) patch[@"weight"] = @([patch[@"weight"] doubleValue] * 1000.0);
-	if ([patch[@"age"] isKindOfClass:[NSNumber class]]) patch[@"age"] = @([patch[@"age"] integerValue]);
+	if ([patch[@"weight"] isKindOfClass:[NSNumber class]]) patch[@"weight"] = @(FGDbl(patch[@"weight"]) * 1000.0);
+	if ([patch[@"age"] isKindOfClass:[NSNumber class]]) patch[@"age"] = @(FGInt(patch[@"age"]));
 	[FGAPI patchMyProfile:patch completion:^(id json, NSInteger s, NSError *e) {
 		if (e) { [FGUtil alert:self title:L(@"Not saved") message:e.localizedDescription]; return; }
 		[self.navigationController popViewControllerAnimated:YES];
@@ -359,9 +359,9 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 
 - (void)load {
 	[FGAPI myProfile:^(id json, NSInteger s, NSError *e) {
-		NSDictionary *p = [[FGUtil value:json path:@"profiles"] firstObject];
+		NSDictionary *p = FGDicts([FGUtil value:json path:@"profiles"]).firstObject;
 		self.hashes = [NSMutableArray array];
-		for (NSDictionary *m in p[@"medias"]) {
+		for (NSDictionary *m in FGDicts(p[@"medias"])) {
 			NSString *h = [FGUtil str:m[@"mediaHash"]];
 			if (h.length) [self.hashes addObject:h];
 		}
@@ -429,7 +429,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	self.title = L(@"Uploading…");
 	[FGAPI uploadProfilePhoto:UIImageJPEGRepresentation(FGScaled(image, 1600), 0.88) completion:^(id json, NSInteger s, NSError *e) {
 		self.title = L(@"My photos");
-		NSString *hash = [FGUtil str:[[FGUtil value:json path:@"imageSizes"] firstObject][@"mediaHash"]];
+		NSString *hash = [FGUtil str:FGDicts([FGUtil value:json path:@"imageSizes"]).firstObject[@"mediaHash"]];
 		if (e || !hash.length) { [FGUtil alert:self title:L(@"Upload failed") message:e.localizedDescription]; return; }
 		[self.hashes addObject:hash];
 		[self commit];
@@ -463,7 +463,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 - (void)load {
 	[FGAPI myAlbums:^(id json, NSInteger s, NSError *e) {
 		NSArray *list = [FGUtil value:json path:@"albums"];
-		self.albums = [list isKindOfClass:[NSArray class]] ? list : @[];
+		self.albums = FGDicts(list);
 		[self.tableView reloadData];
 	}];
 }
@@ -493,7 +493,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	NSString *name = [FGUtil str:album[@"albumName"]];
 	cell.textLabel.text = name.length ? name : L(@"Untitled album");
 	NSArray *content = album[@"content"];
-	NSInteger count = [content isKindOfClass:[NSArray class]] ? content.count : [album[@"contentCount"] integerValue];
+	NSInteger count = [content isKindOfClass:[NSArray class]] ? content.count : FGAlbumCount(album[@"contentCount"]);
 	cell.detailTextLabel.text = [NSString stringWithFormat:L(@"%ld items · shared with %@"), (long)count, album[@"sharedCount"] ?: @0];
 	cell.accessoryType = self.shareTarget ? UITableViewCellAccessoryNone : UITableViewCellAccessoryDisclosureIndicator;
 	return cell;
@@ -590,7 +590,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 - (void)load {
 	FGJSONBlock done = ^(id json, NSInteger s, NSError *e) {
 		NSArray *content = [FGUtil value:json path:@"content"];
-		self.content = [content isKindOfClass:[NSArray class]] ? content : @[];
+		self.content = FGDicts(content);
 		if (e) self.empty.text = s == 403 ? L(@"This album is no longer shared with you.") : e.localizedDescription;
 		else self.empty.text = self.content.count ? nil : L(@"Empty album.");
 		[self.collectionView reloadData];

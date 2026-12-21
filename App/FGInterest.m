@@ -64,13 +64,13 @@ static UITableViewCell *FGPersonCell(UITableView *tv) {
 
 - (void)reload {
 	[FGAPI taps:^(id json, NSInteger s, NSError *e) {
-		self.taps = [FGUtil value:json path:@"profiles"] ?: @[];
+		self.taps = FGDicts([FGUtil value:json path:@"profiles"]);
 		if (self.view.window) [[FGNotifier shared] markTapsSeen];
 		[self.refreshControl endRefreshing];
 		[self.tableView reloadData];
 	}];
 	[FGAPI views:^(id json, NSInteger s, NSError *e) {
-		NSArray *profiles = [FGUtil value:json path:@"profiles"] ?: @[];
+		NSArray *profiles = FGDicts([FGUtil value:json path:@"profiles"]);
 		self.views = profiles;
 		NSArray *previews = [FGUtil value:json path:@"previews"];
 		self.viewsNote = [previews isKindOfClass:[NSArray class]] && previews.count && !profiles.count
@@ -100,14 +100,14 @@ static UITableViewCell *FGPersonCell(UITableView *tv) {
 		// Tap types: 0 friendly, 1 hot, 2 looking (3 = none).
 		NSArray *kinds = @[[@"👋 " stringByAppendingString:L(@"Friendly")], [@"🔥 " stringByAppendingString:L(@"Hot")], [@"😈 " stringByAppendingString:L(@"Looking")]];
 		id raw = p[@"tapType"];
-		NSInteger t = [raw respondsToSelector:@selector(integerValue)] ? [raw integerValue] : -1;
+		NSInteger t = [raw respondsToSelector:@selector(integerValue)] ? FGInt(raw) : -1;
 		NSString *kind = (t >= 0 && t < (NSInteger)kinds.count) ? kinds[t] : @"Tap";
 		cell.textLabel.text = [NSString stringWithFormat:@"%@ — %@", kind, cell.textLabel.text];
-		if ([p[@"isMutual"] boolValue]) [detail addObject:@"mutual"];
+		if (FGFlag(p[@"isMutual"])) [detail addObject:@"mutual"];
 		[detail addObject:[FGUtil agoText:p[@"timestamp"]]];
 	} else {
 		[detail addObject:[NSString stringWithFormat:L(@"Viewed %@ ago"), [FGUtil agoText:p[@"lastViewed"]]]];
-		if ([p[@"viewedCount"] integerValue] > 1) [detail addObject:[NSString stringWithFormat:L(@"%@ times"), p[@"viewedCount"]]];
+		if (FGInt(p[@"viewedCount"]) > 1) [detail addObject:[NSString stringWithFormat:L(@"%@ times"), p[@"viewedCount"]]];
 	}
 	NSString *dist = [FGUtil distanceText:p[@"distance"]];
 	if (dist.length) [detail addObject:dist];
@@ -155,7 +155,7 @@ static UITableViewCell *FGPersonCell(UITableView *tv) {
 	[FGAPI rightNowFeed:^(id json, NSInteger s, NSError *e) {
 		[self.refreshControl endRefreshing];
 		NSMutableArray *posts = [NSMutableArray array];
-		for (NSDictionary *item in [FGUtil value:json path:@"items"]) {
+		for (NSDictionary *item in FGDicts([FGUtil value:json path:@"items"])) {
 			NSString *type = [FGUtil str:item[@"type"]];
 			if ([type containsString:@"post"] && ![type containsString:@"locked"] && [item[@"data"] isKindOfClass:[NSDictionary class]]) {
 				[posts addObject:item[@"data"]];
@@ -189,7 +189,7 @@ static UITableViewCell *FGPersonCell(UITableView *tv) {
 	NSMutableArray *meta = [NSMutableArray array];
 	NSString *dist = [FGUtil distanceText:post[@"distance"] ?: profile[@"distance"]];
 	if (dist.length) [meta addObject:dist];
-	if (post[@"hosting"] && [post[@"hosting"] boolValue]) [meta addObject:@"can host"];
+	if (post[@"hosting"] && FGFlag(post[@"hosting"])) [meta addObject:@"can host"];
 	if (post[@"posted"]) [meta addObject:[FGUtil agoText:post[@"posted"]]];
 	if (meta.count) [detail addObject:[meta componentsJoinedByString:@" · "]];
 	cell.detailTextLabel.text = [detail componentsJoinedByString:@"\n"];
@@ -224,17 +224,17 @@ static UITableViewCell *FGPersonCell(UITableView *tv) {
 	[FGAPI blocks:^(id json, NSInteger s, NSError *e) {
 		// {"blocking": [{profileId, blockedTime}]}, newest first.
 		NSArray *list = [FGUtil value:json path:@"blocking"];
-		NSArray *sorted = [list isKindOfClass:[NSArray class]] ? [list sortedArrayUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
-			return [b[@"blockedTime"] doubleValue] < [a[@"blockedTime"] doubleValue] ? NSOrderedAscending : NSOrderedDescending;
-		}] : @[];
+		NSArray *sorted = [FGDicts(list) sortedArrayUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+			return FGDbl(b[@"blockedTime"]) < FGDbl(a[@"blockedTime"]) ? NSOrderedAscending : NSOrderedDescending;
+		}];
 		self.profiles = [sorted mutableCopy];
 		if (e) [FGUtil alert:self title:L(@"Could not load the list") message:e.localizedDescription];
 		[self.tableView reloadData];
 		NSMutableArray *ids = [NSMutableArray array];
-		for (NSDictionary *b in sorted) [ids addObject:[FGUtil str:b[@"profileId"]]];
+		for (NSDictionary *b in FGDicts(sorted)) [ids addObject:[FGUtil str:b[@"profileId"]]];
 		for (NSUInteger i = 0; i < ids.count; i += 30) {
 			[FGAPI profiles:[ids subarrayWithRange:NSMakeRange(i, MIN((NSUInteger)30, ids.count - i))] completion:^(id pj, NSInteger ps, NSError *pe) {
-				for (NSDictionary *p in [FGUtil value:pj path:@"profiles"]) self.details[[FGUtil str:p[@"profileId"]]] = p;
+				for (NSDictionary *p in FGDicts([FGUtil value:pj path:@"profiles"])) self.details[[FGUtil str:p[@"profileId"]]] = p;
 				[self.tableView reloadData];
 			}];
 		}
@@ -255,7 +255,7 @@ static UITableViewCell *FGPersonCell(UITableView *tv) {
 	NSDictionary *p = self.details[pid];
 	NSString *name = [FGUtil str:p[@"displayName"]];
 	cell.textLabel.text = name.length && ![name isEqualToString:@"4"] ? name : L(@"Blocked profile");
-	NSString *hash = [FGUtil str:[[p[@"medias"] firstObject] valueForKey:@"mediaHash"]];
+	NSString *hash = [FGUtil str:FGDicts(p[@"medias"]).firstObject[@"mediaHash"]];
 	[cell.imageView fg_setURL:hash.length ? [FGUtil thumbURL:hash] : nil placeholder:FGAvatarPlaceholder()];
 	cell.detailTextLabel.text = [NSString stringWithFormat:L(@"ID %@ · blocked %@ ago"), pid, [FGUtil agoText:b[@"blockedTime"]]];
 	return cell;
@@ -264,11 +264,12 @@ static UITableViewCell *FGPersonCell(UITableView *tv) {
 - (NSString *)tableView:(UITableView *)tableView titleForDeleteConfirmationButtonForRowAtIndexPath:(NSIndexPath *)indexPath { return @"Unblock"; }
 
 - (void)tableView:(UITableView *)tableView commitEditingStyle:(UITableViewCellEditingStyle)style forRowAtIndexPath:(NSIndexPath *)indexPath {
-	NSString *pid = [FGUtil str:self.profiles[indexPath.row][@"profileId"]];
+	NSDictionary *blocked = self.profiles[indexPath.row];
+	NSString *pid = [FGUtil str:blocked[@"profileId"]];
 	[FGAPI block:pid on:NO completion:^(id j, NSInteger s, NSError *e) {
 		if (e) { [FGUtil alert:self title:L(@"Failed") message:e.localizedDescription]; return; }
-		[self.profiles removeObjectAtIndex:indexPath.row];
-		[self.tableView deleteRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationAutomatic];
+		[self.profiles removeObject:blocked];
+		[self.tableView reloadData];
 	}];
 }
 
@@ -297,7 +298,7 @@ static UITableViewCell *FGPersonCell(UITableView *tv) {
 	[FGAPI albumsSharedWithMe:^(id json, NSInteger s, NSError *e) {
 		[self.refreshControl endRefreshing];
 		NSArray *list = [FGUtil value:json path:@"sharedAlbums"];
-		self.albums = [list isKindOfClass:[NSArray class]] ? [list mutableCopy] : [NSMutableArray array];
+		self.albums = [FGDicts(list) mutableCopy];
 		self.note = e ? e.localizedDescription : (self.albums.count ? L(@"Swipe left to remove an album from your list.") : L(@"Nobody has shared an album with you."));
 		[self.tableView reloadData];
 	}];
@@ -319,12 +320,12 @@ static UITableViewCell *FGPersonCell(UITableView *tv) {
 	cell.textLabel.text = [NSString stringWithFormat:@"%@%@", owner.length ? owner : L(@"Someone"),
 		name.length ? [@" — " stringByAppendingString:name] : @""];
 	NSMutableArray *detail = [NSMutableArray array];
-	NSInteger photos = [a[@"imageCount"] integerValue], videos = [a[@"videoCount"] integerValue];
+	NSInteger photos = FGInt(a[@"imageCount"]), videos = FGInt(a[@"videoCount"]);
 	if (photos) [detail addObject:[NSString stringWithFormat:L(@"%ld photo%@"), (long)photos, photos > 1 ? @"s" : @""]];
 	if (videos) [detail addObject:[NSString stringWithFormat:L(@"%ld video%@"), (long)videos, videos > 1 ? @"s" : @""]];
-	if ([a[@"hasUnseenContent"] boolValue]) [detail addObject:@"new"];
-	if (a[@"expiresAt"]) [detail addObject:[NSString stringWithFormat:L(@"expires in %@"), [FGUtil agoText:@(2 * [[NSDate date] timeIntervalSince1970] * 1000 - [a[@"expiresAt"] doubleValue])]]];
-	if (a[@"albumViewable"] && ![a[@"albumViewable"] boolValue]) [detail addObject:@"not viewable"];
+	if (FGFlag(a[@"hasUnseenContent"])) [detail addObject:@"new"];
+	if (a[@"expiresAt"]) [detail addObject:[NSString stringWithFormat:L(@"expires in %@"), [FGUtil agoText:@(2 * [[NSDate date] timeIntervalSince1970] * 1000 - FGDbl(a[@"expiresAt"]))]]];
+	if (a[@"albumViewable"] && !FGFlag(a[@"albumViewable"])) [detail addObject:@"not viewable"];
 	cell.detailTextLabel.text = [detail componentsJoinedByString:@" · "];
 	return cell;
 }
@@ -346,8 +347,8 @@ static UITableViewCell *FGPersonCell(UITableView *tv) {
 		handler:^(UITableViewRowAction *x, NSIndexPath *ip) {
 		[FGAPI removeShareFromMe:albumId completion:^(id j, NSInteger s, NSError *e) {
 			if (e && s != 403) { [FGUtil alert:self title:L(@"Failed") message:e.localizedDescription]; return; }
-			[self.albums removeObjectAtIndex:ip.row];
-			[self.tableView deleteRowsAtIndexPaths:@[ip] withRowAnimation:UITableViewRowAnimationAutomatic];
+			[self.albums removeObject:a];
+			[self.tableView reloadData];
 		}];
 	}];
 	UITableViewRowAction *profile = [UITableViewRowAction rowActionWithStyle:UITableViewRowActionStyleNormal title:L(@"Profile")

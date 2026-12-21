@@ -56,6 +56,16 @@ extern NSString *const FGInboxChangedNotification;
 + (NSString *)str:(nullable id)value;
 @end
 
+// Values read from Grindr's answers, whatever their type: a field that turns
+// out to be an object instead of a number must not crash the app.
+static inline long long FGInt(id _Nullable v) { return [v isKindOfClass:[NSNumber class]] || [v isKindOfClass:[NSString class]] ? [v longLongValue] : 0; }
+static inline double FGDbl(id _Nullable v) { return [v isKindOfClass:[NSNumber class]] || [v isKindOfClass:[NSString class]] ? [v doubleValue] : 0; }
+static inline BOOL FGFlag(id _Nullable v) { return [v isKindOfClass:[NSNumber class]] || [v isKindOfClass:[NSString class]] ? [v boolValue] : NO; }
+// The dictionaries of a list; an empty list for anything else.
+NSArray<NSDictionary *> *FGDicts(id _Nullable list);
+// contentCount is {imageCount, videoCount} on shared albums, a number elsewhere.
+NSInteger FGAlbumCount(id _Nullable contentCount);
+
 #pragma mark - Core bridge
 
 @interface FGCore : NSObject

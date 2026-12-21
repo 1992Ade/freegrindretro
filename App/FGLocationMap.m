@@ -180,9 +180,9 @@
 		}
 		// Fall back on Grindr's own place search.
 		[FGAPI placesSearch:searchBar.text completion:^(id json, NSInteger s, NSError *e) {
-			NSDictionary *p = [[FGUtil value:json path:@"places"] firstObject];
+			NSDictionary *p = FGDicts([FGUtil value:json path:@"places"]).firstObject;
 			if (![p isKindOfClass:[NSDictionary class]]) { [FGUtil alert:self title:L(@"Nothing found") message:nil]; return; }
-			[self showPlace:CLLocationCoordinate2DMake([p[@"lat"] doubleValue], [p[@"lon"] doubleValue]) name:[FGUtil str:p[@"name"]]];
+			[self showPlace:CLLocationCoordinate2DMake(FGDbl(p[@"lat"]), FGDbl(p[@"lon"])) name:[FGUtil str:p[@"name"]]];
 		}];
 	}];
 }
@@ -209,9 +209,9 @@
 	NSArray *places = self.places;
 	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Saved places")
 		message:places.count ? nil : L(@"Places you move to are saved here.") preferredStyle:UIAlertControllerStyleActionSheet];
-	for (NSDictionary *p in places) {
+	for (NSDictionary *p in FGDicts(places)) {
 		[a addAction:[UIAlertAction actionWithTitle:p[@"name"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-			[self showPlace:CLLocationCoordinate2DMake([p[@"lat"] doubleValue], [p[@"lon"] doubleValue]) name:p[@"name"]];
+			[self showPlace:CLLocationCoordinate2DMake(FGDbl(p[@"lat"]), FGDbl(p[@"lon"])) name:p[@"name"]];
 		}]];
 	}
 	if (places.count) {

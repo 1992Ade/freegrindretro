@@ -60,7 +60,7 @@
 	BOOL online = [FGUtil isOnline:p[@"onlineUntil"]];
 	self.dot.hidden = !online;
 	self.name.frame = CGRectMake(online ? 18 : 6, self.name.frame.origin.y, self.bounds.size.width - 22, 18);
-	NSInteger unread = [p[@"unreadCount"] integerValue];
+	NSInteger unread = FGInt(p[@"unreadCount"]);
 	self.badge.hidden = unread == 0;
 	self.badge.text = [NSString stringWithFormat:@"%ld", (long)unread];
 }
@@ -207,7 +207,7 @@
 			return;
 		}
 		if (reset) [self.profiles removeAllObjects];
-		for (NSDictionary *item in [FGUtil value:json path:@"items"]) {
+		for (NSDictionary *item in FGDicts([FGUtil value:json path:@"items"])) {
 			NSString *type = item[@"type"];
 			NSDictionary *data = item[@"data"];
 			if (![data isKindOfClass:[NSDictionary class]]) continue;
@@ -216,7 +216,7 @@
 			[self.profiles addObject:data];
 		}
 		id next = [FGUtil value:json path:@"nextPage"];
-		self.nextPage = [next isKindOfClass:[NSNumber class]] ? [next integerValue] : 0;
+		self.nextPage = [next isKindOfClass:[NSNumber class]] ? FGInt(next) : 0;
 		self.empty.text = L(@"Nobody around with these filters.");
 		self.empty.hidden = self.profiles.count > 0;
 		[self.grid reloadData];
@@ -322,7 +322,7 @@
 	[FGAPI genders:^(id json, NSInteger s, NSError *e) {
 		NSMutableArray *opts = [NSMutableArray array];
 		NSArray *list = [json isKindOfClass:[NSArray class]] ? json : [FGUtil value:json path:@"genders"];
-		for (NSDictionary *g in list) {
+		for (NSDictionary *g in FGDicts(list)) {
 			if (![g isKindOfClass:[NSDictionary class]] || !g[@"genderId"]) continue;
 			NSString *label = [FGUtil str:g[@"genderPlural"]].length ? [FGUtil str:g[@"genderPlural"]] : [FGUtil str:g[@"gender"]];
 			[opts addObject:@[g[@"genderId"], label]];
@@ -506,7 +506,7 @@
 
 - (void)load {
 	[FGAPI profile:self.profileId completion:^(id json, NSInteger status, NSError *error) {
-		NSDictionary *p = [[FGUtil value:json path:@"profiles"] firstObject];
+		NSDictionary *p = FGDicts([FGUtil value:json path:@"profiles"]).firstObject;
 		if (error || ![p isKindOfClass:[NSDictionary class]]) {
 			[FGUtil alert:self title:L(@"Profile unavailable") message:error.localizedDescription];
 			return;
@@ -515,13 +515,13 @@
 		if ([name isEqualToString:@"4"]) { [self showBlocked]; return; }   // blocked (Open Grind's convention)
 		if ([name isEqualToString:@"3"]) { [FGUtil alert:self title:L(@"Profile unavailable") message:nil]; return; }
 		self.profile = p;
-		self.favorite = [p[@"isFavorite"] boolValue];
+		self.favorite = FGFlag(p[@"isFavorite"]);
 		[self render];
 	}];
 	if (self.isMe) return;
 	[FGAPI sharedAlbumsOf:self.profileId completion:^(id json, NSInteger status, NSError *error) {
 		NSArray *albums = [FGUtil value:json path:@"albums"];
-		self.albums = [albums isKindOfClass:[NSArray class]] ? albums : @[];
+		self.albums = FGDicts(albums);
 		if (self.profile) [self render];
 	}];
 }
@@ -539,7 +539,7 @@
 	NSDictionary *p = self.profile;
 	self.title = [FGUtil str:p[@"displayName"]];
 	NSMutableArray *hashes = [NSMutableArray array];
-	for (NSDictionary *m in p[@"medias"]) {
+	for (NSDictionary *m in FGDicts(p[@"medias"])) {
 		NSString *h = [FGUtil str:m[@"mediaHash"]];
 		if (h.length) [hashes addObject:h];
 	}
@@ -611,8 +611,8 @@
 	if (about.length) [self.stack addArrangedSubview:[self line:about size:15 color:[FGTheme text]]];
 
 	NSMutableArray *facts = [NSMutableArray array];
-	if ([p[@"height"] doubleValue] > 0) [facts addObject:[NSString stringWithFormat:L(@"Height: %.0f cm"), [p[@"height"] doubleValue]]];
-	if ([p[@"weight"] doubleValue] > 0) [facts addObject:[NSString stringWithFormat:L(@"Weight: %.0f kg"), [p[@"weight"] doubleValue] / 1000.0]];
+	if (FGDbl(p[@"height"]) > 0) [facts addObject:[NSString stringWithFormat:L(@"Height: %.0f cm"), FGDbl(p[@"height"])]];
+	if (FGDbl(p[@"weight"]) > 0) [facts addObject:[NSString stringWithFormat:L(@"Weight: %.0f kg"), FGDbl(p[@"weight"]) / 1000.0]];
 	NSArray *tags = p[@"profileTags"];
 	if ([tags isKindOfClass:[NSArray class]] && tags.count) [facts addObject:[@"Tags: " stringByAppendingString:[tags componentsJoinedByString:@", "]]];
 	if ([p[@"rightNow"] isKindOfClass:[NSString class]] && ![p[@"rightNow"] isEqualToString:@"NOT_ACTIVE"]) [facts addObject:@"Right Now active"];
@@ -623,10 +623,10 @@
 		h.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
 		[self.stack addArrangedSubview:h];
 		NSInteger i = 0;
-		for (NSDictionary *album in self.albums) {
+		for (NSDictionary *album in FGDicts(self.albums)) {
 			NSString *label = [FGUtil str:album[@"albumName"]];
 			if (!label.length) label = @"Album";
-			NSInteger count = [album[@"contentCount"] integerValue];
+			NSInteger count = FGAlbumCount(album[@"contentCount"]);
 			if (count) label = [label stringByAppendingFormat:@" (%ld)", (long)count];
 			UIButton *b = [FGTheme secondaryButton:label];
 			b.tag = i++;
@@ -714,7 +714,7 @@
 		[a addAction:[UIAlertAction actionWithTitle:types[i] style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
 			[FGAPI sendTap:self.profileId type:(NSInteger)i completion:^(id json, NSInteger s, NSError *e) {
 				if (e) [FGUtil alert:self title:L(@"Tap failed") message:e.localizedDescription];
-				else [FGUtil alert:self title:[json[@"isMutual"] boolValue] ? L(@"It's mutual!") : L(@"Tap sent") message:nil];
+				else [FGUtil alert:self title:FGFlag(json[@"isMutual"]) ? L(@"It's mutual!") : L(@"Tap sent") message:nil];
 			}];
 		}]];
 	}

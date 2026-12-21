@@ -167,7 +167,7 @@ static char FGURLKey;
 }
 
 - (void)refresh:(void (^)(NSString *))completion {
-	if (self.manual) { completion(self.geohash); return; }
+	if (self.manual) { if (completion) completion(self.geohash); return; }
 	if (completion) [self.pending addObject:[completion copy]];
 	CLAuthorizationStatus status = [CLLocationManager authorizationStatus];
 	if (status == kCLAuthorizationStatusNotDetermined) {
@@ -277,8 +277,8 @@ static NSString *FGQuery(NSDictionary *params) {
 + (void)inboxPage:(NSInteger)page filters:(NSDictionary *)filters completion:(FGJSONBlock)completion {
 	NSDictionary *body = nil;
 	if (filters.count) {
-		body = @{@"unreadOnly": @([filters[@"unreadOnly"] boolValue]), @"favoritesOnly": @([filters[@"favoritesOnly"] boolValue]),
-			@"rightNowOnly": @([filters[@"rightNowOnly"] boolValue]), @"onlineNowOnly": @([filters[@"onlineNowOnly"] boolValue]),
+		body = @{@"unreadOnly": @(FGFlag(filters[@"unreadOnly"])), @"favoritesOnly": @(FGFlag(filters[@"favoritesOnly"])),
+			@"rightNowOnly": @(FGFlag(filters[@"rightNowOnly"])), @"onlineNowOnly": @(FGFlag(filters[@"onlineNowOnly"])),
 			@"distanceMeters": [NSNull null], @"positions": @[]};
 	}
 	FGReq(@"POST", [NSString stringWithFormat:@"/v4/inbox?page=%ld", (long)page], body, completion);
@@ -701,8 +701,8 @@ static NSString *FGQuery(NSDictionary *params) {
 	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
 	double seen = [d doubleForKey:@"fg.taps.seenAt"];
 	NSInteger fresh = 0;
-	for (NSDictionary *t in taps) {
-		if ([t isKindOfClass:[NSDictionary class]] && [t[@"timestamp"] doubleValue] > seen) fresh++;
+	for (NSDictionary *t in FGDicts(taps)) {
+		if ([t isKindOfClass:[NSDictionary class]] && FGDbl(t[@"timestamp"]) > seen) fresh++;
 	}
 	[d setInteger:fresh forKey:@"fg.badge.taps"];
 	[self refreshBadge];
@@ -723,16 +723,16 @@ static NSString *FGQuery(NSDictionary *params) {
 		NSDictionary *seen = [d dictionaryForKey:@"fg.notify.seen"] ?: @{};
 		NSMutableDictionary *next = [seen mutableCopy];
 		NSInteger unreadTotal = 0, fresh = 0;
-		for (NSDictionary *entry in [FGUtil value:json path:@"entries"]) {
+		for (NSDictionary *entry in FGDicts([FGUtil value:json path:@"entries"])) {
 			NSDictionary *data = entry[@"data"];
 			NSString *cid = [FGUtil str:data[@"conversationId"]];
-			NSInteger unread = [data[@"unreadCount"] integerValue];
+			NSInteger unread = FGInt(data[@"unreadCount"]);
 			NSNumber *activity = data[@"lastActivityTimestamp"];
 			if (!cid.length) continue;
-			if ([activity doubleValue] > [next[cid] doubleValue]) next[cid] = activity;
+			if (FGDbl(activity) > [next[cid] doubleValue]) next[cid] = activity;
 			unreadTotal += unread;
-			if (unread > 0 && [data[@"muted"] boolValue] == NO &&
-				[activity doubleValue] > [seen[cid] doubleValue]) {
+			if (unread > 0 && FGFlag(data[@"muted"]) == NO &&
+				FGDbl(activity) > [seen[cid] doubleValue]) {
 				fresh++;
 				UNMutableNotificationContent *content = [UNMutableNotificationContent new];
 				content.title = [FGUtil str:data[@"name"]].length ? [FGUtil str:data[@"name"]] : L(@"Free Grind Retro");

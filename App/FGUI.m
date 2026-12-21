@@ -325,7 +325,7 @@ static UIView *FGLockCover;
 	[FGAPI drawer:^(id json, NSInteger s, NSError *e) {
 		NSArray *list = [json isKindOfClass:[NSArray class]] ? json : [FGUtil value:json path:@"media"];
 		NSMutableArray *images = [NSMutableArray array];
-		for (NSDictionary *m in list) {
+		for (NSDictionary *m in FGDicts(list)) {
 			if ([m isKindOfClass:[NSDictionary class]] && ![[FGUtil str:m[@"contentType"]] hasPrefix:@"video"]) [images addObject:m];
 		}
 		self.media = images;
@@ -451,10 +451,10 @@ static UIView *FGLockCover;
 	self.profiles = [NSMutableDictionary dictionary];
 	[FGAPI hidden:^(id json, NSInteger s, NSError *e) {
 		self.ids = [NSMutableArray array];
-		for (NSDictionary *h in [FGUtil value:json path:@"hides"]) [self.ids addObject:[FGUtil str:h[@"profileId"]]];
+		for (NSDictionary *h in FGDicts([FGUtil value:json path:@"hides"])) [self.ids addObject:[FGUtil str:h[@"profileId"]]];
 		[self.tableView reloadData];
 		[FGAPI profiles:self.ids completion:^(id pj, NSInteger ps, NSError *pe) {
-			for (NSDictionary *p in [FGUtil value:pj path:@"profiles"]) self.profiles[[FGUtil str:p[@"profileId"]]] = p;
+			for (NSDictionary *p in FGDicts([FGUtil value:pj path:@"profiles"])) self.profiles[[FGUtil str:p[@"profileId"]]] = p;
 			[self.tableView reloadData];
 		}];
 	}];
@@ -488,10 +488,11 @@ static UIView *FGLockCover;
 - (NSString *)tableView:(UITableView *)tableView titleForDeleteConfirmationButtonForRowAtIndexPath:(NSIndexPath *)indexPath { return @"Unhide"; }
 
 - (void)tableView:(UITableView *)tableView commitEditingStyle:(UITableViewCellEditingStyle)style forRowAtIndexPath:(NSIndexPath *)indexPath {
-	[FGAPI hide:self.ids[indexPath.row] on:NO completion:^(id j, NSInteger s, NSError *e) {
+	NSString *pid = self.ids[indexPath.row];
+	[FGAPI hide:pid on:NO completion:^(id j, NSInteger s, NSError *e) {
 		if (e) { [FGUtil alert:self title:L(@"Failed") message:e.localizedDescription]; return; }
-		[self.ids removeObjectAtIndex:indexPath.row];
-		[self.tableView deleteRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationAutomatic];
+		[self.ids removeObject:pid];
+		[self.tableView reloadData];
 	}];
 }
 

@@ -145,7 +145,7 @@
 	if (!items.count) return;
 	dispatch_group_t group = dispatch_group_create();
 	__block NSInteger failures = 0;
-	for (NSDictionary *d in items) {
+	for (NSDictionary *d in FGDicts(items)) {
 		dispatch_group_enter(group);
 		action([FGUtil str:d[@"conversationId"]], ^(id j, NSInteger s, NSError *e) {
 			if (e) failures++;
@@ -185,7 +185,7 @@
 		[FGAPI albumsSharedWithMe:^(id json, NSInteger s, NSError *e) {
 			[self.refreshControl endRefreshing];
 			NSArray *list = [FGUtil value:json path:@"sharedAlbums"];
-			self.albums = [list isKindOfClass:[NSArray class]] ? [list mutableCopy] : [NSMutableArray array];
+			self.albums = [FGDicts(list) mutableCopy];
 			[self.tableView reloadData];
 		}];
 		return;
@@ -206,16 +206,16 @@
 		if (error) return;
 		if (reset) [self.entries removeAllObjects];
 		NSInteger unread = 0;
-		for (NSDictionary *e in [FGUtil value:json path:@"entries"]) {
+		for (NSDictionary *e in FGDicts([FGUtil value:json path:@"entries"])) {
 			if ([e[@"data"] isKindOfClass:[NSDictionary class]]) {
 				[self.entries addObject:e[@"data"]];
-				NSDictionary *other = [e[@"data"][@"participants"] firstObject];
+				NSDictionary *other = FGDicts(e[@"data"][@"participants"]).firstObject;
 				[[FGNotifier shared] rememberName:[FGUtil str:e[@"data"][@"name"]] forProfile:[FGUtil str:other[@"profileId"]]];
-				unread += [e[@"data"][@"unreadCount"] integerValue];
+				unread += FGInt(e[@"data"][@"unreadCount"]);
 			}
 		}
 		id next = [FGUtil value:json path:@"nextPage"];
-		self.nextPage = [next isKindOfClass:[NSNumber class]] ? [next integerValue] : 0;
+		self.nextPage = [next isKindOfClass:[NSNumber class]] ? FGInt(next) : 0;
 		self.navigationController.tabBarItem.badgeValue = unread ? [NSString stringWithFormat:@"%ld", (long)unread] : nil;
 		if (reset && !anyFilter) [[FGNotifier shared] setUnreadMessages:unread];
 		[self.tableView reloadData];
@@ -254,11 +254,11 @@
 	NSString *owner = [FGUtil str:[FGUtil value:a path:@"profile.name"]];
 	NSString *name = [FGUtil str:a[@"name"]];
 	cell.textLabel.text = [NSString stringWithFormat:@"%@%@", owner.length ? owner : L(@"Someone"), name.length ? [@" — " stringByAppendingString:name] : @""];
-	NSInteger photos = [a[@"imageCount"] integerValue], videos = [a[@"videoCount"] integerValue];
+	NSInteger photos = FGInt(a[@"imageCount"]), videos = FGInt(a[@"videoCount"]);
 	NSMutableArray *d = [NSMutableArray array];
 	if (photos) [d addObject:[NSString stringWithFormat:L(@"%ld photo%@"), (long)photos, photos > 1 ? @"s" : @""]];
 	if (videos) [d addObject:[NSString stringWithFormat:L(@"%ld video%@"), (long)videos, videos > 1 ? @"s" : @""]];
-	if ([a[@"hasUnseenContent"] boolValue]) [d addObject:@"new"];
+	if (FGFlag(a[@"hasUnseenContent"])) [d addObject:@"new"];
 	cell.detailTextLabel.text = [d componentsJoinedByString:@" · "];
 	static UIImage *ph;
 	if (!ph) { UIGraphicsBeginImageContextWithOptions(CGSizeMake(52, 52), YES, 0); [[FGTheme surface2] setFill]; UIRectFill(CGRectMake(0, 0, 52, 52)); ph = UIGraphicsGetImageFromCurrentImageContext(); UIGraphicsEndImageContext(); }
@@ -282,7 +282,7 @@
 		cell.selectedBackgroundView = sel;
 	}
 	NSDictionary *d = self.entries[indexPath.row];
-	NSDictionary *other = [d[@"participants"] firstObject];
+	NSDictionary *other = FGDicts(d[@"participants"]).firstObject;
 	NSString *hash = [FGUtil str:other[@"primaryMediaHash"]];
 	static UIImage *placeholder;
 	if (!placeholder) {
@@ -293,10 +293,10 @@
 	}
 	[cell.imageView fg_setURL:hash.length ? [FGUtil thumbURL:hash] : nil placeholder:placeholder];
 	NSString *name = [FGUtil str:d[@"name"]];
-	NSInteger unread = [d[@"unreadCount"] integerValue];
+	NSInteger unread = FGInt(d[@"unreadCount"]);
 	NSMutableString *title = [NSMutableString stringWithString:name.length ? name : @"Someone"];
-	if ([d[@"pinned"] boolValue]) [title insertString:@"📌 " atIndex:0];
-	if ([d[@"muted"] boolValue]) [title appendString:@" 🔕"];
+	if (FGFlag(d[@"pinned"])) [title insertString:@"📌 " atIndex:0];
+	if (FGFlag(d[@"muted"])) [title appendString:@" 🔕"];
 	if ([FGUtil isOnline:other[@"onlineUntil"]]) [title appendString:@" •"];
 	cell.textLabel.text = title;
 	cell.textLabel.font = [UIFont systemFontOfSize:16 weight:unread ? UIFontWeightBold : UIFontWeightRegular];
@@ -329,7 +329,7 @@
 		return;
 	}
 	NSDictionary *d = self.entries[indexPath.row];
-	NSDictionary *other = [d[@"participants"] firstObject];
+	NSDictionary *other = FGDicts(d[@"participants"]).firstObject;
 	FGChatViewController *vc = [[FGChatViewController alloc] initWithConversationId:[FGUtil str:d[@"conversationId"]]
 		profileId:[FGUtil str:other[@"profileId"]] name:[FGUtil str:d[@"name"]]];
 	[self.navigationController pushViewController:vc animated:YES];
@@ -341,8 +341,8 @@
 		return @[[UITableViewRowAction rowActionWithStyle:UITableViewRowActionStyleDestructive title:L(@"Remove") handler:^(UITableViewRowAction *x, NSIndexPath *ip) {
 			[FGAPI removeShareFromMe:[FGUtil str:a[@"albumId"]] completion:^(id j, NSInteger s, NSError *e) {
 				if (e && s != 403) { [FGUtil alert:self title:L(@"Failed") message:e.localizedDescription]; return; }
-				[self.albums removeObjectAtIndex:ip.row];
-				[self.tableView deleteRowsAtIndexPaths:@[ip] withRowAnimation:UITableViewRowAnimationAutomatic];
+				[self.albums removeObject:a];
+				[self.tableView reloadData];
 			}];
 		}]];
 	}
@@ -354,11 +354,11 @@
 	};
 	UITableViewRowAction *del = [UITableViewRowAction rowActionWithStyle:UITableViewRowActionStyleDestructive title:L(@"Delete")
 		handler:^(UITableViewRowAction *a, NSIndexPath *ip) { [FGAPI deleteConversation:cid completion:done]; }];
-	BOOL pinned = [d[@"pinned"] boolValue];
+	BOOL pinned = FGFlag(d[@"pinned"]);
 	UITableViewRowAction *pin = [UITableViewRowAction rowActionWithStyle:UITableViewRowActionStyleNormal title:pinned ? L(@"Unpin") : L(@"Pin")
 		handler:^(UITableViewRowAction *a, NSIndexPath *ip) { [FGAPI pinConversation:cid pinned:!pinned completion:done]; }];
 	pin.backgroundColor = [FGTheme border];
-	BOOL muted = [d[@"muted"] boolValue];
+	BOOL muted = FGFlag(d[@"muted"]);
 	UITableViewRowAction *mute = [UITableViewRowAction rowActionWithStyle:UITableViewRowActionStyleNormal title:muted ? L(@"Unmute") : L(@"Mute")
 		handler:^(UITableViewRowAction *a, NSIndexPath *ip) { [FGAPI muteConversation:cid muted:!muted completion:done]; }];
 	mute.backgroundColor = [FGTheme surface2];
@@ -547,16 +547,16 @@
 - (void)ingest:(NSArray *)list {
 	// API returns newest first; keep oldest first, deduplicated by messageId.
 	NSMutableDictionary *byId = [NSMutableDictionary dictionary];
-	for (NSDictionary *m in self.messages) byId[[FGUtil str:m[@"messageId"]]] = m;
-	for (NSDictionary *m in list) {
+	for (NSDictionary *m in FGDicts(self.messages)) byId[[FGUtil str:m[@"messageId"]]] = m;
+	for (NSDictionary *m in FGDicts(list)) {
 		if (![m isKindOfClass:[NSDictionary class]]) continue;
 		NSString *mid = [FGUtil str:m[@"messageId"]];
 		if (!mid.length) continue;
 		byId[mid] = m;
 	}
 	NSArray *sorted = [byId.allValues sortedArrayUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
-		double ta = [a[@"timestamp"] respondsToSelector:@selector(doubleValue)] ? [a[@"timestamp"] doubleValue] : 0;
-		double tb = [b[@"timestamp"] respondsToSelector:@selector(doubleValue)] ? [b[@"timestamp"] doubleValue] : 0;
+		double ta = [a[@"timestamp"] respondsToSelector:@selector(doubleValue)] ? FGDbl(a[@"timestamp"]) : 0;
+		double tb = [b[@"timestamp"] respondsToSelector:@selector(doubleValue)] ? FGDbl(b[@"timestamp"]) : 0;
 		return ta < tb ? NSOrderedAscending : ta > tb ? NSOrderedDescending : NSOrderedSame;
 	}];
 	[self.messages setArray:sorted];
@@ -755,14 +755,14 @@
 - (NSString *)textFor:(NSDictionary *)m {
 	NSString *type = [FGUtil str:m[@"type"]];
 	NSDictionary *b = [m[@"body"] isKindOfClass:[NSDictionary class]] ? m[@"body"] : @{};
-	if ([m[@"unsent"] boolValue] || [type isEqualToString:@"Retract"]) return @"Message unsent";
+	if (FGFlag(m[@"unsent"]) || [type isEqualToString:@"Retract"]) return @"Message unsent";
 	if ([type isEqualToString:@"Text"]) return [FGUtil str:b[@"text"]];
 	if ([type isEqualToString:@"ExpiringImage"]) {
 		NSString *url = [FGUtil str:b[@"url"]];
 		return url.length ? @"📷 View-once photo — tap to view" : @"📷 View-once photo (opened)";
 	}
 	if ([type hasPrefix:@"Album"] || [type hasPrefix:@"ExpiringAlbum"]) {
-		return [b[@"isViewable"] boolValue] == NO && b[@"isViewable"] ? @"🗂 Album (no longer shared)" : @"🗂 Album — tap to open";
+		return FGFlag(b[@"isViewable"]) == NO && b[@"isViewable"] ? @"🗂 Album (no longer shared)" : @"🗂 Album — tap to open";
 	}
 	if ([type isEqualToString:@"Location"]) return @"📍 Location — tap to open in Maps";
 	if ([type isEqualToString:@"Audio"]) return @"🎤 Voice message — tap to play";
@@ -777,7 +777,7 @@
 - (NSString *)imageFor:(NSDictionary *)m {
 	NSString *type = [FGUtil str:m[@"type"]];
 	NSDictionary *b = [m[@"body"] isKindOfClass:[NSDictionary class]] ? m[@"body"] : @{};
-	if ([m[@"unsent"] boolValue]) return nil;
+	if (FGFlag(m[@"unsent"])) return nil;
 	if ([type isEqualToString:@"Image"]) return [FGUtil str:b[@"url"]];
 	if ([type isEqualToString:@"Giphy"]) {
 		NSString *still = [FGUtil str:b[@"stillPath"]];
@@ -823,7 +823,7 @@
 
 	cell.bubble.backgroundColor = mine ? [FGTheme accent] : [FGTheme surface2];
 	cell.body.textColor = mine ? [FGTheme accentText] : [FGTheme text];
-	if ([m[@"unsent"] boolValue]) cell.body.textColor = mine ? [[FGTheme accentText] colorWithAlphaComponent:0.6] : [FGTheme muted];
+	if (FGFlag(m[@"unsent"])) cell.body.textColor = mine ? [[FGTheme accentText] colorWithAlphaComponent:0.6] : [FGTheme muted];
 
 	CGFloat bw;
 	if (image) {
@@ -862,7 +862,7 @@
 	NSDictionary *m = self.messages[indexPath.row];
 	NSString *type = [FGUtil str:m[@"type"]];
 	NSDictionary *b = [m[@"body"] isKindOfClass:[NSDictionary class]] ? m[@"body"] : @{};
-	if ([m[@"unsent"] boolValue]) return;
+	if (FGFlag(m[@"unsent"])) return;
 	if ([type isEqualToString:@"Image"]) {
 		// Ordinary chat photo: saving allowed (Free Grind feature).
 		[self presentViewController:[[FGPhotoViewer alloc] initWithURLs:@[[FGUtil str:b[@"url"]]] index:0 allowSave:YES] animated:YES completion:nil];
@@ -922,7 +922,7 @@
 			[FGAPI react:self.conversationId messageId:mid completion:^(id j, NSInteger s, NSError *e) { [self loadLatest]; }];
 		}]];
 	}
-	if (mine && ![m[@"unsent"] boolValue]) {
+	if (mine && !FGFlag(m[@"unsent"])) {
 		[a addAction:[UIAlertAction actionWithTitle:L(@"Unsend for everyone") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
 			[FGAPI unsendMessage:self.conversationId messageId:mid completion:^(id j, NSInteger s, NSError *e) {
 				if (e) [FGUtil alert:self title:L(@"Failed") message:e.localizedDescription];

@@ -7,8 +7,10 @@
 
 @implementation FGAppDelegate
 
-// Recovery after crashes at launch: 2 in a row clear caches, 3 also put the
-// saved session aside (sign in again). The crash reason is shown once.
+// Recovery after crashes at launch: 2 in a row clear the caches and the
+// filters, 4 also put the saved session aside (sign in again). The chosen
+// location is kept: dropping it would send the real one to Grindr without
+// the user knowing. The crash reason is shown once.
 - (NSString *)recoverIfNeeded {
 	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
 	NSInteger unfinished = [d integerForKey:@"fg.unfinishedLaunches"] - 1;   // this launch already counted
@@ -16,7 +18,7 @@
 	NSString *dir = [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject
 		stringByAppendingPathComponent:@"FreeGrindRetro"];
 	NSMutableString *report = [NSMutableString string];
-	for (NSString *name in @[@"crash.txt", @"panic.txt"]) {
+	for (NSString *name in @[@"crash.txt", @"panic.txt", @"signal.txt"]) {
 		NSString *path = [dir stringByAppendingPathComponent:name];
 		NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
 		if (text.length) [report appendFormat:@"%@\n", text];
@@ -26,10 +28,10 @@
 		NSString *caches = [NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject
 			stringByAppendingPathComponent:@"fg-images"];
 		[fm removeItemAtPath:caches error:nil];
-		for (NSString *key in @[@"fg.notify.seen", @"fg.notify.lastMessage", @"fg.names"]) [d removeObjectForKey:key];
-		[report appendString:@"\n[Recovery] Image cache and notification state cleared."];
+		for (NSString *key in @[@"fg.notify.seen", @"fg.notify.lastMessage", @"fg.names", @"fg.filters", @"fg.inbox.filters"]) [d removeObjectForKey:key];
+		[report appendString:@"\n[Recovery] Image cache, notification state and filters cleared."];
 	}
-	if (unfinished >= 3) {
+	if (unfinished >= 4) {
 		for (NSString *name in @[@"session.json", @"signing.json"]) {
 			NSString *path = [dir stringByAppendingPathComponent:name];
 			[fm removeItemAtPath:[path stringByAppendingString:@".bak"] error:nil];
@@ -37,15 +39,15 @@
 		}
 		[report appendString:@"\n[Recovery] Saved session put aside: sign in again."];
 	}
-	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(10 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-		[d setInteger:0 forKey:@"fg.unfinishedLaunches"];
-	});
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(10 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self launchSurvived]; });
 	return report.length ? report : nil;
 }
 
+- (void)launchSurvived { [[NSUserDefaults standardUserDefaults] setInteger:0 forKey:@"fg.unfinishedLaunches"]; }
+
 - (void)showCrashReport:(NSString *)report {
 	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"The app crashed last time")
-		message:[@"Send this report so it can be fixed:\n\n" stringByAppendingString:report.length > 1500 ? [report substringToIndex:1500] : report]
+		message:[NSString stringWithFormat:@"%@\n\n%@", L(@"Send this report so it can be fixed:"), report.length > 1500 ? [report substringToIndex:1500] : report]
 		preferredStyle:UIAlertControllerStyleAlert];
 	[a addAction:[UIAlertAction actionWithTitle:L(@"Copy report") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
 		[UIPasteboard generalPasteboard].string = report;
@@ -56,6 +58,8 @@
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
 	NSString *report = [self recoverIfNeeded];
+	// Woken by iOS in the background: not a launch the user saw fail.
+	if (application.applicationState == UIApplicationStateBackground) [self launchSurvived];
 	[FGTheme apply];
 	self.window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
 	self.window.backgroundColor = [FGTheme background];
@@ -87,7 +91,7 @@
 	[FGAPI inboxPage:1 completion:^(id json, NSInteger s, NSError *e) {
 		if (e) return;
 		NSInteger unread = 0;
-		for (NSDictionary *entry in [FGUtil value:json path:@"entries"]) unread += [[FGUtil value:entry path:@"data.unreadCount"] integerValue];
+		for (NSDictionary *entry in FGDicts([FGUtil value:json path:@"entries"])) unread += FGInt([FGUtil value:entry path:@"data.unreadCount"]);
 		[[FGNotifier shared] setUnreadMessages:unread];
 	}];
 	[[FGLocation shared] refresh:nil];
@@ -188,7 +192,10 @@
 	[[FGNotifier shared] resetBadge];
 }
 
+- (void)applicationWillTerminate:(UIApplication *)application { [self launchSurvived]; }
+
 - (void)applicationDidEnterBackground:(UIApplication *)application {
+	[self launchSurvived];   // left by the user before the 10 seconds: not a crash
 	[[FGNotifier shared] enterBackground];
 	if ([FGNotifier shared].realtime) return;   // stays connected, see FGNotifier
 	// Keep the socket a little while so a reply in progress still arrives.
@@ -317,7 +324,7 @@
 
 - (void)handle:(NSDictionary *)result {
 	[self busy:NO];
-	if ([result[@"ok"] boolValue]) {
+	if (FGFlag(result[@"ok"])) {
 		[(FGAppDelegate *)[UIApplication sharedApplication].delegate showMain];
 	} else {
 		[FGUtil alert:self title:L(@"Sign-in failed") message:[FGUtil str:result[@"error"]]];
@@ -433,7 +440,7 @@
 			dispatch_async(dispatch_get_main_queue(), ^{ [self finish:nil error:@"Google sign-in files are missing from this build."]; });
 			return;
 		}
-		NSInteger digits = MAX(1, [settings[@"requestIdDigits"] integerValue]);
+		NSInteger digits = MAX(1, FGInt(settings[@"requestIdDigits"]));
 		uint32_t floorV = 1; for (NSInteger i = 1; i < digits; i++) floorV *= 10;
 		uint32_t requestId = floorV + arc4random_uniform(9 * floorV);
 		NSURLComponents *c = [NSURLComponents componentsWithString:settings[@"endpoint"]];

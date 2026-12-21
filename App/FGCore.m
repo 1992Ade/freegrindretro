@@ -64,7 +64,7 @@ static void FGEventTrampoline(const char *type, const char *json, void *ctx) {
 
 - (void)handleEvent:(NSString *)type payload:(id)payload {
 	if ([type isEqualToString:@"fg.ws_state"]) {
-		self.wsConnected = [payload[@"connected"] boolValue];
+		self.wsConnected = FGFlag(payload[@"connected"]);
 	} else if ([type isEqualToString:@"fg.signed_out"] || [type isEqualToString:@"fg.banned"]) {
 		self.hasSession = NO;
 		[[NSNotificationCenter defaultCenter] postNotificationName:FGSignedOutNotification object:nil userInfo:@{@"type": type}];
@@ -77,7 +77,7 @@ static void FGEventTrampoline(const char *type, const char *json, void *ctx) {
 - (void)signInResult:(NSString *)text completion:(void (^)(NSDictionary *))completion {
 	NSDictionary *result = [FGUtil parseJSON:text] ?: @{@"ok": @NO, @"error": @"invalid response"};
 	dispatch_async(dispatch_get_main_queue(), ^{
-		if ([result[@"ok"] boolValue]) self.hasSession = YES;
+		if (FGFlag(result[@"ok"])) self.hasSession = YES;
 		completion(result);
 	});
 }
@@ -109,10 +109,10 @@ static void FGEventTrampoline(const char *type, const char *json, void *ctx) {
 	id json = nil;
 	NSInteger status = 0;
 	NSError *error = nil;
-	if (![wrap[@"ok"] boolValue]) {
+	if (!FGFlag(wrap[@"ok"])) {
 		error = [NSError errorWithDomain:@"FG" code:-1 userInfo:@{NSLocalizedDescriptionKey: [FGUtil str:wrap[@"error"]] ?: @"Network error"}];
 	} else {
-		status = [wrap[@"status"] integerValue];
+		status = FGInt(wrap[@"status"]);
 		NSString *body = wrap[@"body"];
 		if ([body isKindOfClass:[NSString class]] && body.length) json = [FGUtil parseJSON:body];
 		if (status < 200 || status >= 300) {
