@@ -321,6 +321,15 @@ static NSString *FGQuery(NSDictionary *params) {
 	FGReq(@"POST", [NSString stringWithFormat:@"/v4/chat/conversation/%@/read/%@", conversationId, mid], nil, nil);
 }
 
+// Body read in Grindr 26.28.0 (TypingRequest, TranslationRequest).
++ (void)typing:(NSString *)conversationId status:(NSString *)status {
+	FGReq(@"POST", @"/v4/chatstatus/typing", @{@"conversationId": conversationId, @"status": status}, nil);
+}
+
++ (void)translate:(NSString *)conversationId messageId:(NSString *)messageId to:(NSString *)language completion:(FGJSONBlock)completion {
+	FGReq(@"POST", @"/v5/chat/translate", @{@"conversationId": conversationId, @"messageId": messageId, @"targetLanguageCode": language}, completion);
+}
+
 + (void)sendMessage:(NSDictionary *)message to:(NSString *)profileId completion:(FGJSONBlock)completion {
 	NSString *ref = [FGUtil uuid];
 	NSDictionary *body = @{

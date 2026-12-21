@@ -130,6 +130,8 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 + (void)genders:(FGJSONBlock)completion;
 + (void)messages:(NSString *)conversationId pageKey:(nullable NSString *)pageKey completion:(FGJSONBlock)completion;
 + (void)markRead:(NSString *)conversationId messageId:(nullable NSString *)messageId;
++ (void)typing:(NSString *)conversationId status:(NSString *)status;   // Typing, Cleared, Sent
++ (void)translate:(NSString *)conversationId messageId:(NSString *)messageId to:(NSString *)language completion:(FGJSONBlock)completion;
 + (void)sendMessage:(NSDictionary *)message to:(NSString *)profileId completion:(FGJSONBlock)completion;
 + (void)deleteConversation:(NSString *)conversationId completion:(FGJSONBlock)completion;
 + (void)pinConversation:(NSString *)conversationId pinned:(BOOL)pinned completion:(FGJSONBlock)completion;

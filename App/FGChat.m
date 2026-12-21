@@ -421,6 +421,10 @@
 @property (nonatomic) BOOL loadingOlder;
 @property (nonatomic) BOOL noMore;
 @property (nonatomic) BOOL nextImageViewOnce;
+@property (nonatomic) double lastRead;                     // the other person read up to here (ms)
+@property (nonatomic) BOOL theyType;
+@property (nonatomic) CFAbsoluteTime typingSentAt;         // 0 = not announced
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSString *> *translations;
 @property (nonatomic, strong) UIDocumentInteractionController *doc;
 @end
 
@@ -438,6 +442,7 @@
 		}
 		_conversationId = [conversationId copy];
 		_messages = [NSMutableArray array];
+		_translations = [NSMutableDictionary dictionary];
 		self.hidesBottomBarWhenPushed = YES;
 	}
 	return self;
@@ -445,7 +450,7 @@
 
 - (void)viewDidLoad {
 	[super viewDidLoad];
-	self.title = self.name.length ? self.name : L(@"Chat");
+	self.title = self.idleTitle;
 	self.view.backgroundColor = [FGTheme background];
 	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:L(@"Profile") style:UIBarButtonItemStylePlain target:self action:@selector(openProfile)];
 
@@ -524,6 +529,53 @@
 
 - (void)dealloc { [[NSNotificationCenter defaultCenter] removeObserver:self]; }
 
+- (void)viewWillDisappear:(BOOL)animated {
+	[super viewWillDisappear:animated];
+	[self announceTyping:@"Cleared"];
+}
+
+#pragma mark Typing and read receipts
+// Both directions as in the official app. Grindr sends "typing" and "read"
+// events only to accounts whose plan includes them.
+
+- (NSString *)idleTitle { return self.name.length ? self.name : L(@"Chat"); }
+
+- (void)setTheyType:(BOOL)typing {
+	_theyType = typing;
+	self.title = typing ? [NSString stringWithFormat:@"%@ · %@", self.idleTitle, L(@"typing…")] : self.idleTitle;
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(typingExpired) object:nil];
+	if (typing) [self performSelector:@selector(typingExpired) withObject:nil afterDelay:10];   // the "stopped" event can be lost
+}
+
+- (void)typingExpired { self.theyType = NO; }
+
+- (void)announceTyping:(NSString *)status {
+	BOOL typing = [status isEqualToString:@"Typing"];
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(announceTyping:) object:@"Cleared"];
+	if (!typing && self.typingSentAt == 0) return;
+	if (typing) {
+		if ([[NSUserDefaults standardUserDefaults] boolForKey:@"fg.typing.off"] || !self.messages.count) return;
+		[self performSelector:@selector(announceTyping:) withObject:@"Cleared" afterDelay:6];
+		if (CFAbsoluteTimeGetCurrent() - self.typingSentAt < 5) return;   // at most one request every 5 s
+		self.typingSentAt = CFAbsoluteTimeGetCurrent();
+	} else {
+		self.typingSentAt = 0;
+	}
+	[FGAPI typing:self.conversationId status:status];
+}
+
+- (void)reportRead:(NSString *)messageId {
+	if ([[NSUserDefaults standardUserDefaults] boolForKey:@"fg.reads.off"]) return;
+	[FGAPI markRead:self.conversationId messageId:messageId];
+}
+
+// "Read" goes under my newest message only.
+- (BOOL)showsReadAt:(NSInteger)row {
+	if (row != (NSInteger)self.messages.count - 1 || self.lastRead <= 0) return NO;
+	NSDictionary *m = self.messages[row];
+	return [[FGUtil str:m[@"senderId"]] isEqualToString:self.myId] && !FGFlag(m[@"unsent"]) && FGDbl(m[@"timestamp"]) <= self.lastRead;
+}
+
 - (void)openProfile {
 	[self.navigationController pushViewController:[[FGProfileViewController alloc] initWithProfileId:self.profileId] animated:YES];
 }
@@ -540,6 +592,7 @@
 
 - (void)textViewDidChange:(UITextView *)textView {
 	textView.scrollEnabled = textView.contentSize.height > 120;
+	[self announceTyping:textView.text.length ? @"Typing" : @"Cleared"];
 }
 
 #pragma mark Data
@@ -572,9 +625,10 @@
 		[self ingest:[list isKindOfClass:[NSArray class]] ? list : @[]];
 		self.pageKey = [self oldestPageKey];
 		self.noMore = list.count == 0;
+		self.lastRead = MAX(self.lastRead, FGDbl([FGUtil value:json path:@"lastReadTimestamp"]));
 		[self.table reloadData];
 		[self scrollToBottom:NO];
-		[FGAPI markRead:self.conversationId messageId:[FGUtil str:self.messages.lastObject[@"messageId"]]];
+		[self reportRead:[FGUtil str:self.messages.lastObject[@"messageId"]]];
 		[[NSNotificationCenter defaultCenter] postNotificationName:FGInboxChangedNotification object:nil];
 	}];
 }
@@ -616,12 +670,22 @@
 	if ([message[@"message"] isKindOfClass:[NSDictionary class]]) message = message[@"message"];
 	NSString *cid = [FGUtil str:message[@"conversationId"]];
 	if (![cid isEqualToString:self.conversationId]) return;
+	BOOL fromMe = [[FGUtil str:message[@"profileId"]] isEqualToString:self.myId];
+	if ([type isEqualToString:@"chat.v1.typing_status"]) {
+		if (!fromMe) self.theyType = [[FGUtil str:message[@"status"]] isEqualToString:@"Typing"];
+		return;
+	}
+	if ([type isEqualToString:@"chat.v1.conversation_read"]) {
+		if (!fromMe) { self.lastRead = MAX(self.lastRead, FGDbl(message[@"timestamp"])); [self.table reloadData]; }
+		return;
+	}
 	if ([type hasPrefix:@"chat.v1.message"]) {
 		[self ingest:@[message]];
 		[self.table reloadData];
 		[self scrollToBottom:YES];
 		if (![[FGUtil str:message[@"senderId"]] isEqualToString:self.myId]) {
-			[FGAPI markRead:self.conversationId messageId:[FGUtil str:message[@"messageId"]]];
+			self.theyType = NO;
+			[self reportRead:[FGUtil str:message[@"messageId"]]];
 		}
 	}
 }
@@ -653,6 +717,7 @@
 - (void)sendText {
 	NSString *text = [self.input.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 	if (!text.length) return;
+	[self announceTyping:@"Sent"];
 	self.input.text = @"";
 	[self textViewDidChange:self.input];
 	[self send:@{@"type": @"Text", @"body": @{@"text": text}}];
@@ -701,7 +766,7 @@
 - (void)sendVoice:(NSData *)m4a {
 	self.title = L(@"Uploading…");
 	[FGAPI uploadVoice:m4a completion:^(id json, NSInteger status, NSError *error) {
-		self.title = self.name.length ? self.name : L(@"Chat");
+		self.title = self.idleTitle;
 		NSNumber *mediaId = [FGUtil value:json path:@"mediaId"];
 		if (error || !mediaId) { [FGUtil alert:self title:L(@"Upload failed") message:error.localizedDescription]; return; }
 		[self send:@{@"type": @"Audio", @"body": @{@"mediaId": mediaId}}];
@@ -730,7 +795,7 @@
 	BOOL viewOnce = self.nextImageViewOnce;
 	self.title = L(@"Uploading…");
 	[FGAPI uploadChatImage:jpeg completion:^(id json, NSInteger status, NSError *error) {
-		self.title = self.name.length ? self.name : L(@"Chat");
+		self.title = self.idleTitle;
 		NSNumber *mediaId = [FGUtil value:json path:@"mediaId"];
 		if (error || !mediaId) { [FGUtil alert:self title:L(@"Upload failed") message:error.localizedDescription]; return; }
 		if (viewOnce) [self send:@{@"type": @"ExpiringImage", @"body": @{@"mediaId": mediaId, @"expiring": @YES}}];
@@ -752,26 +817,47 @@
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return self.messages.count; }
 
+// Album, ExpiringAlbum, ExpiringAlbumV2: a shared album. AlbumContentReply and
+// AlbumContentReaction are answers to one of its photos, not albums.
+- (BOOL)isAlbum:(NSString *)type {
+	return ([type hasPrefix:@"Album"] || [type hasPrefix:@"ExpiringAlbum"]) && ![type hasPrefix:@"AlbumContent"];
+}
+
 - (NSString *)textFor:(NSDictionary *)m {
+	NSString *text = [self originalTextFor:m];
+	NSString *translated = self.translations[[FGUtil str:m[@"messageId"]]];
+	return translated.length ? [NSString stringWithFormat:@"%@\n\n🌐 %@", text, translated] : text;
+}
+
+- (NSString *)originalTextFor:(NSDictionary *)m {
 	NSString *type = [FGUtil str:m[@"type"]];
 	NSDictionary *b = [m[@"body"] isKindOfClass:[NSDictionary class]] ? m[@"body"] : @{};
-	if (FGFlag(m[@"unsent"]) || [type isEqualToString:@"Retract"]) return @"Message unsent";
+	if (FGFlag(m[@"unsent"]) || [type isEqualToString:@"Retract"]) return L(@"Message unsent");
 	if ([type isEqualToString:@"Text"]) return [FGUtil str:b[@"text"]];
 	if ([type isEqualToString:@"ExpiringImage"]) {
 		NSString *url = [FGUtil str:b[@"url"]];
-		return url.length ? @"📷 View-once photo — tap to view" : @"📷 View-once photo (opened)";
+		return url.length ? L(@"📷 View-once photo — tap to view") : L(@"📷 View-once photo (opened)");
 	}
-	if ([type hasPrefix:@"Album"] || [type hasPrefix:@"ExpiringAlbum"]) {
-		return FGFlag(b[@"isViewable"]) == NO && b[@"isViewable"] ? @"🗂 Album (no longer shared)" : @"🗂 Album — tap to open";
+	if ([type isEqualToString:@"AlbumContentReply"]) return [@"🗂 " stringByAppendingString:[FGUtil str:b[@"albumContentReply"]]];
+	if ([type isEqualToString:@"AlbumContentReaction"]) return L(@"🔥 Reacted to an album photo");
+	if ([self isAlbum:type]) {
+		return FGFlag(b[@"isViewable"]) == NO && b[@"isViewable"] ? L(@"🗂 Album (no longer shared)") : L(@"🗂 Album — tap to open");
 	}
-	if ([type isEqualToString:@"Location"]) return @"📍 Location — tap to open in Maps";
-	if ([type isEqualToString:@"Audio"]) return @"🎤 Voice message — tap to play";
-	if ([type isEqualToString:@"Video"] || [type isEqualToString:@"NonExpiringVideo"]) return @"🎬 Video — tap to play";
+	if ([type isEqualToString:@"Location"]) return L(@"📍 Location — tap to open in Maps");
+	if ([type isEqualToString:@"Audio"]) return L(@"🎤 Voice message — tap to play");
+	if ([type isEqualToString:@"Video"] || [type isEqualToString:@"NonExpiringVideo"]) return L(@"🎬 Video — tap to play");
 	if ([type isEqualToString:@"Giphy"]) return @"GIF";
 	if ([type isEqualToString:@"ProfilePhotoReply"]) return [FGUtil str:b[@"photoContentReply"]];
-	if ([type isEqualToString:@"AlbumContentReply"]) return [FGUtil str:b[@"albumContentReply"]];
-	if ([type isEqualToString:@"RightNowRequest"]) return @"⚡ Right Now request";
-	return type;
+	if ([type isEqualToString:@"RightNowRequest"]) return L(@"⚡ Right Now request");
+	if ([type isEqualToString:@"VideoCall"]) {
+		NSInteger s = (NSInteger)FGDbl(b[@"videoCallDuration"]);
+		return s > 0 ? [NSString stringWithFormat:@"%@ · %ld:%02ld", L(@"📹 Video call"), (long)s / 60, (long)s % 60] : L(@"📹 Video call");
+	}
+	if ([type isEqualToString:@"PrivateVideo"]) return L(@"🎬 Private video");
+	if ([type isEqualToString:@"ProfileLink"]) return L(@"👤 Shared profile");
+	if ([type isEqualToString:@"StoryReply"]) return [NSString stringWithFormat:@"%@ %@", L(@"Replied to a story:"), [FGUtil str:b[@"text"]]];
+	if ([type isEqualToString:@"StoryReaction"]) return L(@"Reacted to a story");
+	return L(@"Message not supported yet");
 }
 
 - (NSString *)imageFor:(NSDictionary *)m {
@@ -792,7 +878,7 @@
 		}
 		return hash.length ? [FGUtil thumbURL:hash] : nil;
 	}
-	if ([type hasPrefix:@"Album"] || [type hasPrefix:@"ExpiringAlbum"]) {
+	if ([self isAlbum:type]) {
 		NSString *cover = [FGUtil str:b[@"coverUrl"]];
 		return cover.length ? cover : nil;
 	}
@@ -803,7 +889,7 @@
 	NSDictionary *m = self.messages[indexPath.row];
 	CGFloat maxW = tableView.bounds.size.width * 0.72;
 	if ([self imageFor:m]) {
-		BOOL withText = [[FGUtil str:m[@"type"]] isEqualToString:@"ProfilePhotoReply"] || [[FGUtil str:m[@"type"]] hasPrefix:@"Album"];
+		BOOL withText = [[FGUtil str:m[@"type"]] isEqualToString:@"ProfilePhotoReply"] || [self isAlbum:[FGUtil str:m[@"type"]]];
 		return 200 + (withText ? 34 : 0) + 22;
 	}
 	NSString *text = [self textFor:m];
@@ -850,6 +936,7 @@
 
 	NSMutableString *meta = [NSMutableString stringWithString:[FGUtil agoText:m[@"timestamp"]]];
 	if ([m[@"reactions"] isKindOfClass:[NSArray class]] && [m[@"reactions"] count]) [meta appendString:@"  🔥"];
+	if ([self showsReadAt:indexPath.row]) [meta appendFormat:@"  ✓✓ %@", L(@"Read")];
 	cell.time.text = meta;
 	cell.time.textAlignment = mine ? NSTextAlignmentRight : NSTextAlignmentLeft;
 	cell.time.frame = CGRectMake(14, height + 5, W - 28, 14);
@@ -872,7 +959,7 @@
 		// View-once: shown, never saved.
 		[self presentViewController:[[FGPhotoViewer alloc] initWithURLs:@[url] index:0 allowSave:NO] animated:YES completion:nil];
 		[self performSelector:@selector(loadLatest) withObject:nil afterDelay:2];
-	} else if ([type hasPrefix:@"Album"] || [type hasPrefix:@"ExpiringAlbum"]) {
+	} else if ([self isAlbum:type]) {
 		NSString *albumId = [FGUtil str:b[@"albumId"]];
 		if (!albumId.length) return;
 		BOOL mine = [[FGUtil str:m[@"senderId"]] isEqualToString:self.myId];
@@ -890,7 +977,7 @@
 	self.title = L(@"Loading…");
 	[[FGImageLoader shared] loadData:url completion:^(NSData *data) {
 		dispatch_async(dispatch_get_main_queue(), ^{
-			self.title = self.name.length ? self.name : L(@"Chat");
+			self.title = self.idleTitle;
 			if (!data) { [FGUtil alert:self title:L(@"Could not load the media") message:nil]; return; }
 			NSString *ext = [url containsString:@".mp4"] || [url containsString:@"video"] ? @"mp4" : @"m4a";
 			NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"fg-play.%@", ext]];
@@ -904,6 +991,20 @@
 
 - (UIViewController *)documentInteractionControllerViewControllerForPreview:(UIDocumentInteractionController *)controller { return self; }
 
+- (void)translate:(NSString *)mid {
+	NSString *language = [[NSLocale preferredLanguages].firstObject componentsSeparatedByString:@"-"].firstObject ?: @"en";
+	[FGAPI translate:self.conversationId messageId:mid to:language completion:^(id json, NSInteger status, NSError *error) {
+		NSString *text = [FGUtil str:[FGUtil value:json path:@"translatedText"]];
+		if (error || !text.length) {
+			[FGUtil alert:self title:L(@"Translation unavailable")
+				message:status == 402 || status == 403 ? L(@"Grindr keeps translation for its subscribers.") : error.localizedDescription];
+			return;
+		}
+		self.translations[mid] = text;
+		[self.table reloadData];
+	}];
+}
+
 - (void)longPress:(UILongPressGestureRecognizer *)g {
 	if (g.state != UIGestureRecognizerStateBegan) return;
 	NSIndexPath *ip = [self.table indexPathForRowAtPoint:[g locationInView:self.table]];
@@ -914,8 +1015,11 @@
 	UIAlertController *a = [UIAlertController alertControllerWithTitle:nil message:nil preferredStyle:UIAlertControllerStyleActionSheet];
 	if ([[FGUtil str:m[@"type"]] isEqualToString:@"Text"]) {
 		[a addAction:[UIAlertAction actionWithTitle:L(@"Copy") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-			[UIPasteboard generalPasteboard].string = [self textFor:m];
+			[UIPasteboard generalPasteboard].string = [self originalTextFor:m];
 		}]];
+		if (!mine && !self.translations[mid]) {
+			[a addAction:[UIAlertAction actionWithTitle:L(@"Translate") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self translate:mid]; }]];
+		}
 	}
 	if (!mine) {
 		[a addAction:[UIAlertAction actionWithTitle:L(@"🔥 React") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {

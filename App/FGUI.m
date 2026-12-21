@@ -510,7 +510,7 @@ static UIView *FGLockCover;
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 3; }
 
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return section == 0 ? 2 : section == 1 ? 3 : 1; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return section == 1 ? 3 : section == 0 ? 2 : 3; }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
 	return L((@[@"Units", @"Grid columns", @"Chat"][section]));
@@ -531,10 +531,12 @@ static UIView *FGLockCover;
 		cell.textLabel.text = [NSString stringWithFormat:L(@"%ld columns"), (long)indexPath.row + 3];
 		cell.accessoryType = c == indexPath.row + 3 ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
 	} else {
-		cell.textLabel.text = L(@"GIF search (GIPHY)");
+		cell.textLabel.text = L((@[@"GIF search (GIPHY)", @"Send read receipts", @"Show when I'm typing"][indexPath.row]));
+		cell.textLabel.adjustsFontSizeToFitWidth = YES;
 		UISwitch *s = [UISwitch new];
-		s.on = ![d boolForKey:@"fg.giphy.off"];
-		[s addTarget:self action:@selector(giphy:) forControlEvents:UIControlEventValueChanged];
+		s.tag = indexPath.row;
+		s.on = ![d boolForKey:self.chatKeys[indexPath.row]];
+		[s addTarget:self action:@selector(chatToggled:) forControlEvents:UIControlEventValueChanged];
 		cell.accessoryView = s;
 		cell.selectionStyle = UITableViewCellSelectionStyleNone;
 	}
@@ -545,7 +547,9 @@ static UIView *FGLockCover;
 	return section == 2 ? @"Off: the GIF button is hidden and the app never contacts GIPHY." : nil;
 }
 
-- (void)giphy:(UISwitch *)s { [[NSUserDefaults standardUserDefaults] setBool:!s.on forKey:@"fg.giphy.off"]; }
+- (NSArray<NSString *> *)chatKeys { return @[@"fg.giphy.off", @"fg.reads.off", @"fg.typing.off"]; }
+
+- (void)chatToggled:(UISwitch *)s { [[NSUserDefaults standardUserDefaults] setBool:!s.on forKey:self.chatKeys[s.tag]]; }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
 	[tableView deselectRowAtIndexPath:indexPath animated:YES];
