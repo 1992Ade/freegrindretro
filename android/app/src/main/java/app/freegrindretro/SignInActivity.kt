@@ -45,11 +45,38 @@ class SignInActivity : Screen() {
 				}
 			}
 		}
-		column.addView(go, wide(dp(24)))
-		column.addView(label(L("Google, Facebook, Apple and the QR code come in the next test version."), 13f, T.muted).apply {
+		column.addView(go, wide(dp(12)))
+		// The account of another Free Grind Retro app (iPhone or Android), by its QR code.
+		column.addView(button(L("From another Free Grind Retro app"), false) { scan() }, wide(dp(20)))
+		column.addView(label(L("Google, Facebook and Apple come in a next test version. Meanwhile, sign in with one of them in the iPhone app and open the account here with its QR code."), 13f, T.muted).apply {
 			gravity = Gravity.CENTER
 		}, wide(0))
 		root.addView(ScrollView(this).apply { addView(column) }, LinearLayout.LayoutParams(MATCH, MATCH))
+	}
+
+	private fun scan() {
+		com.google.zxing.integration.android.IntentIntegrator(this)
+			.setDesiredBarcodeFormats(com.google.zxing.integration.android.IntentIntegrator.QR_CODE)
+			.setPrompt(L("Point the camera at the code shown by the other app (Me › Open on another device)."))
+			.setOrientationLocked(false)
+			.setBeepEnabled(false)
+			.initiateScan()
+	}
+
+	@Deprecated("Activity result")
+	override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+		val result = com.google.zxing.integration.android.IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
+		if (result == null) { super.onActivityResult(requestCode, resultCode, data); return }
+		if (result.contents == null) return
+		val (session, why) = Transfer.read(result.contents)
+		if (session == null) { toast(why ?: ""); return }
+		toast(L("Opening your account…"))
+		Net.bg {
+			val r = Json.parse(try { Core.importSession(session.toString()) } catch (e: Throwable) { "" }) as? JSONObject
+			Net.ui {
+				if (r?.optBoolean("ok") == true) done() else toast(r?.optString("error").orEmpty().ifEmpty { L("Sign-in failed") })
+			}
+		}
 	}
 
 	private fun field(hint: String, type: Int) = EditText(this).apply {

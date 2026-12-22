@@ -58,6 +58,7 @@ class MeTab(act: MainActivity) : Tab(act) {
 			Net.bg { Img.clear() }
 			act.toast(L("Done"))
 		}
+		row(L("Open on another device"), "") { act.startActivity(android.content.Intent(act, TransferActivity::class.java)) }
 		section(L("App"))
 		val versions = try { Json.parse(Core.version()) as? JSONObject } catch (e: Throwable) { null }
 		row(L("About Free Grind Retro"), Lf("Version %@", act.packageManager.getPackageInfo(act.packageName, 0).versionName)) {
@@ -70,6 +71,9 @@ class MeTab(act: MainActivity) : Tab(act) {
 				Net.bg {
 					try { Core.signOut() } catch (e: Throwable) {}
 					Net.ui {
+						// Nothing of the account stays in the notification shade.
+						Notify.clearAll(act)
+						Prefs.p.edit().remove("fg.notify.seen").apply()
 						App.hasSession = false
 						act.startActivity(Intent(act, SignInActivity::class.java))
 						act.finishAffinity()

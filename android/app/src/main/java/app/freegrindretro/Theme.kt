@@ -91,5 +91,7 @@ object T {
 	val online get() = c(0xFF16A34A, 0xFF3DDC84)
 	val danger get() = c(0xFFDC2626, 0xFFFF5C5C)
 	val rightNow = 0xFF757DFF.toInt()
+	/** Favourites: always yellow, whatever the theme. */
+	val star = 0xFFFFCC01.toInt()
 	val read = 0xFF54BDEB.toInt()
 }

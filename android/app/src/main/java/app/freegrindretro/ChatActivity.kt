@@ -1,49 +1,100 @@
 package app.freegrindretro
 
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.util.UUID
 
-/** A conversation: messages, live updates, sending text (FGChatViewController on iOS). */
+/** A conversation: messages, live updates, text and photos, replies (FGChatViewController on iOS). */
 class ChatActivity : Screen() {
 	private var conversation = ""
 	private var profile = ""
+	private var name = ""
 	private val messages = ArrayList<JSONObject>()
 	private lateinit var list: RecyclerView
 	private lateinit var input: EditText
+	private lateinit var replyBar: LinearLayout
+	private lateinit var replyLabel: TextView
+	private lateinit var star: ImageView
+	private var replyingTo: JSONObject? = null
+	private var favorite = false
 	private val me = App.me
 	private val live: (String, JSONObject) -> Unit = { type, payload -> event(type, payload) }
+
+	companion object {
+		/** The conversation on screen: no notification for it. */
+		@Volatile var open = ""
+		private const val PICK = 41
+	}
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		profile = intent.getStringExtra("profile") ?: ""
+		name = intent.getStringExtra("name").orEmpty()
 		// A direct conversation is "smaller id:larger id".
 		conversation = intent.getStringExtra("conversation").orEmpty().ifEmpty {
 			listOf(me, profile).sortedBy { it.toLongOrNull() ?: 0L }.joinToString(":")
 		}
-		val bar = bar(intent.getStringExtra("name").orEmpty().ifEmpty { L("Chat") })
+		if (profile.isEmpty()) profile = conversation.split(":").firstOrNull { it != me }.orEmpty()
+		val bar = bar(name.ifEmpty { L("Chat") })
+		// Favourite: filled when on, tapping switches it; then the profile.
+		favorite = People.favorite(profile) ?: false
+		star = barButton(bar, if (favorite) "star-on" else "star", if (favorite) T.star else T.text) { toggleFavorite() }
 		barButton(bar, "person") { startActivity(Intent(this, ProfileActivity::class.java).putExtra("id", profile)) }
+
 		list = RecyclerView(this)
 		list.layoutManager = LinearLayoutManager(this).apply { stackFromEnd = true }
 		list.adapter = Adapter()
+		ItemTouchHelper(SwipeToReply()).attachToRecyclerView(list)
 		root.addView(list, LinearLayout.LayoutParams(MATCH, 0, 1f))
+
+		// The message being answered, above the field.
+		replyBar = LinearLayout(this).apply {
+			gravity = Gravity.CENTER_VERTICAL
+			setBackgroundColor(T.surface)
+			setPadding(dp(14), dp(6), dp(4), 0)
+			visibility = View.GONE
+		}
+		replyLabel = label("", 13f, T.muted).apply { maxLines = 2 }
+		replyBar.addView(replyLabel, LinearLayout.LayoutParams(0, WRAP, 1f))
+		replyBar.addView(label("✕", 18f, T.muted).apply {
+			setPadding(dp(12), dp(4), dp(12), dp(4))
+			setOnClickListener { cancelReply() }
+		})
+		root.addView(replyBar, LinearLayout.LayoutParams(MATCH, WRAP))
 
 		val row = LinearLayout(this).apply {
 			gravity = Gravity.CENTER_VERTICAL
 			setBackgroundColor(T.surface)
-			setPadding(dp(8), dp(6), dp(8), dp(6))
+			setPadding(dp(4), dp(6), dp(8), dp(6))
 		}
+		row.addView(ImageView(this).apply {
+			setImageDrawable(icon("images", T.accent))
+			scaleType = ImageView.ScaleType.CENTER_INSIDE
+			contentDescription = L("Send a photo")
+			setOnClickListener { pickPhotos() }
+		}, LinearLayout.LayoutParams(dp(42), dp(42)))
 		input = EditText(this).apply {
 			hint = L("Message")
 			setTextColor(T.text)
@@ -63,6 +114,17 @@ class ChatActivity : Screen() {
 		root.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
 		Events.add(live)
 		load()
+	}
+
+	override fun onResume() {
+		super.onResume()
+		open = conversation
+		Notify.clear(this, conversation)
+	}
+
+	override fun onPause() {
+		super.onPause()
+		if (open == conversation) open = ""
 	}
 
 	override fun onDestroy() {
@@ -87,7 +149,7 @@ class ChatActivity : Screen() {
 	}
 
 	private fun markRead(messageId: String) {
-		if (messageId.isNotEmpty()) Net.req("POST", "/v4/chat/conversation/$conversation/read/$messageId")
+		if (messageId.isNotEmpty()) Net.req("POST", "/v4/chat/conversation/$conversation/read/$messageId") { Notify.countUnread() }
 	}
 
 	private fun event(type: String, payload: JSONObject) {
@@ -95,38 +157,238 @@ class ChatActivity : Screen() {
 		val m = Events.message(payload)
 		if (m.str("conversationId") != conversation) return
 		val id = m.str("messageId")
-		if (id.isEmpty() || messages.any { it.str("messageId") == id }) return
+		if (id.isEmpty()) return
+		// Our own message, shown while it was on its way: replaced by the real one.
+		val ref = m.str("ref").ifEmpty { payload.str("ref") }
+		val pending = messages.indexOfFirst { it.optBoolean("fgSending") && (it.str("messageId") == ref) }
+		if (pending >= 0) {
+			messages[pending] = m
+			list.adapter?.notifyItemChanged(pending)
+			return
+		}
+		if (messages.any { it.str("messageId") == id }) return
 		messages.add(m)
 		list.adapter?.notifyItemInserted(messages.size - 1)
 		list.scrollToPosition(messages.size - 1)
 		if (m.str("senderId") != me) markRead(id)
 	}
 
+	private fun toggleFavorite() {
+		val on = !favorite
+		Net.req(if (on) "POST" else "DELETE", "/v3/me/favorites/$profile") { r ->
+			if (r.error != null) { toast(L("Could not update favorites")); return@req }
+			favorite = on
+			People.setFavorite(profile, on)
+			star.setImageDrawable(icon(if (on) "star-on" else "star", if (on) T.star else T.text))
+		}
+	}
+
+	// MARK: Sending
+
 	private fun sendText() {
 		val text = input.text.toString().trim()
 		if (text.isEmpty() || profile.isEmpty()) return
 		input.setText("")
-		val body = mapOf(
-			"type" to "Text",
+		send("Text", mapOf("text" to text), restore = text)
+	}
+
+	/** Shown at once, then sent: over the real-time connection when there is a
+	 *  quote (only it takes one), otherwise as a normal request. */
+	private fun send(type: String, body: Map<String, Any>, restore: String? = null, preview: JSONObject? = null) {
+		val ref = UUID.randomUUID().toString()
+		val quoted = replyingTo
+		cancelReply()
+		val shown = JSONObject().put("messageId", ref).put("senderId", me).put("type", type)
+			.put("body", preview ?: JSONObject(body)).put("timestamp", System.currentTimeMillis()).put("fgSending", true)
+		if (quoted != null) shown.put("replyToMessage", quoted)
+		messages.add(shown)
+		list.adapter?.notifyItemInserted(messages.size - 1)
+		list.scrollToPosition(messages.size - 1)
+		val outbound = HashMap<String, Any>(mapOf(
+			"type" to type,
 			"target" to mapOf("type" to "Direct", "targetId" to (profile.toLongOrNull() ?: 0L)),
-			"body" to mapOf("text" to text),
-			"ref" to UUID.randomUUID().toString(),
-		)
-		Net.req("POST", "/v4/chat/message/send", body) { r ->
-			if (r.error != null) {
-				toast(r.error)
-				input.setText(text)
-				return@req
+			"body" to body,
+			"ref" to ref,
+		))
+		if (quoted != null) {
+			outbound["replyToMessageId"] = quoted.str("messageId")
+			Net.bg {
+				val ok = try { Core.wsSend("chat.v1.message.send", ref, Json.write(outbound)) } catch (e: Throwable) { false }
+				Net.ui {
+					if (!ok) failed(ref, L("Answering a message needs the real-time connection. Try again in a moment."), restore)
+					else Net.main.postDelayed({ if (messages.any { it.str("messageId") == ref }) load() }, 15_000)
+				}
 			}
+			return
+		}
+		Net.req("POST", "/v4/chat/message/send", outbound) { r ->
+			if (r.error != null) { failed(ref, r.error, restore); return@req }
 			val sent = r.json as? JSONObject
-			if (sent != null && sent.str("messageId").isNotEmpty()) event("chat.v1.message", sent) else load()
+			val i = messages.indexOfFirst { it.str("messageId") == ref }
+			if (sent != null && sent.str("messageId").isNotEmpty() && i >= 0) {
+				messages[i] = sent
+				list.adapter?.notifyItemChanged(i)
+			} else load()
 		}
 	}
 
+	private fun failed(ref: String, why: String, restore: String?) {
+		val i = messages.indexOfFirst { it.str("messageId") == ref }
+		if (i >= 0) { messages.removeAt(i); list.adapter?.notifyItemRemoved(i) }
+		toast(why)
+		if (restore != null && input.text.isEmpty()) input.setText(restore)
+	}
+
+	// MARK: Photos
+
+	private fun pickPhotos() {
+		val pick = Intent(Intent.ACTION_GET_CONTENT).apply {
+			type = "image/*"
+			addCategory(Intent.CATEGORY_OPENABLE)
+			putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+		}
+		startActivityForResult(Intent.createChooser(pick, L("Send a photo")), PICK)
+	}
+
+	@Deprecated("Activity result")
+	override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+		super.onActivityResult(requestCode, resultCode, data)
+		if (requestCode != PICK || resultCode != Activity.RESULT_OK || data == null) return
+		val uris = ArrayList<Uri>()
+		data.clipData?.let { c -> for (i in 0 until c.itemCount) uris.add(c.getItemAt(i).uri) }
+		if (uris.isEmpty()) data.data?.let { uris.add(it) }
+		uploadNext(uris.take(10), 0)
+	}
+
+	/** One after the other: a JPEG at most 1600 px, uploaded, then sent. */
+	private fun uploadNext(uris: List<Uri>, i: Int) {
+		if (i >= uris.size) return
+		toast(if (uris.size > 1) "${i + 1} / ${uris.size}" else L("Sending…"))
+		Net.bg {
+			val jpeg = try { jpegOf(uris[i]) } catch (e: Throwable) { null }
+			val raw = if (jpeg == null) "" else try {
+				Core.upload("POST", "/v5/chat/media/upload?takenOnGrindr=false", "image/jpeg", jpeg, true)
+			} catch (e: Throwable) { "" }
+			val r = Net.finish(raw)
+			val mediaId = r.json.num("mediaId").toLong()
+			Net.ui {
+				if (r.error != null || mediaId == 0L) toast(L("Upload failed") + (r.error?.let { " ($it)" } ?: ""))
+				else send("Image", mapOf("mediaId" to mediaId), preview = JSONObject().put("mediaId", mediaId).put("url", r.json.str("url")))
+				uploadNext(uris, i + 1)
+			}
+		}
+	}
+
+	private fun jpegOf(uri: Uri): ByteArray? {
+		val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+		contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+		var sample = 1
+		while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 1600) sample *= 2
+		val bmp = contentResolver.openInputStream(uri)?.use {
+			BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+		} ?: return null
+		val scale = minOf(1f, 1600f / maxOf(bmp.width, bmp.height))
+		val sized = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp
+		val out = ByteArrayOutputStream()
+		sized.compress(Bitmap.CompressFormat.JPEG, 85, out)
+		return out.toByteArray()
+	}
+
+	// MARK: Replies
+
+	private fun summary(m: JSONObject): String = when (m.str("type")) {
+		"Text" -> m.str("body.text")
+		"ProfilePhotoReply" -> m.str("body.photoContentReply")
+		"AlbumContentReply" -> "🗂 " + m.str("body.albumContentReply")
+		else -> MessagesTab.typeLabel(m.str("type"))
+	}
+
+	private fun quoteOf(m: JSONObject): String? {
+		val q = m.optJSONObject("replyToMessage") ?: return null
+		val who = if (q.str("senderId") == me) L("You") else name.ifEmpty { L("Chat") }
+		return "$who : ${summary(q)}"
+	}
+
+	private fun reply(m: JSONObject) {
+		if (m.optBoolean("fgSending") || m.str("type") == "Retract") return
+		replyingTo = m
+		val who = if (m.str("senderId") == me) L("You") else name.ifEmpty { L("Chat") }
+		replyLabel.text = "↩︎ $who : ${summary(m)}"
+		replyBar.visibility = View.VISIBLE
+		input.requestFocus()
+		(getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showSoftInput(input, 0)
+	}
+
+	private fun cancelReply() {
+		replyingTo = null
+		replyBar.visibility = View.GONE
+	}
+
+	private fun jumpTo(messageId: String) {
+		val i = messages.indexOfFirst { it.str("messageId") == messageId }
+		if (i < 0) { toast(L("It is further back in the conversation, or it was deleted. Scroll up to load older messages.")); return }
+		list.smoothScrollToPosition(i)
+		list.postDelayed({
+			list.findViewHolderForAdapterPosition(i)?.itemView?.let { v ->
+				v.setBackgroundColor((T.accent and 0x00FFFFFF) or 0x40000000)
+				v.animate().setStartDelay(300).setDuration(900).withEndAction { v.setBackgroundColor(0) }.start()
+			}
+		}, 450)
+	}
+
+	private fun menu(m: JSONObject) {
+		val items = ArrayList<Pair<String, () -> Unit>>()
+		if (!m.optBoolean("fgSending") && m.str("type") != "Retract") items.add(L("Reply") to { reply(m) })
+		if (m.str("type") == "Text") items.add(L("Copy") to {
+			(getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("", m.str("body.text")))
+		})
+		if (items.isEmpty()) return
+		dialog().setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
+	}
+
+	/** A message pulled to the right is answered: past 70 dp, a light vibration, then release. */
+	private inner class SwipeToReply : ItemTouchHelper.SimpleCallback(0, ItemTouchHelper.RIGHT) {
+		private var armed = false
+		private var target = -1
+		override fun onMove(rv: RecyclerView, a: RecyclerView.ViewHolder, b: RecyclerView.ViewHolder) = false
+		override fun onSwiped(h: RecyclerView.ViewHolder, direction: Int) {}
+		override fun getSwipeThreshold(h: RecyclerView.ViewHolder) = 10f   // never swiped away
+		override fun getSwipeEscapeVelocity(defaultValue: Float) = Float.MAX_VALUE
+		override fun getSwipeDirs(rv: RecyclerView, h: RecyclerView.ViewHolder): Int {
+			val m = messages.getOrNull(h.adapterPosition) ?: return 0
+			return if (m.optBoolean("fgSending") || m.str("type") == "Retract") 0 else ItemTouchHelper.RIGHT
+		}
+
+		override fun onChildDraw(c: Canvas, rv: RecyclerView, h: RecyclerView.ViewHolder, dX: Float, dY: Float, state: Int, active: Boolean) {
+			val limit = dp(70).toFloat()
+			val x = if (dX <= limit) dX else limit + (dX - limit) * 0.25f
+			h.itemView.translationX = x
+			if (active) {
+				val now = x >= limit
+				if (now && !armed) h.itemView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+				armed = now
+				target = h.adapterPosition
+			} else if (armed && target >= 0) {
+				val m = messages.getOrNull(target)
+				armed = false
+				target = -1
+				if (m != null) rv.post { reply(m) }
+			}
+		}
+
+		override fun clearView(rv: RecyclerView, h: RecyclerView.ViewHolder) {
+			super.clearView(rv, h)
+			h.itemView.translationX = 0f
+		}
+	}
+
+	// MARK: List
+
 	private class Bubble(ctx: Context) : RecyclerView.ViewHolder(FrameLayout(ctx)) {
 		val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-		val text = ctx.label("", 16f, T.text)
+		val quote = ctx.label("", 13f, T.muted).apply { maxLines = 2 }
 		val photo = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+		val text = ctx.label("", 16f, T.text)
 		val time = ctx.label("", 11f, T.muted)
 
 		init {
@@ -134,6 +396,8 @@ class ChatActivity : Screen() {
 			frame.layoutParams = RecyclerView.LayoutParams(MATCH, WRAP)
 			frame.setPadding(ctx.dp(10), ctx.dp(3), ctx.dp(10), ctx.dp(3))
 			box.setPadding(ctx.dp(12), ctx.dp(8), ctx.dp(12), ctx.dp(6))
+			quote.setPadding(ctx.dp(8), 0, 0, ctx.dp(4))
+			box.addView(quote)
 			box.addView(photo, LinearLayout.LayoutParams(ctx.dp(200), ctx.dp(200)).apply { bottomMargin = ctx.dp(4) })
 			box.addView(text)
 			box.addView(time)
@@ -152,13 +416,23 @@ class ChatActivity : Screen() {
 			lp.gravity = if (mine) Gravity.END else Gravity.START
 			b.box.layoutParams = lp
 			b.box.background = rounded(if (mine) T.accent else T.received, dp(16).toFloat())
+			b.box.alpha = if (m.optBoolean("fgSending")) 0.6f else 1f
 			val textColor = if (mine) T.accentText else T.receivedText
 			b.text.setTextColor(textColor)
 			b.time.setTextColor(if (mine) (T.accentText and 0x00FFFFFF) or 0xAA000000.toInt() else T.muted)
 			b.text.maxWidth = (resources.displayMetrics.widthPixels * 0.72).toInt()
+			val quote = quoteOf(m)
+			b.quote.visibility = if (quote == null) View.GONE else View.VISIBLE
+			if (quote != null) {
+				b.quote.text = "▍$quote"
+				b.quote.setTextColor((textColor and 0x00FFFFFF) or 0xB3000000.toInt())
+				b.quote.maxWidth = b.text.maxWidth
+				val qid = m.optJSONObject("replyToMessage")?.str("messageId").orEmpty()
+				b.quote.setOnClickListener { jumpTo(qid) }
+			}
 			val url = m.str("body.url")
 			val isPhoto = type == "Image" && url.isNotEmpty()
-			b.photo.visibility = if (isPhoto) android.view.View.VISIBLE else android.view.View.GONE
+			b.photo.visibility = if (isPhoto) View.VISIBLE else View.GONE
 			if (isPhoto) {
 				b.photo.clipRounded(dp(10).toFloat(), T.surface)
 				Img.load(b.photo, url, null, dp(240))
@@ -166,10 +440,11 @@ class ChatActivity : Screen() {
 			b.text.text = when {
 				type == "Text" -> m.str("body.text")
 				isPhoto -> ""
-				else -> MessagesTab.typeLabel(type)
+				else -> summary(m)
 			}
-			b.text.visibility = if (b.text.text.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
-			b.time.text = People.ago(m.num("timestamp"))
+			b.text.visibility = if (b.text.text.isEmpty()) View.GONE else View.VISIBLE
+			b.time.text = if (m.optBoolean("fgSending")) L("Sending…") else People.ago(m.num("timestamp"))
+			b.box.setOnLongClickListener { menu(m); true }
 		}
 	}
 }

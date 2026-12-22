@@ -102,7 +102,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 			val pic = FrameLayout(ctx)
 			photo.clipRounded(ctx.dp(6).toFloat(), T.surface2)
 			pic.addView(photo, FrameLayout.LayoutParams(ctx.dp(54), ctx.dp(54)))
-			star.setImageDrawable(ctx.icon("star-on", T.accent))
+			star.setImageDrawable(ctx.icon("star-on", T.star))
 			pic.addView(star, FrameLayout.LayoutParams(ctx.dp(15), ctx.dp(15)).apply { setMargins(ctx.dp(2), ctx.dp(2), 0, 0) })
 			row.addView(pic)
 			val texts = LinearLayout(ctx).apply {
@@ -134,6 +134,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 			Img.load(row.photo, if (hash.isNotEmpty()) Img.thumb(hash) else null, noPhoto, act.dp(64))
 			val unread = d.num("unreadCount").toInt()
 			row.name.text = d.str("name").ifEmpty { L("Someone") }
+			if (other.str("profileId").isNotEmpty()) Prefs.p.edit().putString("fg.name.${other.str("profileId")}", d.str("name")).apply()   // for notifications
 			row.name.typeface = if (unread > 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
 			row.preview.text = preview(d).replace('\n', ' ')
 			row.preview.setTextColor(if (unread > 0) T.text else T.muted)

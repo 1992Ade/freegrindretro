@@ -1,9 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+	xmlns:tools="http://schemas.android.com/tools">
+	<uses-sdk tools:overrideLibrary="com.journeyapps.barcodescanner" />
 	<uses-permission android:name="android.permission.INTERNET" />
 	<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 	<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 	<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+	<uses-permission android:name="android.permission.CAMERA" />
+	<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+	<uses-permission android:name="android.permission.VIBRATE" />
+	<uses-feature android:name="android.hardware.camera" android:required="false" />
 
 	<application
 		android:name=".App"
@@ -26,5 +32,16 @@
 		<activity android:name=".SignInActivity" android:windowSoftInputMode="adjustResize" />
 		<activity android:name=".ProfileActivity" />
 		<activity android:name=".ChatActivity" android:windowSoftInputMode="adjustResize" />
+		<activity android:name=".TransferActivity" />
+		<!-- The scanner, upright like the rest of the app. -->
+		<activity
+			android:name="com.journeyapps.barcodescanner.CaptureActivity"
+			android:screenOrientation="fullSensor"
+			tools:replace="screenOrientation" />
+		<!-- Every 15 minutes or so, while the app is closed: new messages. -->
+		<service
+			android:name=".NotifyJob"
+			android:exported="false"
+			android:permission="android.permission.BIND_JOB_SERVICE" />
 	</application>
 </manifest>

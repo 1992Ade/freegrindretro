@@ -751,3 +751,8 @@
 "Right Now photo" = "Right Now 照片";
 "Right Now text" = "Right Now 文字";
 "Received messages" = "收到的消息";
+"Point the camera at the code shown by the other app (Me › Open on another device)." = "将相机对准另一个应用显示的二维码（我 › 在其他设备上打开）。";
+"This is not a Free Grind Retro code." = "这不是 Free Grind Retro 的二维码。";
+"Google, Facebook and Apple come in a next test version. Meanwhile, sign in with one of them in the iPhone app and open the account here with its QR code." = "Google、Facebook 和 Apple 将在下一个测试版本中提供。在此之前，请在 iPhone 应用中用它们登录，再通过二维码在这里打开账户。";
+"Nobody has viewed you yet." = "还没有人看过你的资料。";
+"Views" = "访客";

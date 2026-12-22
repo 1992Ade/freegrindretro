@@ -1,0 +1,132 @@
+package app.freegrindretro
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import org.json.JSONObject
+
+/** Message notifications: live while the app runs, and a check about every
+ *  15 minutes while it is closed (Android decides the exact moment). */
+object Notify {
+	private const val CHANNEL = "messages"
+	private const val JOB = 77
+	@Volatile var unread = 0
+		private set
+	private val listeners = ArrayList<(Int) -> Unit>()
+
+	fun onUnread(l: (Int) -> Unit) = listeners.add(l)
+
+	fun setUp(ctx: Context) {
+		if (Build.VERSION.SDK_INT >= 26) {
+			val nm = ctx.getSystemService(NotificationManager::class.java)
+			if (nm.getNotificationChannel(CHANNEL) == null)
+				nm.createNotificationChannel(NotificationChannel(CHANNEL, L("Messages"), NotificationManager.IMPORTANCE_HIGH))
+		}
+		val js = ctx.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
+		if (js.allPendingJobs.none { it.id == JOB }) {
+			js.schedule(JobInfo.Builder(JOB, ComponentName(ctx, NotifyJob::class.java))
+				.setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+				.setPeriodic(15 * 60 * 1000L)
+				.setPersisted(false)
+				.build())
+		}
+	}
+
+	/** Live messages from other people, outside the conversation on screen. */
+	fun listen(ctx: Context) {
+		val app = ctx.applicationContext
+		Events.add { type, payload ->
+			if (type.startsWith("chat.")) countUnread()
+			if (type != "chat.v1.message_sent") return@add
+			val m = Events.message(payload)
+			val cid = m.str("conversationId")
+			if (m.str("senderId").isEmpty() || m.str("senderId") == App.me || cid.isEmpty() || cid == ChatActivity.open) return@add
+			val text = if (m.str("type") == "Text") m.str("body.text") else MessagesTab.typeLabel(m.str("type"))
+			show(app, cid, m.str("senderId"), Prefs.p.getString("fg.name.${m.str("senderId")}", "").orEmpty(), text)
+		}
+	}
+
+	fun show(ctx: Context, conversation: String, sender: String, name: String, text: String) {
+		if (Prefs.p.getBoolean("fg.notify.off", false)) return
+		val open = Intent(ctx, ChatActivity::class.java)
+			.putExtra("conversation", conversation).putExtra("profile", sender).putExtra("name", name)
+			.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+		val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
+		val tap = PendingIntent.getActivity(ctx, conversation.hashCode(), open, flags)
+		@Suppress("DEPRECATION")
+		val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(ctx, CHANNEL) else Notification.Builder(ctx).setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL)
+		val icon = ctx.resources.getIdentifier("ic_tab_chat", "drawable", ctx.packageName)
+		b.setSmallIcon(if (icon != 0) icon else android.R.drawable.stat_notify_chat)
+			.setContentTitle(name.ifEmpty { L("New message") })
+			.setContentText(text.ifEmpty { L("New message") })
+			.setAutoCancel(true)
+			.setContentIntent(tap)
+		try {
+			(ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(conversation.hashCode(), b.build())
+		} catch (e: SecurityException) {
+			// Notifications refused (Android 13+): nothing to do.
+		}
+	}
+
+	fun clear(ctx: Context, conversation: String) {
+		(ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(conversation.hashCode())
+	}
+
+	fun clearAll(ctx: Context) {
+		(ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancelAll()
+		(ctx.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler).cancel(JOB)
+	}
+
+	/** From the first page of the inbox, as Grindr counts them. */
+	fun countUnread() {
+		if (!App.hasSession) return
+		Net.req("POST", "/v4/inbox?page=1") { r ->
+			if (r.error != null) return@req
+			unread = r.json.objects("entries").sumOf { it.num("data.unreadCount").toInt() }
+			for (l in listeners.toList()) l(unread)
+		}
+	}
+
+	/** In the background: conversations with something new since the last look. */
+	fun check(ctx: Context) {
+		if (!App.hasSession) return
+		val raw = try { Core.request("POST", "/v4/inbox?page=1", null) } catch (e: Throwable) { "" }
+		val r = Net.finish(raw)
+		if (r.error != null) return
+		val seen = Json.parse(Prefs.p.getString("fg.notify.seen", "")) as? JSONObject ?: JSONObject()
+		val next = JSONObject(seen.toString())
+		for (e in r.json.objects("entries")) {
+			val d = e.optJSONObject("data") ?: continue
+			val cid = d.str("conversationId")
+			val activity = d.num("lastActivityTimestamp")
+			if (cid.isEmpty()) continue
+			if (activity > next.optDouble(cid, 0.0)) next.put(cid, activity)
+			val other = d.objects("participants").firstOrNull()?.str("profileId").orEmpty()
+			if (other.isNotEmpty()) Prefs.p.edit().putString("fg.name.$other", d.str("name")).apply()
+			if (d.num("unreadCount") > 0 && !d.flag("muted") && activity > seen.optDouble(cid, 0.0) && seen.length() > 0)
+				show(ctx, cid, other, d.str("name"), MessagesTab.preview(d).ifEmpty { L("New message") })
+		}
+		Prefs.p.edit().putString("fg.notify.seen", next.toString()).apply()
+	}
+}
+
+class NotifyJob : JobService() {
+	override fun onStartJob(params: JobParameters): Boolean {
+		Net.bg {
+			try { Notify.check(this) } catch (e: Throwable) {}
+			jobFinished(params, false)
+		}
+		return true
+	}
+
+	override fun onStopJob(params: JobParameters) = true
+}

@@ -78,4 +78,8 @@ dependencies {
 	implementation("androidx.recyclerview:recyclerview:1.3.2")
 	implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
 	implementation("androidx.browser:browser:1.8.0")
+	// QR codes (opening the account from another Free Grind Retro app). The
+	// 3.3 core keeps Android 5 support; the scanner's own core dependency is left out.
+	implementation("com.journeyapps:zxing-android-embedded:4.3.0") { isTransitive = false }
+	implementation("com.google.zxing:core:3.3.0")
 }

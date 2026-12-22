@@ -58,6 +58,13 @@ class MainActivity : Screen() {
 		}
 		root.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
 		Events.start()
+		// Notifications: asked once on Android 13+, live while open, checked about every 15 minutes when closed.
+		if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+			requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 8)
+		Notify.setUp(this)
+		if (!listening) { listening = true; Notify.listen(this) }
+		Notify.onUnread { n -> (cells.getOrNull(3)?.getChildAt(1) as? TextView)?.text = if (n > 0) "${L(names[3])} ($n)" else L(names[3]) }
+		Notify.countUnread()
 		show(Prefs.p.getInt("fg.tab", 0).coerceIn(0, 4))
 	}
 
@@ -72,6 +79,7 @@ class MainActivity : Screen() {
 		val tab = tabs[i] ?: when (i) {
 			0 -> ExplorerTab(this)
 			3 -> MessagesTab(this)
+			2 -> InterestTab(this)
 			4 -> MeTab(this)
 			else -> SoonTab(this)
 		}.also { tabs[i] = it }
@@ -89,6 +97,11 @@ class MainActivity : Screen() {
 		if (!App.hasSession) return
 		Net.bg { try { Core.setActive(true) } catch (e: Throwable) {} }
 		if (current >= 0) tabs[current]?.shown()
+		Notify.countUnread()
+	}
+
+	companion object {
+		private var listening = false
 	}
 
 	override fun onPause() {

@@ -25,15 +25,57 @@ class ProfileActivity : Screen() {
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		id = intent.getStringExtra("id") ?: ""
-		val bar = bar("")
-		star = barButton(bar, "star") { toggleFavorite() }
-		star.visibility = if (id == App.me) View.GONE else View.VISIBLE
+		bar("")
 		column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 		root.addView(ScrollView(this).apply { addView(column) }, LinearLayout.LayoutParams(MATCH, 0, 1f))
-		if (id != App.me) root.addView(button(L("Chat")) {
-			startActivity(Intent(this, ChatActivity::class.java).putExtra("profile", id).putExtra("name", name))
-		}, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(dp(16), dp(8), dp(16), dp(12)) })
+		star = ImageView(this)
+		if (id != App.me) root.addView(actions(), LinearLayout.LayoutParams(MATCH, dp(48)).apply { setMargins(dp(16), dp(8), dp(16), dp(12)) })
 		load()
+	}
+
+	/** Favourite (round) on the left, the three taps in one pill with thin
+	 *  separators, Message on the right with the chat's send arrow. */
+	private fun actions(): LinearLayout {
+		val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+		star.apply {
+			scaleType = ImageView.ScaleType.CENTER_INSIDE
+			background = rounded(T.surface2, dp(24).toFloat(), dp(1), T.border)
+			contentDescription = L("Favorite")
+			setOnClickListener { toggleFavorite() }
+		}
+		row.addView(star, LinearLayout.LayoutParams(dp(48), dp(48)))
+		val pill = LinearLayout(this).apply {
+			gravity = Gravity.CENTER_VERTICAL
+			background = rounded(T.surface2, dp(24).toFloat(), dp(1), T.border)
+		}
+		val kinds = listOf(L("Friendly"), L("Hot"), L("Looking"))
+		for ((i, emoji) in listOf("👋", "🔥", "😈").withIndex()) {
+			if (i > 0) pill.addView(View(this).apply { setBackgroundColor(T.border) }, LinearLayout.LayoutParams(1, dp(24)))
+			pill.addView(label(emoji, 22f).apply {
+				gravity = Gravity.CENTER
+				contentDescription = "${L("Tap")} : ${kinds[i]}"
+				setOnClickListener { v -> sendTap(i, v) }
+			}, LinearLayout.LayoutParams(0, MATCH, 1f))
+		}
+		row.addView(pill, LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(10); rightMargin = dp(10) })
+		row.addView(ImageView(this).apply {
+			setImageDrawable(icon("send", T.accentFillText))
+			scaleType = ImageView.ScaleType.CENTER_INSIDE
+			background = rounded(T.accentFill, dp(24).toFloat())
+			contentDescription = L("Message")
+			setOnClickListener { startActivity(Intent(this@ProfileActivity, ChatActivity::class.java).putExtra("profile", id).putExtra("name", name)) }
+		}, LinearLayout.LayoutParams(dp(84), dp(48)))
+		return row
+	}
+
+	/** One of the three taps, sent at once as in Grindr. */
+	private fun sendTap(type: Int, v: View) {
+		v.isEnabled = false
+		Net.req("POST", "/v2/taps/add", mapOf("recipientId" to (id.toLongOrNull() ?: 0L), "tapType" to type)) { r ->
+			v.isEnabled = true
+			if (r.error != null) toast(L("Tap failed") + " (${r.error})")
+			else toast(if (r.json.flag("isMutual")) L("It's mutual!") else L("Tap sent"))
+		}
 	}
 
 	private fun load() {
@@ -92,7 +134,7 @@ class ProfileActivity : Screen() {
 		column.addView(info)
 	}
 
-	private fun paintStar() = star.setImageDrawable(icon(if (favorite) "star-on" else "star", if (favorite) T.accent else T.text))
+	private fun paintStar() = star.setImageDrawable(icon(if (favorite) "star-on" else "star", if (favorite) T.star else T.muted))
 
 	private fun toggleFavorite() {
 		val on = !favorite

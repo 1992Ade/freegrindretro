@@ -73,7 +73,8 @@
 + (UIImage *)trash { return [self named:@"trash"]; }
 + (UIImage *)pushpin:(BOOL)crossed { return [self named:crossed ? @"pushpin-off" : @"pushpin"]; }
 + (UIImage *)bell:(BOOL)crossed { return [self named:crossed ? @"bell-off" : @"bell"]; }
-+ (UIImage *)star:(BOOL)filled { return [self named:filled ? @"star-on" : @"star" color:filled ? [FGTheme accent] : [FGTheme muted]]; }
+// Favourites: always yellow, whatever the theme.
++ (UIImage *)star:(BOOL)filled { return [self named:filled ? @"star-on" : @"star" color:filled ? [UIColor colorWithRed:1 green:0.8 blue:0.004 alpha:1] : [FGTheme muted]]; }
 + (UIImage *)jet:(UIColor *)color { return color ? [self named:@"splash" color:color] : [self named:@"splash"]; }
 + (UIImage *)envelope:(UIColor *)color { return [self named:@"envelope" color:color]; }
 + (UIImage *)checks:(UIColor *)color { return [self named:@"checks" color:color]; }

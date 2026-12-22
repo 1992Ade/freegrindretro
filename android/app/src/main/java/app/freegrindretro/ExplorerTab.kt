@@ -130,7 +130,7 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 			bottom.addView(name)
 			box.addView(bottom, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
 			val top = LinearLayout(ctx).apply { setPadding(ctx.dp(4), ctx.dp(4), 0, 0) }
-			star.setImageDrawable(ctx.icon("star-on", T.accent))
+			star.setImageDrawable(ctx.icon("star-on", T.star))
 			jet.setImageDrawable(ctx.icon("splash", T.rightNow))
 			top.addView(star, LinearLayout.LayoutParams(ctx.dp(16), ctx.dp(16)).apply { rightMargin = ctx.dp(2) })
 			top.addView(jet, LinearLayout.LayoutParams(ctx.dp(16), ctx.dp(16)))
