@@ -112,7 +112,7 @@ class ChatActivity : Screen() {
 			hint = L("Message")
 			setTextColor(T.text)
 			setHintTextColor(T.muted)
-			maxLines = 5
+			maxLines = 10
 			background = rounded(T.surface2, dp(18).toFloat())
 			setPadding(dp(14), dp(8), dp(14), dp(8))
 		}

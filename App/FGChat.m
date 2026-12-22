@@ -95,6 +95,7 @@ static NSString *const FGState = @"fgState";   // on messages being sent: "sendi
 @property (nonatomic, strong) NSMutableSet<NSString *> *opening;
 @property (nonatomic, strong, nullable) NSDictionary *replyingTo;
 @property (nonatomic, strong) UIPanGestureRecognizer *swipe;
+@property (nonatomic, strong) NSLayoutConstraint *inputHeight;
 @property (nonatomic, strong) UIButton *star;
 @property (nonatomic) BOOL favorite;
 @property (nonatomic, strong, nullable) UITableViewCell *swiped;
@@ -253,6 +254,7 @@ static __weak FGChatViewController *FGOpenChat;
 	self.input.layer.cornerRadius = 18;
 	self.input.textContainerInset = UIEdgeInsetsMake(9, 10, 9, 10);
 	self.input.scrollEnabled = NO;
+	self.inputHeight = [self.input.heightAnchor constraintEqualToConstant:36];
 	self.input.keyboardAppearance = [FGTheme keyboard];
 	self.input.delegate = self;
 	[self.composer addSubview:self.input];
@@ -296,8 +298,7 @@ static __weak FGChatViewController *FGOpenChat;
 		[noReply.widthAnchor constraintEqualToConstant:40],
 		[self.input.topAnchor constraintEqualToAnchor:tools.bottomAnchor constant:2],
 		[self.input.bottomAnchor constraintEqualToAnchor:self.composer.bottomAnchor constant:-8],
-		[self.input.heightAnchor constraintLessThanOrEqualToConstant:120],
-		[self.input.heightAnchor constraintGreaterThanOrEqualToConstant:36],
+		self.inputHeight,
 		[send.leadingAnchor constraintEqualToAnchor:self.input.trailingAnchor constant:8],
 		[send.trailingAnchor constraintEqualToAnchor:self.composer.trailingAnchor constant:-10],
 		[send.bottomAnchor constraintEqualToAnchor:self.composer.bottomAnchor constant:-8],
@@ -520,8 +521,13 @@ static __weak FGChatViewController *FGOpenChat;
 	} completion:^(BOOL f) { [self scrollToBottom:YES]; }];
 }
 
+// The field grows with the text up to about a third of the screen, then
+// scrolls inside, keeping that height (no text is ever cut or limited).
 - (void)textViewDidChange:(UITextView *)textView {
-	textView.scrollEnabled = textView.contentSize.height > 120;
+	CGFloat max = MAX(120, MIN(260, self.view.bounds.size.height * 0.33));
+	CGFloat fit = [textView sizeThatFits:CGSizeMake(textView.bounds.size.width > 0 ? textView.bounds.size.width : self.view.bounds.size.width - 70, CGFLOAT_MAX)].height;
+	self.inputHeight.constant = MIN(MAX(36, ceil(fit)), max);
+	textView.scrollEnabled = fit > max;
 	self.sendButton.alpha = textView.text.length ? 1 : 0.45;
 	[self announceTyping:textView.text.length ? @"Typing" : @"Cleared"];
 }
