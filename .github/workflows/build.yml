@@ -89,8 +89,16 @@ jobs:
           done
           du -sh Frameworks
 
+      # No Homebrew update: on the Intel Macs an update rebuilds OpenSSL and
+      # its linking can fail; what is needed is only that ldid runs.
       - name: Install build tools
-        run: brew install ldid make xz
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_UPGRADE: '1'
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
+        run: |
+          brew install ldid make xz || brew link --overwrite openssl@3 || true
+          command -v ldid && command -v gmake
 
       - name: Theos and iOS 16.5 SDK
         run: |
