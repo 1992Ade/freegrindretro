@@ -759,3 +759,7 @@
 "Dark theme colours" = "深色主题颜色";
 "Light theme colours" = "浅色主题颜色";
 "Automatic goes from your dark theme to your light theme with the iPhone's setting." = "自动：根据 iPhone 的设置在你的深色和浅色主题之间切换。";
+"Intensity" = "强度";
+"Spectrum" = "色谱";
+"Intensity goes from black to the full colour. Opacity is how much the colour covers what is behind it: for a background, black; lower, it gets darker." = "强度从黑色到完整颜色。不透明度表示颜色覆盖其后方内容的程度：对背景而言是黑色；越低越暗。";
+"More" = "更多";

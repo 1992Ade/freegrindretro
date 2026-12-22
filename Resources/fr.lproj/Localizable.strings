@@ -759,3 +759,7 @@
 "Dark theme colours" = "Couleurs du thème sombre";
 "Light theme colours" = "Couleurs du thème clair";
 "Automatic goes from your dark theme to your light theme with the iPhone's setting." = "Automatique passe de ton thème sombre à ton thème clair selon le réglage de l'iPhone.";
+"Intensity" = "Intensité";
+"Spectrum" = "Spectre";
+"Intensity goes from black to the full colour. Opacity is how much the colour covers what is behind it: for a background, black; lower, it gets darker." = "L'intensité va du noir à la couleur pleine. L'opacité est la part de la couleur qui couvre ce qu'il y a derrière : pour un fond, du noir ; plus basse, la couleur fonce.";
+"More" = "Plus";

@@ -95,7 +95,7 @@ static NSString *const FGState = @"fgState";   // on messages being sent: "sendi
 @property (nonatomic, strong) NSMutableSet<NSString *> *opening;
 @property (nonatomic, strong, nullable) NSDictionary *replyingTo;
 @property (nonatomic, strong) UIPanGestureRecognizer *swipe;
-@property (nonatomic, strong) UIBarButtonItem *star;
+@property (nonatomic, strong) UIButton *star;
 @property (nonatomic) BOOL favorite;
 @property (nonatomic, strong, nullable) UITableViewCell *swiped;
 @property (nonatomic, strong) UIImageView *swipeArrow;
@@ -156,14 +156,25 @@ static __weak FGChatViewController *FGOpenChat;
 	self.headView = [self header];
 	self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:self.headView];
 	self.navigationItem.leftItemsSupplementBackButton = YES;
-	UIBarButtonItem *call = [[UIBarButtonItem alloc] initWithImage:[FGIcons named:@"call"] style:UIBarButtonItemStylePlain target:self action:@selector(videoCall)];
-	call.accessibilityLabel = L(@"Video call");
-	UIBarButtonItem *media = [[UIBarButtonItem alloc] initWithImage:[FGIcons named:@"images"] style:UIBarButtonItemStylePlain target:self action:@selector(openMedia)];
-	media.accessibilityLabel = L(@"Photos and albums");
+	// Favourite, photos and albums, call, menu: four buttons of fixed width in
+	// one group, so none is squeezed by the name.
 	self.favorite = [FGPeople favorite:self.profileId];
-	self.star = [[UIBarButtonItem alloc] initWithImage:[FGIcons star:self.favorite] style:UIBarButtonItemStylePlain target:self action:@selector(toggleFavorite)];
-	self.star.accessibilityLabel = L(@"Favorite");
-	self.navigationItem.rightBarButtonItems = @[[[UIBarButtonItem alloc] initWithTitle:@"•••" style:UIBarButtonItemStylePlain target:self action:@selector(menu)], call, media, self.star];
+	UIView *buttons = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 4 * 34, 40)];
+	[buttons.widthAnchor constraintEqualToConstant:4 * 34].active = YES;
+	[buttons.heightAnchor constraintEqualToConstant:40].active = YES;
+	NSArray *specs = @[@[@"star", @"Favorite", @"toggleFavorite"], @[@"images", @"Photos and albums", @"openMedia"],
+		@[@"call", @"Video call", @"videoCall"], @[@"", @"More", @"menu"]];
+	for (NSUInteger i = 0; i < specs.count; i++) {
+		UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+		b.frame = CGRectMake(i * 34, 0, 34, 40);
+		if ([specs[i][0] length]) [b setImage:i == 0 ? [[FGIcons star:self.favorite] imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal] : [FGIcons named:specs[i][0]] forState:UIControlStateNormal];
+		else { [b setTitle:@"•••" forState:UIControlStateNormal]; b.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightBold]; }
+		b.accessibilityLabel = L(specs[i][1]);
+		[b addTarget:self action:NSSelectorFromString(specs[i][2]) forControlEvents:UIControlEventTouchUpInside];
+		[buttons addSubview:b];
+		if (i == 0) self.star = b;
+	}
+	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:buttons];
 	[self refreshHeader];
 
 	self.table = [UITableView new];
@@ -346,7 +357,7 @@ static __weak FGChatViewController *FGOpenChat;
 
 // Picture, name and state; a tap on it opens the profile.
 - (UIView *)header {
-	CGFloat w = MIN(240, [UIScreen mainScreen].bounds.size.width - 192);   // back arrow and three buttons
+	CGFloat w = MIN(240, [UIScreen mainScreen].bounds.size.width - 4 * 34 - 76);   // back arrow and the four buttons
 	UIView *v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 40)];
 	[v.widthAnchor constraintEqualToConstant:w].active = YES;
 	[v.heightAnchor constraintEqualToConstant:40].active = YES;
@@ -444,7 +455,7 @@ static __weak FGChatViewController *FGOpenChat;
 		if (e) { [FGUtil alert:self title:L(@"Could not update favorites") message:e.localizedDescription]; return; }
 		self.favorite = on;
 		[FGPeople setFavorite:on of:self.profileId];
-		self.star.image = [FGIcons star:on];
+		[self.star setImage:[[FGIcons star:on] imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal] forState:UIControlStateNormal];
 	}];
 }
 
@@ -827,13 +838,24 @@ static __weak FGChatViewController *FGOpenChat;
 
 - (void)attachPhrase {
 	// A sheet rising from the bottom, only as tall as the phrases need.
+	// The text being written is kept as it is now: the phrase goes where the
+	// cursor was (at the end by default), never in place of it.
 	__weak typeof(self) me = self;
+	NSString *draft = self.input.text ?: @"";
+	NSRange at = self.input.isFirstResponder ? self.input.selectedRange : NSMakeRange(draft.length, 0);
+	if (at.location > draft.length) at = NSMakeRange(draft.length, 0);
+	at.length = 0;
 	FGPhraseSheet *sheet = [FGPhraseSheet new];
 	sheet.onPick = ^(NSString *phrase) {
 		UITextView *input = me.input;
-		input.text = input.text.length ? [NSString stringWithFormat:@"%@ %@", input.text, phrase] : phrase;
+		NSString *before = [draft substringToIndex:at.location], *after = [draft substringFromIndex:at.location];
+		NSString *insert = phrase;
+		if (before.length && ![[NSCharacterSet whitespaceAndNewlineCharacterSet] characterIsMember:[before characterAtIndex:before.length - 1]]) insert = [@" " stringByAppendingString:insert];
+		if (after.length && ![[NSCharacterSet whitespaceAndNewlineCharacterSet] characterIsMember:[after characterAtIndex:0]]) insert = [insert stringByAppendingString:@" "];
+		input.text = [NSString stringWithFormat:@"%@%@%@", before, insert, after];
 		[me textViewDidChange:input];
 		[input becomeFirstResponder];
+		input.selectedRange = NSMakeRange(before.length + insert.length, 0);
 	};
 	sheet.onManage = ^{ [me.navigationController pushViewController:[[FGPhrasesViewController alloc] initWithStyle:UITableViewStyleGrouped] animated:YES]; };
 	[self.view endEditing:YES];

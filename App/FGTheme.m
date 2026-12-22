@@ -44,7 +44,7 @@ static UIColor *FGBg, *FGBgSurface, *FGBgSurface2, *FGBgBorder, *FGAccent, *FGRe
 	UIColor *c = [self stored:[@"fg.theme." stringByAppendingString:which]];
 	if (c) return c;
 	BOOL light = [which hasPrefix:@"light."];
-	if ([which hasSuffix:@"received"]) return FGHex(light ? 0xdceafb : 0x24476e);
+	if ([which hasSuffix:@"received"]) return FGHex(light ? 0xd6e8fb : 0xb3d4f5);
 	if ([which hasSuffix:@"accent"]) return FGHex(light ? 0xff7400 : 0xffcc01);
 	return FGHex(light ? 0xf5f7fa : 0x0f131a);
 }
@@ -127,13 +127,9 @@ static UIColor *FGMix(UIColor *c, CGFloat toward, CGFloat amount) {
 + (UIColor *)accentText { return FGCustom ? (FGLuma(FGAccent) > 0.6 ? FGHex(0x1a1a1a) : FGHex(0xffffff)) : FGHex(FGLight ? 0xffffff : 0x1a1a1a); }
 + (UIColor *)accentFill { return [self accent]; }
 + (UIColor *)accentFillText { return [self accentText]; }
-// Dark: a deep blue, as in Grindr's chats. Light: a pale blue that keeps
-// black text easy to read.
-+ (UIColor *)received { return FGCustom ? FGReceived : FGHex(FGLight ? 0xdceafb : 0x24476e); }
-+ (UIColor *)receivedText {
-	if (!FGCustom) return FGHex(FGLight ? 0x14161b : 0xf3f5f8);
-	return FGLuma(FGReceived) > 0.55 ? FGHex(0x14161b) : FGHex(0xf3f5f8);
-}
+// A pale light blue in both palettes, with dark text.
++ (UIColor *)received { return FGCustom ? FGReceived : FGHex(FGLight ? 0xd6e8fb : 0xb3d4f5); }
++ (UIColor *)receivedText { return FGLuma([self received]) > 0.55 ? FGHex(0x14161b) : FGHex(0xf3f5f8); }
 + (UIColor *)online { return FGHex(FGLight ? 0x16a34a : 0x3ddc84); }
 + (UIColor *)danger { return FGHex(FGLight ? 0xdc2626 : 0xff5c5c); }
 

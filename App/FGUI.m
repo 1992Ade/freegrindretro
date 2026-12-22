@@ -832,19 +832,9 @@ static UIView *FGLockCover;
 
 @implementation FGDisplaySettingsViewController
 
+// Our picker (hue, saturation, intensity, opacity), with Apple's one inside on iOS 14+.
 - (void)pickColor:(NSString *)title color:(UIColor *)color done:(void (^)(UIColor *))done {
-	Class system = NSClassFromString(@"UIColorPickerViewController");
-	if (!system) {
-		[self.navigationController pushViewController:[[FGColorPickerViewController alloc] initWithTitle:title color:color done:done] animated:YES];
-		return;
-	}
-	UIViewController *picker = [system new];
-	[picker setValue:color forKey:@"selectedColor"];
-	[picker setValue:@YES forKey:@"supportsAlpha"];
-	[picker setValue:self forKey:@"delegate"];
-	picker.title = title;
-	self.colorDone = done;
-	[self presentViewController:picker animated:YES completion:nil];
+	[self.navigationController pushViewController:[[FGColorPickerViewController alloc] initWithTitle:title color:color done:done] animated:YES];
 }
 
 // Applied once the picker closes: the screens are rebuilt in the new colours.
@@ -982,7 +972,7 @@ static UIView *FGLockCover;
 
 #pragma mark - Colour picker
 
-@interface FGColorPickerViewController () <UITextFieldDelegate>
+@interface FGColorPickerViewController () <UITextFieldDelegate, UIColorPickerViewControllerDelegate>
 @property (nonatomic, copy) void (^done)(UIColor *color);
 @property (nonatomic) CGFloat hue, saturation, brightness, alpha;
 @property (nonatomic, strong) UIView *preview;
@@ -1103,7 +1093,7 @@ static UIView *FGLockCover;
 	[self.stack addArrangedSubview:grid];
 
 	NSMutableArray *sliders = [NSMutableArray array], *values = [NSMutableArray array];
-	for (NSString *name in @[@"Hue", @"Saturation", @"Brightness", @"Opacity"]) {
+	for (NSString *name in @[@"Hue", @"Saturation", @"Intensity", @"Opacity"]) {
 		UILabel *l = [FGTheme label:15 weight:UIFontWeightMedium color:[FGTheme text]];
 		l.text = L(name);
 		UILabel *v = [FGTheme label:15 weight:UIFontWeightRegular color:[FGTheme muted]];
@@ -1134,6 +1124,15 @@ static UIView *FGLockCover;
 	hexGroup.axis = UILayoutConstraintAxisVertical;
 	hexGroup.spacing = 6;
 	[self.stack addArrangedSubview:hexGroup];
+	UILabel *help = [FGTheme label:13 weight:UIFontWeightRegular color:[FGTheme muted]];
+	help.numberOfLines = 0;
+	help.text = L(@"Intensity goes from black to the full colour. Opacity is how much the colour covers what is behind it: for a background, black; lower, it gets darker.");
+	[self.stack addArrangedSubview:help];
+	// iOS 14 and later: Apple's picker too (grid, spectrum, eyedropper).
+	if (NSClassFromString(@"UIColorPickerViewController")) {
+		self.navigationItem.rightBarButtonItems = @[self.navigationItem.rightBarButtonItem,
+			[[UIBarButtonItem alloc] initWithTitle:L(@"Spectrum") style:UIBarButtonItemStylePlain target:self action:@selector(openSystem)]];
+	}
 	[self update:YES];
 }
 
@@ -1200,6 +1199,36 @@ static UIView *FGLockCover;
 }
 
 - (BOOL)textFieldShouldReturn:(UITextField *)textField { [textField resignFirstResponder]; return NO; }
+
+- (void)openSystem {
+	UIViewController *picker = [NSClassFromString(@"UIColorPickerViewController") new];
+	[picker setValue:self.color forKey:@"selectedColor"];
+	[picker setValue:@YES forKey:@"supportsAlpha"];
+	[picker setValue:self forKey:@"delegate"];
+	[self presentViewController:picker animated:YES completion:nil];
+}
+
+// Back from Apple's picker: its colour in the sliders; Done applies it.
+- (void)colorPickerViewControllerDidFinish:(UIViewController *)picker {
+	UIColor *c = [picker valueForKey:@"selectedColor"];
+	CGFloat h = 0, s = 0, b = 0, a = 1;
+	if (c && [c getHue:&h saturation:&s brightness:&b alpha:&a]) {
+		if (s > 0.01) self.hue = h;
+		self.saturation = s; self.brightness = b; self.alpha = a;
+		[self update:YES];
+	}
+	if (picker.presentingViewController) [picker dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (void)colorPickerViewControllerDidSelectColor:(UIViewController *)picker {
+	UIColor *c = [picker valueForKey:@"selectedColor"];
+	CGFloat h = 0, s = 0, b = 0, a = 1;
+	if (c && [c getHue:&h saturation:&s brightness:&b alpha:&a]) {
+		if (s > 0.01) self.hue = h;
+		self.saturation = s; self.brightness = b; self.alpha = a;
+		[self update:YES];
+	}
+}
 
 - (void)finish {
 	[self.view endEditing:YES];

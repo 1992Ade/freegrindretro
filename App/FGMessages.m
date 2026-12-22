@@ -269,6 +269,7 @@
 @property (nonatomic) NSInteger pages;
 @property (nonatomic) BOOL loading;
 @property (nonatomic) BOOL again;
+@property (nonatomic) BOOL softWaiting;   // an update that waits for the selection to end
 @property (nonatomic, strong) FGChipBar *bar;
 @property (nonatomic, strong) FGReadStates *reads;
 @property (nonatomic, strong) FGProfileDetails *details;
@@ -307,7 +308,13 @@
 	[nc addObserver:self selector:@selector(reload) name:FGInboxChangedNotification object:nil];
 }
 
-- (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self refreshChips]; [self reload]; }
+// Back from a conversation: the list stays where it was; only what changed
+// is brought in (pull down to reload everything).
+- (void)viewWillAppear:(BOOL)animated {
+	[super viewWillAppear:animated];
+	[self refreshChips];
+	if (self.all.count) [self softUpdate]; else [self reload];
+}
 
 - (void)wsEvent:(NSNotification *)note {
 	NSString *type = note.userInfo[@"type"];
@@ -318,8 +325,8 @@
 		return;
 	}
 	if ([type hasPrefix:@"chat.v1.message"] || [type hasPrefix:@"chat.v1.conversation"]) {
-		[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(reload) object:nil];
-		[self performSelector:@selector(reload) withObject:nil afterDelay:0.6];
+		[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(softUpdate) object:nil];
+		[self performSelector:@selector(softUpdate) withObject:nil afterDelay:0.6];
 	}
 }
 
@@ -443,9 +450,63 @@ static BOOL FGWithin(id value, id low, id high) {
 	NSDictionary *f = [FGInboxViewController filters];
 	NSMutableArray *kept = [NSMutableArray array];
 	for (NSDictionary *d in self.all) if (!self.filtersHere || [self keeps:d filters:f]) [kept addObject:d];
+	// The conversation at the top of the screen stays at the same height, even
+	// when new ones come in above it. At the very top, the new ones show.
+	UITableView *t = self.tableView;
+	CGFloat top = -t.adjustedContentInset.top;
+	NSIndexPath *first = t.indexPathsForVisibleRows.firstObject;
+	NSString *anchor = nil;
+	CGFloat delta = 0;
+	if (first && first.row < (NSInteger)self.entries.count && t.contentOffset.y > top + 1) {
+		anchor = [FGUtil str:self.entries[first.row][@"conversationId"]];
+		delta = [t rectForRowAtIndexPath:first].origin.y - t.contentOffset.y;
+	}
 	self.entries = kept;
-	[self.tableView reloadData];
+	[t reloadData];
+	if (anchor) {
+		NSUInteger row = [kept indexOfObjectPassingTest:^BOOL(NSDictionary *d, NSUInteger i, BOOL *stop) { return [[FGUtil str:d[@"conversationId"]] isEqualToString:anchor]; }];
+		if (row != NSNotFound) {
+			[t layoutIfNeeded];
+			CGFloat y = [t rectForRowAtIndexPath:[NSIndexPath indexPathForRow:row inSection:0]].origin.y - delta;
+			CGFloat bottom = MAX(top, t.contentSize.height - t.bounds.size.height + t.adjustedContentInset.bottom);
+			[t setContentOffset:CGPointMake(0, MIN(MAX(y, top), bottom)) animated:NO];
+		}
+	}
 	if (self.onCount) self.onCount(kept.count, self.nextPage > 0);
+}
+
+// First page again, merged into the list as it is: a conversation with
+// something new goes to the top, the others keep their place.
+- (void)softUpdate {
+	if (!self.all.count) { [self reload]; return; }
+	if (self.tableView.isEditing || self.loading) { self.softWaiting = YES; return; }
+	NSDictionary *f = [FGInboxViewController filters];
+	NSMutableDictionary *asked = [NSMutableDictionary dictionary];
+	for (NSString *k in @[@"unreadOnly", @"favoritesOnly", @"rightNowOnly"]) if (FGFlag(f[k])) asked[k] = @YES;
+	[FGAPI inboxPage:1 filters:asked.count ? asked : nil completion:^(id json, NSInteger status, NSError *error) {
+		if (error) return;
+		if (self.tableView.isEditing) { self.softWaiting = YES; return; }
+		NSMutableArray *moved = [NSMutableArray array];
+		NSInteger unread = 0;
+		for (NSDictionary *e in FGDicts([FGUtil value:json path:@"entries"])) {
+			NSDictionary *d = e[@"data"];
+			if (![d isKindOfClass:[NSDictionary class]]) continue;
+			unread += (NSInteger)FGInt(d[@"unreadCount"]);
+			NSString *cid = [FGUtil str:d[@"conversationId"]];
+			NSUInteger i = [self.all indexOfObjectPassingTest:^BOOL(NSDictionary *o, NSUInteger n, BOOL *stop) { return [[FGUtil str:o[@"conversationId"]] isEqualToString:cid]; }];
+			if (i == NSNotFound) { [moved addObject:d]; continue; }
+			if (FGDbl(d[@"lastActivityTimestamp"]) > FGDbl(self.all[i][@"lastActivityTimestamp"])) {
+				[self.all removeObjectAtIndex:i];
+				[moved addObject:d];
+			} else self.all[i] = d;   // read, renamed…: same place
+		}
+		[self.all insertObjects:moved atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, moved.count)]];
+		if (!asked.count) {
+			self.navigationController.tabBarItem.badgeValue = unread ? [NSString stringWithFormat:@"%ld", (long)unread] : nil;
+			[[FGNotifier shared] setUnreadMessages:unread];
+		}
+		[self refilter];
+	}];
 }
 
 #pragma mark Loading
@@ -623,7 +684,12 @@ static BOOL FGWithin(id value, id low, id high) {
 	BOOL on = self.selecting = !self.selecting;
 	[self.tableView setEditing:NO animated:NO];   // closes a swiped row first
 	[self.tableView setEditing:on animated:YES];
-	if (!on) { [self reload]; return; }
+	if (!on) {
+		// What came in meanwhile, now that the rows can move.
+		self.softWaiting = NO;
+		[self softUpdate];
+		return;
+	}
 	UIBarButtonItem *(^flex)(void) = ^{ return [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:nil]; };
 	UIBarButtonItem *trash = [self tool:[FGIcons trash] label:L(@"Delete") action:@selector(bulkDelete)];
 	trash.tintColor = [FGTheme danger];
@@ -794,6 +860,8 @@ static BOOL FGWithin(id value, id low, id high) {
 	self.collectionView.backgroundColor = [FGTheme background];
 	self.collectionView.alwaysBounceVertical = YES;
 	[self.collectionView registerClass:[FGAlbumTile class] forCellWithReuseIdentifier:@"t"];
+	// Long press on an album: the selection mode, with this one already ticked.
+	[self.collectionView addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(pressed:)]];
 	UICollectionViewFlowLayout *layout = (UICollectionViewFlowLayout *)self.collectionViewLayout;
 	layout.minimumInteritemSpacing = 4;
 	layout.minimumLineSpacing = 4;
@@ -915,6 +983,19 @@ static BOOL FGWithin(id value, id low, id high) {
 	vc.ownerId = [self ownerOf:a];
 	vc.ownerName = owner;
 	[self.navigationController pushViewController:vc animated:YES];
+}
+
+- (void)pressed:(UILongPressGestureRecognizer *)g {
+	if (g.state != UIGestureRecognizerStateBegan) return;
+	NSIndexPath *ip = [self.collectionView indexPathForItemAtPoint:[g locationInView:self.collectionView]];
+	if (!ip || ip.item >= (NSInteger)self.albums.count) return;
+	if (!self.isEditing) [self.parentViewController performSelector:@selector(select)];
+	if (@available(iOS 10.0, *)) [[UISelectionFeedbackGenerator new] selectionChanged];
+	NSString *albumId = [FGUtil str:self.albums[ip.item][@"albumId"]];
+	if ([self.picked containsObject:albumId]) return;
+	[self.picked addObject:albumId];
+	if (self.onPicked) self.onPicked(self.picked.count);
+	[UIView performWithoutAnimation:^{ [self.collectionView reloadItemsAtIndexPaths:@[ip]]; }];
 }
 
 - (void)toggleSelect {
