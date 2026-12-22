@@ -97,6 +97,7 @@ class MainActivity : Screen() {
 		super.onResume()
 		if (!App.hasSession) return
 		Net.bg { try { Core.setActive(true) } catch (e: Throwable) {} }
+		Notify.foreground = true
 		if (current >= 0) tabs[current]?.shown()
 		Notify.countUnread()
 	}
@@ -108,6 +109,7 @@ class MainActivity : Screen() {
 	override fun onPause() {
 		super.onPause()
 		if (App.hasSession) Net.bg { try { Core.setActive(false) } catch (e: Throwable) {} }
+		Notify.foreground = false
 	}
 
 	@Deprecated("Activity result")

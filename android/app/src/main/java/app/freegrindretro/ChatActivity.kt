@@ -64,6 +64,7 @@ class ChatActivity : Screen() {
 		favorite = People.favorite(profile) ?: false
 		star = barButton(bar, if (favorite) "star-on" else "star", if (favorite) T.star else T.text) { toggleFavorite() }
 		barButton(bar, "images") { openPhotos(null) }
+		barButton(bar, "call") { Calls.call(this, profile, name) }
 		barButton(bar, "more") { Actions.menu(this, profile, name, true) { finish() } }
 
 		list = RecyclerView(this)

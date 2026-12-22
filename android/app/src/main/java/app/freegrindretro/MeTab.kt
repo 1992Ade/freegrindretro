@@ -34,6 +34,8 @@ class MeTab(act: MainActivity) : Tab(act) {
 
 	private fun build() {
 		section(L("My profile"))
+		row(L("Edit profile"), "") { act.startActivity(Intent(act, ProfileEditActivity::class.java)) }
+		row(L("My photos"), "") { act.startActivity(Intent(act, MyPhotosActivity::class.java)) }
 		row(L("My albums"), "") { act.startActivity(Intent(act, MyAlbumsActivity::class.java)) }
 		section(L("Notifications"))
 		toggle(L("Notifications"), "fg.notify.off")

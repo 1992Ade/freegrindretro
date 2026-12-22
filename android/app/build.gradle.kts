@@ -82,4 +82,6 @@ dependencies {
 	// 3.3 core keeps Android 5 support; the scanner's own core dependency is left out.
 	implementation("com.journeyapps:zxing-android-embedded:4.3.0") { isTransitive = false }
 	implementation("com.google.zxing:core:3.3.0")
+	// Video calls: Agora, the same 4.5.2 as the iPhone app and the official one.
+	implementation("io.agora.rtc:full-rtc-basic:4.5.2")
 }

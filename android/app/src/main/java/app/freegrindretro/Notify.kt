@@ -21,6 +21,8 @@ object Notify {
 	private const val JOB = 77
 	@Volatile var unread = 0
 		private set
+	/** The app on screen (set by MainActivity and the other screens through onResume/onPause). */
+	@Volatile var foreground = false
 	private val listeners = ArrayList<(Int) -> Unit>()
 
 	fun onUnread(l: (Int) -> Unit) = listeners.add(l)
@@ -45,6 +47,7 @@ object Notify {
 	fun listen(ctx: Context) {
 		val app = ctx.applicationContext
 		Events.add { type, payload ->
+			if (type == "videocall.v1.incoming_call") { Calls.incoming(app, payload, foreground); return@add }
 			if (type.startsWith("chat.")) countUnread()
 			if (type != "chat.v1.message_sent") return@add
 			val m = Events.message(payload)
@@ -75,6 +78,21 @@ object Notify {
 		} catch (e: SecurityException) {
 			// Notifications refused (Android 13+): nothing to do.
 		}
+	}
+
+	/** An incoming call while the app is in the background: tapping opens the ringing screen. */
+	fun call(ctx: Context, open: Intent, name: String) {
+		val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
+		val tap = PendingIntent.getActivity(ctx, 9001, open, flags)
+		@Suppress("DEPRECATION")
+		val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(ctx, CHANNEL) else Notification.Builder(ctx).setPriority(Notification.PRIORITY_MAX).setDefaults(Notification.DEFAULT_ALL)
+		b.setSmallIcon(android.R.drawable.sym_call_incoming)
+			.setContentTitle(name.ifEmpty { L("Someone") })
+			.setContentText("📹 " + L("Incoming video call"))
+			.setAutoCancel(true)
+			.setContentIntent(tap)
+		if (Build.VERSION.SDK_INT >= 21) b.setCategory(Notification.CATEGORY_CALL).setFullScreenIntent(tap, true)
+		try { (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(9001, b.build()) } catch (e: SecurityException) {}
 	}
 
 	fun clear(ctx: Context, conversation: String) {

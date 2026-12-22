@@ -32,6 +32,13 @@ class ProfileActivity : Screen() {
 		root.addView(ScrollView(this).apply { addView(column) }, LinearLayout.LayoutParams(MATCH, 0, 1f))
 		star = ImageView(this)
 		if (id != App.me) root.addView(actions(), LinearLayout.LayoutParams(MATCH, dp(48)).apply { setMargins(dp(16), dp(8), dp(16), dp(12)) })
+		else {
+			// My own profile, as others see it: edit instead of chat and taps.
+			val row = LinearLayout(this)
+			row.addView(button(L("Edit profile")) { startActivity(Intent(this, ProfileEditActivity::class.java)) }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { rightMargin = dp(8) })
+			row.addView(button(L("My photos"), false) { startActivity(Intent(this, MyPhotosActivity::class.java)) }, LinearLayout.LayoutParams(0, WRAP, 1f))
+			root.addView(row, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(dp(16), dp(8), dp(16), dp(12)) })
+		}
 		load()
 	}
 
