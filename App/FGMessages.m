@@ -9,6 +9,7 @@
 @property (nonatomic, strong) FGInboxViewController *inbox;
 @property (nonatomic, strong) FGSharedAlbumsViewController *albums;
 @property (nonatomic, strong) UILabel *countLabel;
+@property (nonatomic, strong) UILabel *pickedLabel;
 @property (nonatomic, copy) NSString *inboxCount;
 @property (nonatomic, copy) NSString *albumsCount;
 @end
@@ -34,16 +35,20 @@
 	UIBarButtonItem *select = [[UIBarButtonItem alloc] initWithTitle:L(@"Select") style:UIBarButtonItemStylePlain target:self action:@selector(select)];
 	self.countLabel = [FGTheme label:15 weight:UIFontWeightRegular color:[FGTheme muted]];
 	self.countLabel.translatesAutoresizingMaskIntoConstraints = YES;
-	self.navigationItem.leftBarButtonItems = @[select, [[UIBarButtonItem alloc] initWithCustomView:self.countLabel]];
+	self.pickedLabel = [FGTheme label:15 weight:UIFontWeightSemibold color:[FGTheme accent]];
+	self.pickedLabel.translatesAutoresizingMaskIntoConstraints = YES;
+	self.navigationItem.leftBarButtonItems = @[select, [[UIBarButtonItem alloc] initWithCustomView:self.pickedLabel]];
 	// Top of the list, or its end (older conversations load on the way).
 	UIBarButtonItem *top = [[UIBarButtonItem alloc] initWithImage:[FGIcons up] style:UIBarButtonItemStylePlain target:self action:@selector(toTop)];
 	top.accessibilityLabel = L(@"Back to top");
 	UIBarButtonItem *end = [[UIBarButtonItem alloc] initWithImage:[FGIcons named:@"down"] style:UIBarButtonItemStylePlain target:self action:@selector(toEnd)];
 	end.accessibilityLabel = L(@"To the oldest");
-	self.navigationItem.rightBarButtonItems = @[end, top];
+	self.navigationItem.rightBarButtonItems = @[[[UIBarButtonItem alloc] initWithCustomView:self.countLabel], end, top];
 	__weak typeof(self) me = self;
 	self.inbox.onCount = ^(NSUInteger shown, BOOL more) { me.inboxCount = [NSString stringWithFormat:more ? @"%lu+" : @"%lu", (unsigned long)shown]; [me showCount]; };
 	self.albums.onCount = ^(NSUInteger shown, BOOL more) { me.albumsCount = [NSString stringWithFormat:@"%lu", (unsigned long)shown]; [me showCount]; };
+	self.inbox.onPicked = ^(NSUInteger n) { [me showPicked:n]; };
+	self.albums.onPicked = ^(NSUInteger n) { [me showPicked:n]; };
 	[self switched];
 }
 
@@ -60,6 +65,12 @@
 	UIScrollView *l = self.list;
 	CGFloat bottom = l.contentSize.height - l.bounds.size.height + l.adjustedContentInset.bottom;
 	[l setContentOffset:CGPointMake(0, MAX(-l.adjustedContentInset.top, bottom)) animated:YES];
+}
+
+// How many are ticked, next to "Done" while selecting.
+- (void)showPicked:(NSUInteger)n {
+	self.pickedLabel.text = self.isEditing ? [NSString stringWithFormat:@"%lu", (unsigned long)n] : @"";
+	[self.pickedLabel sizeToFit];
 }
 
 // How many conversations (or albums) the chosen filters show; "+" while more pages remain.
@@ -84,6 +95,7 @@
 	if (on ? !self.showsAlbums : self.inbox.selecting) [self.inbox toggleSelect];
 	self.navigationItem.leftBarButtonItem.title = on ? L(@"Done") : L(@"Select");
 	self.navigationItem.leftBarButtonItem.style = on ? UIBarButtonItemStyleDone : UIBarButtonItemStylePlain;
+	[self showPicked:0];
 	UIToolbar *bar = self.navigationController.toolbar;
 	bar.barStyle = [FGTheme barStyle];
 	bar.translucent = NO;
@@ -549,7 +561,7 @@ static BOOL FGWithin(id value, id low, id high) {
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-	if (tableView.isEditing) return;   // selection mode
+	if (tableView.isEditing) { [self pickedChanged]; return; }   // selection mode
 	[tableView deselectRowAtIndexPath:indexPath animated:YES];
 	NSDictionary *d = self.entries[indexPath.row];
 	NSDictionary *other = FGDicts(d[@"participants"]).firstObject;
@@ -607,6 +619,14 @@ static BOOL FGWithin(id value, id low, id high) {
 		[self tool:[[FGIcons checks:[FGIcons readColor]] imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal] label:L(@"Mark as read") action:@selector(bulkRead)], flex(), trash];
 }
 
+- (void)tableView:(UITableView *)tableView didDeselectRowAtIndexPath:(NSIndexPath *)indexPath {
+	if (tableView.isEditing) [self pickedChanged];
+}
+
+- (void)pickedChanged {
+	if (self.selecting && self.onPicked) self.onPicked(self.tableView.indexPathsForSelectedRows.count);
+}
+
 - (void)pressed:(UILongPressGestureRecognizer *)g {
 	if (g.state != UIGestureRecognizerStateBegan) return;
 	NSIndexPath *ip = [self.tableView indexPathForRowAtPoint:[g locationInView:self.tableView]];
@@ -614,6 +634,7 @@ static BOOL FGWithin(id value, id low, id high) {
 	if (!self.selecting) [self.parentViewController performSelector:@selector(select)];
 	if (@available(iOS 10.0, *)) [[UISelectionFeedbackGenerator new] selectionChanged];
 	[self.tableView selectRowAtIndexPath:ip animated:YES scrollPosition:UITableViewScrollPositionNone];
+	[self pickedChanged];
 }
 
 - (NSArray<NSString *> *)selectedIds {
@@ -869,6 +890,7 @@ static BOOL FGWithin(id value, id low, id high) {
 	NSString *albumId = [FGUtil str:a[@"albumId"]];
 	if (self.isEditing) {
 		[self.picked containsObject:albumId] ? [self.picked removeObject:albumId] : [self.picked addObject:albumId];
+		if (self.onPicked) self.onPicked(self.picked.count);
 		[UIView performWithoutAnimation:^{ [cv reloadItemsAtIndexPaths:@[ip]]; }];
 		return;
 	}

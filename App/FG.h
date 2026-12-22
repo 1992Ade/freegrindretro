@@ -379,12 +379,14 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 
 @interface FGInboxViewController : UITableViewController
 @property (nonatomic, copy, nullable) void (^onCount)(NSUInteger shown, BOOL more);   // after each filter
+@property (nonatomic, copy, nullable) void (^onPicked)(NSUInteger picked);               // selection mode
 @property (nonatomic, readonly) BOOL selecting;
 - (void)toggleSelect;
 @end
 
 @interface FGSharedAlbumsViewController : UICollectionViewController
 @property (nonatomic, copy, nullable) void (^onCount)(NSUInteger shown, BOOL more);
+@property (nonatomic, copy, nullable) void (^onPicked)(NSUInteger picked);
 - (void)toggleSelect;
 @end
 
