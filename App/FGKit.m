@@ -362,6 +362,7 @@ static NSMutableDictionary<NSString *, NSMutableDictionary *> *FGKnownPeople;
 
 + (BOOL)visiting:(NSString *)profileId { return FGFlag(FGKnownPeople[profileId][@"isVisiting"]); }
 + (BOOL)favorite:(NSString *)profileId { return FGFlag(FGKnownPeople[profileId][@"isFavorite"]); }
++ (NSNumber *)knownFavorite:(NSString *)profileId { return FGKnownPeople[profileId][@"isFavorite"]; }
 + (BOOL)rightNow:(NSString *)profileId { return FGFlag(FGKnownPeople[profileId][@"rightNow"]); }
 + (void)forget { [FGKnownPeople removeAllObjects]; }
 

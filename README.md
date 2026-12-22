@@ -1,15 +1,24 @@
 <img src="docs/icon.png" width="96" align="right" alt="Free Grind Retro">
 
-# Free Grind Retro (iOS 12+)
+# Free Grind Retro: Grindr on old phones
 
-**[Download the .ipa](../../releases/latest)**
+**[Download](../../releases/latest)**
 
-Native, unofficial Grindr client made for old iPhones (iPhone 5s, 6, 6 Plus… on iOS 12); it also runs on later versions. It installs with a jailbreak and AppSync Unified, TrollStore, or any sideloading tool.
+Native, unofficial Grindr client made to **keep old phones working**: the official app and the web-based clients (Free Grind, Open Grind) need recent systems. It also runs on recent phones.
 
-It is not a port of the Free Grind / Open Grind interface: those run in a WebView that iOS 12 cannot display. Free Grind Retro keeps the **features** with its own native UIKit interface, and reuses the part that matters most, the network layer:
+| | Minimum | Made for | Status |
+|---|---|---|---|
+| **iPhone** | **iOS 12** | iPhone 5s, 6, 6 Plus (stuck on iOS 12), and later | ✅ Available (`.ipa`) |
+| **Android** | **Android 5.0** | Phones from 2014 on, custom ROMs included | 🚧 In progress (`.apk`) |
+
+On **iOS 12** the official app no longer installs, and Free Grind / Open Grind run in a WebView that iOS 12's old Safari engine cannot display. Free Grind Retro keeps their **features** with its own native interface instead, light on memory and smooth on a 5s. It installs with a jailbreak and AppSync Unified, TrollStore, or any sideloading tool. iOS 12 limits: see [Signing in](#signing-in-what-works-december-2026).
+
+On **Android** the official app needs Android 8.0. The Android version will use the same core, with a native interface for Android 5.0 and later, one `.apk` per processor type plus a universal one.
+
+It reuses the part that matters most, the network layer:
 
 - **Core** (`core/`, Rust): Open Grind's [grindr.rs](https://git.opengrind.org/open-grind/grindr.rs) library (MIT), the one Open Grind itself runs on: sign-in, token refresh, request fingerprint, real-time WebSocket, signed media uploads. When Open Grind fixes the API, updating the `grindr` crate brings the fix here.
-- **App** (`App/`, Objective-C, UIKit): written for iOS 12, light on memory.
+- **iPhone app** (`App/`, Objective-C, UIKit): written for iOS 12.
 
 ## Thank you
 
@@ -19,7 +28,7 @@ A big thank you to the developers of **[Open Grind](https://git.opengrind.org/op
 
 I update Free Grind Retro **from time to time**, following Open Grind's progress. There is no schedule and no promise.
 
-Ideally, the Open Grind or Free Grind teams would maintain a light version for old iPhones themselves: they know the subject far better than I do. If they are interested, everything here is theirs to reuse ([MIT licence](LICENSE), like their own projects).
+Ideally, the Open Grind or Free Grind teams would maintain a light version for old phones themselves: they know the subject far better than I do. If they are interested, everything here is theirs to reuse ([MIT licence](LICENSE), like their own projects).
 
 ## Tested on, and reporting a problem
 
@@ -70,7 +79,7 @@ The sound is iOS's, Free Grind's or none (**Me → Notification sound**). Muted 
 | **iOS 12** | ✅ | ✅ | ❌ Blocked by its security checks: use the QR code | ❌ | Use this if the others fail |
 
 - **Google** on iOS 12 to 13.3 uses iOS's own sign-in window, like the official app.
-- **Facebook** on iOS 12: we tried, and it stays blocked. The app gets past the cookie notice, but the first sign-in page stops right after the login, probably on a reCAPTCHA that iOS 12's WebKit can't run. *Other version* went further, up to Facebook's request to confirm the sign-in on another device. If it fails, don't insist (too many attempts trigger more checks): **use the QR code** below.
+- **Facebook** on iOS 12: we tried, and it stays blocked. The bar at the bottom gets past the cookie notice, but Facebook then stops the sign-in, probably on a reCAPTCHA that iOS 12's WebKit can't run. Making the page look like a newer browser only set off Facebook's security checks, so the app no longer does it. Don't insist (too many attempts trigger more checks): **use the QR code** below.
 - **Apple** on iOS 12: not possible. Signing in with Touch ID came with iOS 13, and Apple's web page no longer works in iOS 12's WebKit.
 
 ### If your account can't sign in on the old phone

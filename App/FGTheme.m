@@ -30,15 +30,18 @@ static BOOL FGLight;
 + (UIBarStyle)barStyle { return FGLight ? UIBarStyleDefault : UIBarStyleBlack; }
 + (UIKeyboardAppearance)keyboard { return FGLight ? UIKeyboardAppearanceLight : UIKeyboardAppearanceDark; }
 
-// Light: orange rather than yellow, which is hard to see on white.
-+ (UIColor *)background { return FGHex(FGLight ? 0xf2f2f6 : 0x0f131a); }
+// Light: Free Grind's own light colours. Its yellow stays for buttons (black
+// text); text, icons and links use its dark gold, readable on white.
++ (UIColor *)background { return FGHex(FGLight ? 0xf5f7fa : 0x0f131a); }
 + (UIColor *)surface { return FGHex(FGLight ? 0xffffff : 0x161d27); }
 + (UIColor *)surface2 { return FGHex(FGLight ? 0xe8e8ee : 0x1f2835); }
 + (UIColor *)border { return FGHex(FGLight ? 0xd2d2db : 0x2b3646); }
 + (UIColor *)text { return FGHex(FGLight ? 0x14161b : 0xf3f5f8); }
 + (UIColor *)muted { return FGHex(FGLight ? 0x666e7c : 0x96a2b6); }
-+ (UIColor *)accent { return FGHex(FGLight ? 0xe86f00 : 0xffcc01); }
++ (UIColor *)accent { return FGHex(FGLight ? 0x765900 : 0xffcc01); }
 + (UIColor *)accentText { return FGHex(FGLight ? 0xffffff : 0x1a1a1a); }
++ (UIColor *)accentFill { return FGHex(0xffcc01); }
++ (UIColor *)accentFillText { return FGHex(0x1a1a1a); }
 + (UIColor *)online { return FGHex(FGLight ? 0x16a34a : 0x3ddc84); }
 + (UIColor *)danger { return FGHex(FGLight ? 0xdc2626 : 0xff5c5c); }
 
@@ -74,8 +77,8 @@ static BOOL FGLight;
 + (UIButton *)primaryButton:(NSString *)title {
 	UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
 	[b setTitle:title forState:UIControlStateNormal];
-	b.backgroundColor = [self accent];
-	[b setTitleColor:[self accentText] forState:UIControlStateNormal];
+	b.backgroundColor = [self accentFill];
+	[b setTitleColor:[self accentFillText] forState:UIControlStateNormal];
 	b.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
 	b.layer.cornerRadius = 12;
 	b.translatesAutoresizingMaskIntoConstraints = NO;

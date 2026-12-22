@@ -35,6 +35,12 @@
 	self.countLabel = [FGTheme label:15 weight:UIFontWeightRegular color:[FGTheme muted]];
 	self.countLabel.translatesAutoresizingMaskIntoConstraints = YES;
 	self.navigationItem.leftBarButtonItems = @[select, [[UIBarButtonItem alloc] initWithCustomView:self.countLabel]];
+	// Top of the list, or its end (older conversations load on the way).
+	UIBarButtonItem *top = [[UIBarButtonItem alloc] initWithImage:[FGIcons up] style:UIBarButtonItemStylePlain target:self action:@selector(toTop)];
+	top.accessibilityLabel = L(@"Back to top");
+	UIBarButtonItem *end = [[UIBarButtonItem alloc] initWithImage:[FGIcons named:@"down"] style:UIBarButtonItemStylePlain target:self action:@selector(toEnd)];
+	end.accessibilityLabel = L(@"To the oldest");
+	self.navigationItem.rightBarButtonItems = @[end, top];
 	__weak typeof(self) me = self;
 	self.inbox.onCount = ^(NSUInteger shown, BOOL more) { me.inboxCount = [NSString stringWithFormat:more ? @"%lu+" : @"%lu", (unsigned long)shown]; [me showCount]; };
 	self.albums.onCount = ^(NSUInteger shown, BOOL more) { me.albumsCount = [NSString stringWithFormat:@"%lu", (unsigned long)shown]; [me showCount]; };
@@ -42,6 +48,19 @@
 }
 
 - (BOOL)showsAlbums { return self.segment.selectedSegmentIndex == 1; }
+
+- (UIScrollView *)list { return self.showsAlbums ? self.albums.collectionView : self.inbox.tableView; }
+
+- (void)toTop {
+	UIScrollView *l = self.list;
+	[l setContentOffset:CGPointMake(0, -l.adjustedContentInset.top) animated:YES];
+}
+
+- (void)toEnd {
+	UIScrollView *l = self.list;
+	CGFloat bottom = l.contentSize.height - l.bounds.size.height + l.adjustedContentInset.bottom;
+	[l setContentOffset:CGPointMake(0, MAX(-l.adjustedContentInset.top, bottom)) animated:YES];
+}
 
 // How many conversations (or albums) the chosen filters show; "+" while more pages remain.
 - (void)showCount {
@@ -250,6 +269,8 @@
 	self.refreshControl = [UIRefreshControl new];
 	[self.refreshControl addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
 	self.tableView.allowsMultipleSelectionDuringEditing = YES;
+	// Long press on a conversation: the selection mode, with this one already ticked.
+	[self.tableView addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(pressed:)]];
 	self.bar = [[FGChipBar alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 48)];
 	self.bar.onTap = ^(NSInteger i) { [me chipTapped:i]; };
 	self.tableView.tableHeaderView = self.bar;
@@ -287,14 +308,14 @@
 	[[NSUserDefaults standardUserDefaults] setObject:f forKey:@"fg.inbox.filters"];
 }
 
-- (NSArray *)toggles { return @[@"", @"unreadOnly", @"favoritesOnly", @"onlineNowOnly", @"rightNowOnly", @"readByThem"]; }
+- (NSArray *)toggles { return @[@"", @"sexualPositions", @"unreadOnly", @"favoritesOnly", @"onlineNowOnly", @"rightNowOnly", @"readByThem"]; }
 
 // The filters behind the first button, apart from the icons next to it.
 + (NSInteger)others {
 	NSInteger n = 0;
 	NSDictionary *f = [self filters];
 	for (NSString *k in f) {
-		if ([@[@"unreadOnly", @"favoritesOnly", @"onlineNowOnly", @"rightNowOnly", @"readByThem", @"positions"] containsObject:k]) continue;
+		if ([@[@"unreadOnly", @"favoritesOnly", @"onlineNowOnly", @"rightNowOnly", @"readByThem", @"positions", @"sexualPositions"] containsObject:k]) continue;
 		if ([f[k] isKindOfClass:[NSArray class]] ? [f[k] count] > 0 : FGDbl(f[k]) > 0) n++;
 	}
 	return n;
@@ -307,8 +328,11 @@
 	UIColor *off = [FGTheme muted];
 	NSMutableDictionary *all = [@{@"icon": [FGIcons slidersColored:more ? [FGTheme accent] : off], @"on": @(more > 0), @"label": L(@"Filters")} mutableCopy];
 	if (more) all[@"title"] = [NSString stringWithFormat:@"%ld", (long)more];
+	NSUInteger roles = [f[@"sexualPositions"] isKindOfClass:[NSArray class]] ? [f[@"sexualPositions"] count] : 0;
 	self.bar.chips = @[
 		all,
+		@{@"icon": [FGIcons named:@"roles" color:roles ? [FGTheme accent] : off], @"on": @(roles > 0), @"label": L(@"Position"),
+			@"title": roles ? [NSString stringWithFormat:@"%lu", (unsigned long)roles] : @""},
 		@{@"icon": [FGIcons envelope:on(@"unreadOnly") ? [FGTheme accent] : off], @"on": @(on(@"unreadOnly")), @"label": L(@"Unread")},
 		@{@"icon": [FGIcons star:on(@"favoritesOnly")], @"on": @(on(@"favoritesOnly")), @"label": L(@"★ Favorites")},
 		@{@"icon": [FGIcons dot:on(@"onlineNowOnly") ? [FGTheme online] : off], @"on": @(on(@"onlineNowOnly")), @"label": L(@"Online")},
@@ -324,6 +348,15 @@
 		[self.navigationController pushViewController:all animated:YES];
 		return;
 	}
+	if (i == 1) {
+		NSArray *now = [FGInboxViewController filters][@"sexualPositions"];
+		FGChecklistViewController *c = [[FGChecklistViewController alloc] initWithTitle:L(@"Position") options:[FGFiltersViewController lists].firstObject[2]
+			selected:[now isKindOfClass:[NSArray class]] ? now : @[] onChange:^(NSArray *chosen) {
+			[FGInboxViewController setFilter:@"sexualPositions" value:chosen.count ? [chosen copy] : nil];
+		}];
+		[self.navigationController pushViewController:c animated:YES];
+		return;
+	}
 	NSString *key = self.toggles[i];
 	[FGInboxViewController setFilter:key value:@(!FGFlag([FGInboxViewController filters][key]))];
 	[self refreshChips];
@@ -332,7 +365,7 @@
 
 - (BOOL)filtersHere {
 	NSDictionary *f = [FGInboxViewController filters];
-	return FGFlag(f[@"onlineNowOnly"]) || FGFlag(f[@"readByThem"]) || [FGInboxViewController others] > 0;
+	return FGFlag(f[@"onlineNowOnly"]) || FGFlag(f[@"readByThem"]) || [FGInboxViewController others] > 0 || [f[@"sexualPositions"] count] > 0;
 }
 
 // value: a number or a list of numbers; an empty choice keeps everyone.
@@ -572,6 +605,15 @@ static BOOL FGWithin(id value, id low, id high) {
 		[self tool:[FGIcons bell:YES] label:L(@"Mute") action:@selector(bulkMute)], flex(),
 		[self tool:[FGIcons bell:NO] label:L(@"Unmute") action:@selector(bulkUnmute)], flex(),
 		[self tool:[[FGIcons checks:[FGIcons readColor]] imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal] label:L(@"Mark as read") action:@selector(bulkRead)], flex(), trash];
+}
+
+- (void)pressed:(UILongPressGestureRecognizer *)g {
+	if (g.state != UIGestureRecognizerStateBegan) return;
+	NSIndexPath *ip = [self.tableView indexPathForRowAtPoint:[g locationInView:self.tableView]];
+	if (!ip || ip.row >= (NSInteger)self.entries.count) return;
+	if (!self.selecting) [self.parentViewController performSelector:@selector(select)];
+	if (@available(iOS 10.0, *)) [[UISelectionFeedbackGenerator new] selectionChanged];
+	[self.tableView selectRowAtIndexPath:ip animated:YES scrollPosition:UITableViewScrollPositionNone];
 }
 
 - (NSArray<NSString *> *)selectedIds {

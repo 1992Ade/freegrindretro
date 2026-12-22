@@ -41,6 +41,8 @@ extern NSString *const FGAlbumsChangedNotification;   // a shared album expired,
 + (UIColor *)muted;
 + (UIColor *)accent;
 + (UIColor *)accentText;
++ (UIColor *)accentFill;       // yellow of the big buttons, in both palettes
++ (UIColor *)accentFillText;
 + (UIColor *)online;
 + (UIColor *)danger;
 + (void)apply;
@@ -154,6 +156,7 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 + (BOOL)visiting:(NSString *)profileId;
 + (BOOL)favorite:(NSString *)profileId;
 + (BOOL)rightNow:(NSString *)profileId;
++ (nullable NSNumber *)knownFavorite:(NSString *)profileId;   // nil: not seen yet
 // Whether an answer of Grindr says that this person is in Right Now; nil when it does not say.
 + (nullable NSNumber *)rightNowIn:(NSDictionary *)answer;
 + (void)forget;

@@ -24,6 +24,9 @@ use once_cell::sync::Lazy;
 use serde_json::{json, Value};
 use tokio::runtime::Runtime;
 
+#[cfg(target_os = "android")]
+mod android;
+
 static RUNTIME: Lazy<Runtime> = Lazy::new(|| {
 	tokio::runtime::Builder::new_multi_thread()
 		.worker_threads(2)

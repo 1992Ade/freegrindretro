@@ -644,11 +644,8 @@
 "Show on my profile" = "Показывать в моём профиле";
 "Social networks" = "Социальные сети";
 "Travel" = "Путешествия";
-"Facebook refuses this browser" = "Facebook не принимает этот браузер";
 "Hide" = "Скрыть";
 "Hide %@?" = "Скрыть %@?";
-"Other version" = "Другая версия";
-"Sign in on a more recent iPhone, then scan its code here: “From another Free Grind Retro app”." = "Войдите на более новом iPhone и отсканируйте его код здесь: «Из другого приложения Free Grind Retro».";
 "You won't see this profile in your grid anymore." = "Этот профиль больше не появится в вашей сетке.";
 "Copy the coordinates" = "Скопировать координаты";
 "Maps app" = "Приложение карт";
@@ -667,3 +664,14 @@
 "Automatic (like the iPhone)" = "Автоматически (как на iPhone)";
 "Not specified" = "Не указано";
 "Google Maps (website)" = "Google Карты (сайт)";
+"To the oldest" = "К самым старым";
+"Could not load the profile" = "Не удалось загрузить профиль";
+"Google, Facebook, Apple and the QR code come in the next test version." = "Google, Facebook, Apple и QR-код появятся в следующей тестовой версии.";
+"Coming in a next test version." = "Появится в одной из следующих тестовых версий.";
+"Automatic (like the phone)" = "Автоматически (как на телефоне)";
+"OK" = "OK";
+"Save the voice message" = "Сохранить голосовое сообщение";
+"Save all" = "Сохранить все";
+"Save %lu photo(s) to Photos?" = "Сохранить фото (%lu) в «Фото»?";
+"Albums are not saved." = "Альбомы не сохраняются.";
+"%lu of %lu photo(s) saved" = "Сохранено фото: %lu из %lu";

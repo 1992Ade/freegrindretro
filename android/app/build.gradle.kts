@@ -1,0 +1,81 @@
+import java.io.File
+
+plugins {
+	id("com.android.application")
+	id("org.jetbrains.kotlin.android")
+}
+
+// Same version as the iPhone app (Resources/Info.plist).
+val plist = rootProject.file("../Resources/Info.plist").readText()
+fun plistValue(key: String) = Regex("<key>$key</key>\\s*<string>([^<]+)</string>").find(plist)?.groupValues?.get(1)
+
+// Texts and icons are the iPhone app's: copied at build time.
+val fgGenerated: File = layout.buildDirectory.get().asFile.resolve("generated/fg")
+
+android {
+	namespace = "app.freegrindretro"
+	compileSdk = 35
+	defaultConfig {
+		applicationId = "app.freegrindretro"
+		minSdk = 21
+		targetSdk = 34
+		versionCode = plistValue("CFBundleVersion")?.toIntOrNull() ?: 1
+		versionName = plistValue("CFBundleShortVersionString") ?: "0"
+	}
+	signingConfigs {
+		create("release") {
+			val keystore = System.getenv("FG_KEYSTORE")
+			if (keystore != null && File(keystore).exists()) {
+				storeFile = File(keystore)
+				storePassword = System.getenv("FG_KEYSTORE_PASSWORD")
+				keyAlias = System.getenv("FG_KEY_ALIAS")
+				keyPassword = System.getenv("FG_KEYSTORE_PASSWORD")
+			}
+		}
+	}
+	buildTypes {
+		release {
+			isMinifyEnabled = false
+			// Without the key (a test build), the debug key: installable, not updatable.
+			signingConfig = signingConfigs.getByName(if (System.getenv("FG_KEYSTORE") != null) "release" else "debug")
+		}
+	}
+	// One file per processor type, and a universal one.
+	splits {
+		abi {
+			isEnable = true
+			reset()
+			include("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+			isUniversalApk = true
+		}
+	}
+	compileOptions {
+		sourceCompatibility = JavaVersion.VERSION_17
+		targetCompatibility = JavaVersion.VERSION_17
+	}
+	kotlinOptions { jvmTarget = "17" }
+	sourceSets["main"].assets.srcDir(fgGenerated.resolve("assets"))
+	sourceSets["main"].res.srcDir(fgGenerated.resolve("res"))
+	packaging { jniLibs { useLegacyPackaging = true } }
+	lint {
+		checkReleaseBuilds = false
+		abortOnError = false
+	}
+}
+
+val fgStrings by tasks.registering(Copy::class) {
+	from(rootProject.file("../Resources")) { include("*.lproj/Localizable.strings") }
+	into(fgGenerated.resolve("assets/lproj"))
+}
+val fgIcons by tasks.registering(Copy::class) {
+	from(rootProject.file("../Resources")) { include("ic-*@3x.png") }
+	into(fgGenerated.resolve("res/drawable-xxhdpi"))
+	rename { name -> name.removeSuffix("@3x.png").replace('-', '_') + ".png" }
+}
+tasks.named("preBuild") { dependsOn(fgStrings, fgIcons) }
+
+dependencies {
+	implementation("androidx.recyclerview:recyclerview:1.3.2")
+	implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
+	implementation("androidx.browser:browser:1.8.0")
+}

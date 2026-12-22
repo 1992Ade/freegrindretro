@@ -644,11 +644,8 @@
 "Show on my profile" = "Mostrar no meu perfil";
 "Social networks" = "Redes sociais";
 "Travel" = "Viagens";
-"Facebook refuses this browser" = "O Facebook recusa este navegador";
 "Hide" = "Ocultar";
 "Hide %@?" = "Ocultar %@?";
-"Other version" = "Outra versão";
-"Sign in on a more recent iPhone, then scan its code here: “From another Free Grind Retro app”." = "Inicia sessão num iPhone mais recente e lê aqui o código: “A partir de outra app Free Grind Retro”.";
 "You won't see this profile in your grid anymore." = "Deixarás de ver este perfil na tua grelha.";
 "Copy the coordinates" = "Copiar as coordenadas";
 "Maps app" = "App de mapas";
@@ -667,3 +664,14 @@
 "Automatic (like the iPhone)" = "Automático (como o iPhone)";
 "Not specified" = "Não indicado";
 "Google Maps (website)" = "Google Maps (site)";
+"To the oldest" = "Para os mais antigos";
+"Could not load the profile" = "Não foi possível carregar o perfil";
+"Google, Facebook, Apple and the QR code come in the next test version." = "Google, Facebook, Apple e o código QR chegam na próxima versão de teste.";
+"Coming in a next test version." = "Chega numa próxima versão de teste.";
+"Automatic (like the phone)" = "Automático (como o telefone)";
+"OK" = "OK";
+"Save the voice message" = "Guardar a mensagem de voz";
+"Save all" = "Guardar tudo";
+"Save %lu photo(s) to Photos?" = "Guardar %lu foto(s) em Fotos?";
+"Albums are not saved." = "Os álbuns não são guardados.";
+"%lu of %lu photo(s) saved" = "%lu de %lu foto(s) guardada(s)";

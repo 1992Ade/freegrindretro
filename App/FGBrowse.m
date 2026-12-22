@@ -10,6 +10,7 @@
 @property (nonatomic, strong) UIView *dot;
 @property (nonatomic, strong) UILabel *badge;
 @property (nonatomic, strong) UIImageView *mark;    // Right Now
+@property (nonatomic, strong) UIImageView *star;    // favorite, top left before the splash
 @property (nonatomic, strong) UIImageView *plane;   // travelling: instead of the dot
 @end
 
@@ -47,6 +48,13 @@
 		_badge.layer.cornerRadius = 9;
 		_badge.clipsToBounds = YES;
 		[self.contentView addSubview:_badge];
+		_star = [[UIImageView alloc] initWithImage:[FGIcons star:YES]];
+		_star.contentMode = UIViewContentModeScaleAspectFit;
+		_star.layer.shadowColor = [UIColor blackColor].CGColor;
+		_star.layer.shadowOpacity = 0.6;
+		_star.layer.shadowRadius = 1.5;
+		_star.layer.shadowOffset = CGSizeZero;
+		[self.contentView addSubview:_star];
 		_mark = [[UIImageView alloc] initWithImage:[FGIcons jet:[FGIcons rightNowColor]]];
 		_mark.contentMode = UIViewContentModeScaleAspectFit;
 		[self.contentView addSubview:_mark];
@@ -85,7 +93,9 @@
 	self.meta.frame = CGRectMake(x, bottom - line, w - x - pad, line);
 	CGFloat bw = MAX(18, [self.badge sizeThatFits:CGSizeMake(60, 18)].width + 8);
 	self.badge.frame = CGRectMake(w - bw - 4, 4, bw, 18);
-	self.mark.frame = CGRectMake(4, 4, small ? 14 : 18, small ? 14 : 18);
+	CGFloat icon = small ? 14 : 18, left = 4;
+	if (!self.star.hidden) { self.star.frame = CGRectMake(left, 4, icon, icon); left += icon + 2; }
+	self.mark.frame = CGRectMake(left, 4, icon, icon);
 }
 
 - (void)configure:(NSDictionary *)p {
@@ -105,6 +115,10 @@
 	if (distance.length) [meta addObject:distance];
 	self.meta.text = [meta componentsJoinedByString:@" · "];
 	self.mark.hidden = ![FGPeople rightNowIn:p].boolValue;
+	// The grid says it ("isFavorite", older "favorite"); a star set since then counts too.
+	NSNumber *known = [FGPeople knownFavorite:[FGUtil str:p[@"profileId"]]];   // changed on a profile since the grid loaded
+	self.star.hidden = !(known ? known.boolValue : FGFlag(p[@"isFavorite"]) || FGFlag(p[@"favorite"]));
+	[self setNeedsLayout];
 	NSInteger unread = (NSInteger)FGInt(p[@"unreadCount"]);
 	self.badge.hidden = unread == 0;
 	self.badge.text = [NSString stringWithFormat:@"%ld", (long)unread];
@@ -221,17 +235,18 @@
 	// Yellow pin = moved to a chosen place.
 	[self refreshLeft];
 	[self refreshQuickFilters];
+	if (self.grid.indexPathsForVisibleItems.count) [self.grid reloadItemsAtIndexPaths:self.grid.indexPathsForVisibleItems];   // stars changed on a profile
 }
 
-// Quick filters: favorites (star), online (green dot), Right Now (splash).
-- (NSArray *)quickKeys { return @[@"favorites", @"onlineOnly", @"rightNow"]; }
+// Quick filters: favorites (star), online (green dot), Right Now (splash), roles.
+- (NSArray *)quickKeys { return @[@"favorites", @"onlineOnly", @"rightNow", @"sexualPositions"]; }
 
 - (void)buildQuickFilters {
 	UIStackView *bar = [UIStackView new];
 	bar.spacing = 6;
 	// Narrow screens (iPhone 5s, SE) share the bar with five buttons.
-	CGFloat chip = [UIScreen mainScreen].bounds.size.width <= 320 ? 34 : 44;
-	bar.frame = CGRectMake(0, 0, 3 * chip + 12, 32);
+	CGFloat chip = [UIScreen mainScreen].bounds.size.width <= 320 ? 30 : 42;
+	bar.frame = CGRectMake(0, 0, self.quickKeys.count * chip + 6 * (self.quickKeys.count - 1), 32);
 	for (NSUInteger i = 0; i < self.quickKeys.count; i++) {
 		UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
 		b.tag = 100 + i;
@@ -251,9 +266,11 @@
 	UIView *bar = self.navigationItem.titleView;
 	for (NSUInteger i = 0; i < self.quickKeys.count; i++) {
 		UIButton *b = [bar viewWithTag:100 + i];
-		BOOL on = [f[self.quickKeys[i]] boolValue];
+		id value = f[self.quickKeys[i]];
+		BOOL on = [value isKindOfClass:[NSArray class]] ? [value count] > 0 : [value boolValue];
 		UIImage *icon = i == 0 ? [FGIcons star:on] : i == 1 ? [FGIcons dot:on ? [FGTheme online] : [FGTheme muted]]
-			: [FGIcons jet:on ? [FGIcons rightNowColor] : [FGTheme muted]];
+			: i == 2 ? [FGIcons jet:on ? [FGIcons rightNowColor] : [FGTheme muted]] : [FGIcons named:@"roles" color:on ? [FGTheme accent] : [FGTheme muted]];
+		b.accessibilityLabel = i == 3 ? L(@"Position") : nil;
 		[b setImage:icon forState:UIControlStateNormal];
 		b.backgroundColor = on ? [FGTheme surface2] : [UIColor clearColor];
 		b.layer.borderColor = (on ? [FGTheme accent] : [FGTheme border]).CGColor;
@@ -263,6 +280,16 @@
 - (void)quickTapped:(UIButton *)b {
 	NSString *key = self.quickKeys[b.tag - 100];
 	NSMutableDictionary *f = [FGFiltersViewController stored];
+	if ([key isEqualToString:@"sexualPositions"]) {   // a list, like in Right Now
+		FGChecklistViewController *c = [[FGChecklistViewController alloc] initWithTitle:L(@"Position") options:[FGFiltersViewController lists].firstObject[2]
+			selected:[f[key] isKindOfClass:[NSArray class]] ? f[key] : @[] onChange:^(NSArray *chosen) {
+			NSMutableDictionary *n = [FGFiltersViewController stored];
+			n[key] = [chosen copy];
+			[FGFiltersViewController store:n];
+		}];
+		[self.navigationController pushViewController:c animated:YES];
+		return;
+	}
 	f[key] = @(![f[key] boolValue]);
 	[FGFiltersViewController store:f];
 	[self refreshQuickFilters];
@@ -303,6 +330,7 @@
 			if ([type isEqualToString:@"sponsored_profile_v1"]) data = data[@"alternativeProfile"];
 			if (![data isKindOfClass:[NSDictionary class]] || !data[@"profileId"]) continue;
 			[self.profiles addObject:data];
+			[FGPeople learn:@[data]];   // so a star changed later on a profile shows here
 		}
 		id next = [FGUtil value:json path:@"nextPage"];
 		self.nextPage = [next isKindOfClass:[NSNumber class]] ? FGInt(next) : 0;

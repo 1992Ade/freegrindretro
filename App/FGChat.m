@@ -1,4 +1,5 @@
 #import "FG.h"
+#import <Photos/Photos.h>
 #import <AVKit/AVKit.h>
 
 static NSString *const FGState = @"fgState";   // on messages being sent: "sending" or "failed"
@@ -1136,7 +1137,13 @@ static __weak FGChatViewController *FGOpenChat;
 		return;
 	}
 	[self stopVoice];
-	if (self.voices[mid]) { [self play:self.voices[mid] of:mid]; return; }
+	[self voiceOf:m done:^(NSData *data) { [self play:data of:mid]; }];
+}
+
+// The sound of a voice message: kept once loaded; its address lasts 15 minutes.
+- (void)voiceOf:(NSDictionary *)m done:(void (^)(NSData *))done {
+	NSString *mid = [FGUtil str:m[@"messageId"]];
+	if (self.voices[mid]) { done(self.voices[mid]); return; }
 	self.busy = L(@"Loading…");
 	void (^fetch)(NSString *) = ^(NSString *url) {
 		[[FGCore shared] fetchMedia:url video:NO completion:^(NSData *data) {
@@ -1145,7 +1152,7 @@ static __weak FGChatViewController *FGOpenChat;
 				if (!data.length) { [FGUtil alert:self title:L(@"Could not load the media") message:nil]; return; }
 				if (!self.voices) self.voices = [NSMutableDictionary dictionary];
 				self.voices[mid] = data;
-				[self play:data of:mid];
+				done(data);
 			});
 		}];
 	};
@@ -1153,12 +1160,29 @@ static __weak FGChatViewController *FGOpenChat;
 	NSString *url = [FGUtil str:b[@"url"]];
 	double end = FGDbl(b[@"expiresAt"]) / 1000;
 	if (url.length && (end <= 0 || end > [[NSDate date] timeIntervalSince1970] + 10)) { fetch(url); return; }
-	// The address lasts 15 minutes: ask for a new one.
 	[FGAPI message:mid in:self.conversationId completion:^(id json, NSInteger status, NSError *error) {
 		NSString *fresh = [FGUtil str:[FGUtil value:json path:@"message.body.url"]];
 		if (fresh.length) { fetch(fresh); return; }
 		self.busy = nil;
 		[FGUtil alert:self title:L(@"Could not load the media") message:error.localizedDescription];
+	}];
+}
+
+// Long press on a voice message: a file, to keep in Files or send elsewhere.
+- (void)saveVoice:(NSDictionary *)m {
+	[self voiceOf:m done:^(NSData *data) {
+		NSDateFormatter *f = [NSDateFormatter new];
+		f.dateFormat = @"yyyy-MM-dd HH.mm";
+		NSString *who = [[FGUtil str:m[@"senderId"]] isEqualToString:self.myId] ? L(@"Me") : (self.name.length ? self.name : L(@"Someone"));
+		who = [[who componentsSeparatedByCharactersInSet:[[NSCharacterSet alphanumericCharacterSet] invertedSet]] componentsJoinedByString:@" "];
+		NSString *file = [NSString stringWithFormat:@"%@ %@ %@.aac", L(@"Voice message"), who,
+			[f stringFromDate:[NSDate dateWithTimeIntervalSince1970:FGDbl(m[@"timestamp"]) / 1000]]];
+		NSURL *url = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:file]];
+		if (![data writeToURL:url atomically:YES]) { [FGUtil alert:self title:L(@"Not saved") message:nil]; return; }
+		UIActivityViewController *share = [[UIActivityViewController alloc] initWithActivityItems:@[url] applicationActivities:nil];
+		share.popoverPresentationController.sourceView = self.view;
+		share.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
+		[self presentViewController:share animated:YES completion:nil];
 	}];
 }
 
@@ -1312,6 +1336,9 @@ static __weak FGChatViewController *FGOpenChat;
 			[a addAction:[UIAlertAction actionWithTitle:L(@"Translate") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self translate:mid]; }]];
 		}
 	}
+	if ([[FGUtil str:m[@"type"]] isEqualToString:@"Audio"] && !FGFlag(m[@"unsent"])) {
+		[a addAction:[UIAlertAction actionWithTitle:L(@"Save the voice message") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self saveVoice:m]; }]];
+	}
 	if (!mine) {
 		[a addAction:[UIAlertAction actionWithTitle:L(@"🔥 React") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
 			[self react:m];
@@ -1390,7 +1417,40 @@ static __weak FGChatViewController *FGOpenChat;
 		NSMutableArray *urls = [NSMutableArray array];
 		for (NSDictionary *i in FGDicts([FGUtil value:json path:@"images"])) if ([FGUtil str:i[@"url"]].length) [urls addObject:[FGUtil str:i[@"url"]]];
 		self.urls = urls;
+		self.navigationItem.rightBarButtonItem = urls.count ? [[UIBarButtonItem alloc] initWithTitle:L(@"Save all") style:UIBarButtonItemStylePlain target:self action:@selector(saveAll)] : nil;
 		[self loaded:error];
+	}];
+}
+
+// The photos received here, one after the other. Albums stay in the app.
+- (void)saveAll {
+	NSArray *urls = self.urls;
+	[FGActions confirm:[NSString stringWithFormat:L(@"Save %lu photo(s) to Photos?"), (unsigned long)urls.count] message:L(@"Albums are not saved.") button:L(@"Save") from:self action:^{
+		[PHPhotoLibrary requestAuthorization:^(PHAuthorizationStatus status) {
+			dispatch_async(dispatch_get_main_queue(), ^{
+				if (status != PHAuthorizationStatusAuthorized) { [FGUtil alert:self title:L(@"No access to Photos") message:L(@"Allow it in Settings → Privacy → Photos.")]; return; }
+				self.navigationItem.rightBarButtonItem.enabled = NO;
+				[self save:urls from:0 saved:0];
+			});
+		}];
+	}];
+}
+
+- (void)save:(NSArray<NSString *> *)urls from:(NSUInteger)i saved:(NSUInteger)saved {
+	if (i >= urls.count) {
+		self.navigationItem.rightBarButtonItem.enabled = YES;
+		self.title = L(@"Photos and albums");
+		[FGUtil alert:self title:[NSString stringWithFormat:L(@"%lu of %lu photo(s) saved"), (unsigned long)saved, (unsigned long)urls.count] message:nil];
+		return;
+	}
+	self.title = [NSString stringWithFormat:@"%lu / %lu", (unsigned long)i + 1, (unsigned long)urls.count];
+	[[FGImageLoader shared] loadData:urls[i] completion:^(NSData *data) {
+		if (!data) { dispatch_async(dispatch_get_main_queue(), ^{ [self save:urls from:i + 1 saved:saved]; }); return; }
+		[[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
+			[[PHAssetCreationRequest creationRequestForAsset] addResourceWithType:PHAssetResourceTypePhoto data:data options:nil];
+		} completionHandler:^(BOOL success, NSError *error) {
+			dispatch_async(dispatch_get_main_queue(), ^{ [self save:urls from:i + 1 saved:saved + (success ? 1 : 0)]; });
+		}];
 	}];
 }
 

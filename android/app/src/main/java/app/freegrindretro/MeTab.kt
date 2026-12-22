@@ -1,0 +1,135 @@
+package app.freegrindretro
+
+import android.content.Intent
+import android.os.Build
+import android.view.Gravity
+import android.view.View
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import org.json.JSONObject
+
+/** Me: my profile and the app's settings (FGMeViewController on iOS). */
+class MeTab(act: MainActivity) : Tab(act) {
+	private val column = LinearLayout(act).apply {
+		orientation = LinearLayout.VERTICAL
+		setPadding(0, 0, 0, act.dp(24))
+	}
+	private val photo = ImageView(act).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+	private val name = act.label("", 20f, T.text, true)
+	override val view: View = ScrollView(act).apply { addView(column) }
+
+	init {
+		val head = LinearLayout(act).apply {
+			gravity = Gravity.CENTER_VERTICAL
+			setPadding(act.dp(16), act.dp(16), act.dp(16), act.dp(8))
+		}
+		photo.clipRounded(act.dp(8).toFloat(), T.surface2)
+		head.addView(photo, LinearLayout.LayoutParams(act.dp(64), act.dp(64)))
+		head.addView(name.apply { setPadding(act.dp(14), 0, 0, 0) })
+		head.setOnClickListener { act.startActivity(Intent(act, ProfileActivity::class.java).putExtra("id", App.me)) }
+		column.addView(head)
+		build()
+	}
+
+	private fun build() {
+		section(L("Display"))
+		row(L("Theme"), themeName()) { pickTheme() }
+		row(L("Language"), Strings.all.firstOrNull { it.first == Prefs.p.getString("fg.lang", "") }?.second ?: L("System")) { pickLanguage() }
+		row(L("Grid columns"), Lf("%ld columns", maxOf(3, Prefs.p.getInt("fg.grid.columns", 3)))) { pickColumns() }
+		row(L("Units"), if (Prefs.p.getBoolean("fg.imperial", false)) L("Imperial (mi, ft, lb)") else L("Metric (km, cm, kg)")) {
+			Prefs.p.edit().putBoolean("fg.imperial", !Prefs.p.getBoolean("fg.imperial", false)).apply()
+			rebuild()
+		}
+		row(L("Clear image cache"), "") {
+			Net.bg { Img.clear() }
+			act.toast(L("Done"))
+		}
+		section(L("App"))
+		val versions = try { Json.parse(Core.version()) as? JSONObject } catch (e: Throwable) { null }
+		row(L("About Free Grind Retro"), Lf("Version %@", act.packageManager.getPackageInfo(act.packageName, 0).versionName)) {
+			act.dialog().setTitle("Free Grind Retro")
+				.setMessage("Android ${Build.VERSION.RELEASE} · core ${versions.str("core")} · Grindr ${versions.str("grindrApp")}\n\nhttps://github.com/1992Ade/freegrindretro")
+				.setPositiveButton(L("OK"), null).show()
+		}
+		row(L("Sign out"), "", T.danger) {
+			act.confirm(L("Sign out?"), L("Sign out")) {
+				Net.bg {
+					try { Core.signOut() } catch (e: Throwable) {}
+					Net.ui {
+						App.hasSession = false
+						act.startActivity(Intent(act, SignInActivity::class.java))
+						act.finishAffinity()
+					}
+				}
+			}
+		}
+	}
+
+	private fun rebuild() {
+		while (column.childCount > 1) column.removeViewAt(1)
+		build()
+	}
+
+	override fun shown() {
+		Net.req("GET", "/v7/profiles/${App.me}") { r ->
+			val p = r.json.objects("profiles").firstOrNull() ?: return@req
+			name.text = p.str("displayName").ifEmpty { L("My profile") }
+			val hash = p.objects("medias").firstOrNull().str("mediaHash")
+			Img.load(photo, if (hash.isNotEmpty()) Img.thumb(hash) else null, Img.noPhoto(act), act.dp(80))
+		}
+	}
+
+	private fun section(title: String) {
+		column.addView(act.label(title.uppercase(), 13f, T.muted).apply { setPadding(act.dp(16), act.dp(20), act.dp(16), act.dp(6)) })
+	}
+
+	private fun row(title: String, detail: String, color: Int = T.text, onClick: () -> Unit) {
+		val r = LinearLayout(act).apply {
+			gravity = Gravity.CENTER_VERTICAL
+			setBackgroundColor(T.surface)
+			setPadding(act.dp(16), act.dp(14), act.dp(16), act.dp(14))
+			setOnClickListener { onClick() }
+		}
+		r.addView(act.label(title, 16f, color), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+		r.addView(act.label(detail, 15f, T.muted))
+		column.addView(r, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = 1 })
+	}
+
+	private fun themeName() = when (T.mode()) {
+		"light" -> L("Light")
+		"auto" -> L("Automatic (like the phone)")
+		else -> L("Dark")
+	}
+
+	private fun pickTheme() {
+		val modes = if (Build.VERSION.SDK_INT >= 29) listOf("dark", "light", "auto") else listOf("dark", "light")
+		val names = modes.map { mapOf("dark" to L("Dark"), "light" to L("Light"), "auto" to L("Automatic (like the phone)"))[it]!! }
+		act.dialog().setTitle(L("Theme")).setSingleChoiceItems(names.toTypedArray(), modes.indexOf(T.mode())) { d, i ->
+			d.dismiss()
+			Prefs.p.edit().putString("fg.theme", modes[i]).apply()
+			if (T.refresh(act)) act.recreate() else rebuild()
+		}.show()
+	}
+
+	private fun pickLanguage() {
+		val codes = listOf("") + Strings.all.map { it.first }
+		val names = listOf(L("System")) + Strings.all.map { it.second }
+		act.dialog().setTitle(L("Language")).setSingleChoiceItems(names.toTypedArray(), codes.indexOf(Prefs.p.getString("fg.lang", ""))) { d, i ->
+			d.dismiss()
+			Prefs.p.edit().putString("fg.lang", codes[i]).apply()
+			Strings.load(act)
+			act.recreate()
+		}.show()
+	}
+
+	private fun pickColumns() {
+		val options = listOf(3, 4, 5)
+		act.dialog().setTitle(L("Grid columns")).setSingleChoiceItems(options.map { Lf("%ld columns", it) }.toTypedArray(),
+			options.indexOf(maxOf(3, Prefs.p.getInt("fg.grid.columns", 3)))) { d, i ->
+			d.dismiss()
+			Prefs.p.edit().putInt("fg.grid.columns", options[i]).apply()
+			act.recreate()
+		}.show()
+	}
+}

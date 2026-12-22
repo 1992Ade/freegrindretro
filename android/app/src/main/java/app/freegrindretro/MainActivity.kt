@@ -1,0 +1,103 @@
+package app.freegrindretro
+
+import android.content.Intent
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+
+/** A tab of the main screen. */
+abstract class Tab(val act: MainActivity) {
+	abstract val view: View
+	open fun shown() {}
+	open fun again() {}
+}
+
+class SoonTab(act: MainActivity) : Tab(act) {
+	override val view: View = act.label(L("Coming in a next test version."), 16f, T.muted).apply {
+		gravity = Gravity.CENTER
+	}
+}
+
+class MainActivity : Screen() {
+	private lateinit var content: FrameLayout
+	private val tabs = arrayOfNulls<Tab>(5)
+	private val cells = ArrayList<LinearLayout>()
+	private var current = -1
+	private val names = listOf("Explorer", "Right Now", "Interest", "Chats", "Me")
+	private val icons = listOf("tab-grid", "tab-splash", "tab-fire", "tab-chat", "tab-user")
+
+	override fun onCreate(savedInstanceState: Bundle?) {
+		super.onCreate(savedInstanceState)
+		if (!App.hasSession) {
+			startActivity(Intent(this, SignInActivity::class.java))
+			finish()
+			return
+		}
+		content = FrameLayout(this)
+		root.addView(content, LinearLayout.LayoutParams(MATCH, 0, 1f))
+		root.addView(View(this).apply { setBackgroundColor(T.border) }, LinearLayout.LayoutParams(MATCH, 1))
+		val bar = LinearLayout(this).apply {
+			orientation = LinearLayout.HORIZONTAL
+			setBackgroundColor(T.surface)
+		}
+		for (i in names.indices) {
+			val cell = LinearLayout(this).apply {
+				orientation = LinearLayout.VERTICAL
+				gravity = Gravity.CENTER
+				setPadding(0, dp(6), 0, dp(5))
+				setOnClickListener { show(i) }
+			}
+			cell.addView(ImageView(this), LinearLayout.LayoutParams(dp(25), dp(25)))
+			cell.addView(label(L(names[i]), 11f, T.muted).apply { gravity = Gravity.CENTER; setSingleLine() })
+			bar.addView(cell, LinearLayout.LayoutParams(0, WRAP, 1f))
+			cells.add(cell)
+		}
+		root.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
+		Events.start()
+		show(Prefs.p.getInt("fg.tab", 0).coerceIn(0, 4))
+	}
+
+	fun show(i: Int) {
+		if (i == current) {
+			tabs[i]?.again()
+			return
+		}
+		current = i
+		Prefs.p.edit().putInt("fg.tab", i).apply()
+		content.removeAllViews()
+		val tab = tabs[i] ?: when (i) {
+			0 -> ExplorerTab(this)
+			3 -> MessagesTab(this)
+			4 -> MeTab(this)
+			else -> SoonTab(this)
+		}.also { tabs[i] = it }
+		content.addView(tab.view, FrameLayout.LayoutParams(MATCH, MATCH))
+		for ((n, cell) in cells.withIndex()) {
+			val color = if (n == i) T.accent else T.muted
+			(cell.getChildAt(0) as ImageView).setImageDrawable(icon(icons[n], color))
+			(cell.getChildAt(1) as TextView).setTextColor(color)
+		}
+		tab.shown()
+	}
+
+	override fun onResume() {
+		super.onResume()
+		if (!App.hasSession) return
+		Net.bg { try { Core.setActive(true) } catch (e: Throwable) {} }
+		if (current >= 0) tabs[current]?.shown()
+	}
+
+	override fun onPause() {
+		super.onPause()
+		if (App.hasSession) Net.bg { try { Core.setActive(false) } catch (e: Throwable) {} }
+	}
+
+	override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+		super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+		if (requestCode == 7) (tabs[0] as? ExplorerTab)?.reload()
+	}
+}

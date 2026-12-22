@@ -644,11 +644,8 @@
 "Show on my profile" = "在我的资料中显示";
 "Social networks" = "社交网络";
 "Travel" = "旅行";
-"Facebook refuses this browser" = "Facebook 拒绝此浏览器";
 "Hide" = "隐藏";
 "Hide %@?" = "隐藏 %@？";
-"Other version" = "其他版本";
-"Sign in on a more recent iPhone, then scan its code here: “From another Free Grind Retro app”." = "在较新的 iPhone 上登录，然后在此扫描其二维码：“从另一个 Free Grind Retro 应用”。";
 "You won't see this profile in your grid anymore." = "你将不再在网格中看到此资料。";
 "Copy the coordinates" = "复制坐标";
 "Maps app" = "地图应用";
@@ -667,3 +664,14 @@
 "Automatic (like the iPhone)" = "自动（跟随 iPhone）";
 "Not specified" = "未注明";
 "Google Maps (website)" = "Google 地图（网页）";
+"To the oldest" = "到最早的";
+"Could not load the profile" = "无法加载资料";
+"Google, Facebook, Apple and the QR code come in the next test version." = "Google、Facebook、Apple 和二维码将在下一个测试版本中提供。";
+"Coming in a next test version." = "将在后续测试版本中提供。";
+"Automatic (like the phone)" = "自动（跟随手机）";
+"OK" = "好";
+"Save the voice message" = "保存语音消息";
+"Save all" = "全部保存";
+"Save %lu photo(s) to Photos?" = "将 %lu 张照片保存到“照片”？";
+"Albums are not saved." = "相册不会被保存。";
+"%lu of %lu photo(s) saved" = "已保存 %lu / %lu 张照片";
