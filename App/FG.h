@@ -27,12 +27,15 @@ extern NSString *const FGAlbumsChangedNotification;   // a shared album expired,
 
 #pragma mark - Theme
 
+CGFloat FGLuma(UIColor *c);   // 0 black … 1 white
+
 @interface FGTheme : NSObject
 // Two palettes: dark (yellow) and light (orange). "auto" follows iOS 13+.
 // "custom": a background and a button colour chosen by the person; the rest
 // (cards, borders, text) is worked out from them.
-+ (NSString *)mode;                   // dark, light, auto, custom
-+ (UIColor *)customColor:(NSString *)which;          // background, accent
++ (NSString *)mode;                   // dark, light, auto
++ (UIColor *)customColor:(NSString *)which;          // "dark.background", "light.accent", "dark.received"…
++ (BOOL)isCustom:(NSString *)side;                    // the dark or light palette was changed
 + (void)setCustomColor:(nullable UIColor *)color for:(NSString *)which;   // nil: back to the default
 + (void)setMode:(NSString *)mode;
 + (BOOL)refresh;                      // works out the palette again; YES if it changed

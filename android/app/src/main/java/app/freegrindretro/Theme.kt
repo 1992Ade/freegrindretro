@@ -4,8 +4,9 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
 
-/** The palettes of the iPhone app: dark (yellow), light (bright orange) and
- *  custom (a background and a button colour; cards, borders and text follow). */
+/** The palettes of the iPhone app: dark (yellow) and light (bright orange),
+ *  each changeable (background, buttons, received messages; cards, borders and
+ *  text follow). "auto" goes from one to the other with Android 10+. */
 object T {
 	var light = false
 		private set
@@ -13,13 +14,25 @@ object T {
 	private var bg = 0; private var bgSurface = 0; private var bgSurface2 = 0; private var bgBorder = 0; private var customAccent = 0; private var customReceived = 0
 	private var signature = ""
 
-	/** Stored as "RRGGBBAA"; returned as an Android ARGB int. */
-	fun customColor(which: String): Int {
-		val hex = Prefs.p.getString("fg.theme.$which", "") ?: ""
+	/** Stored as "RRGGBBAA", null when not set; returned as an Android ARGB int. */
+	private fun stored(key: String): Int? {
+		val hex = Prefs.p.getString(key, "") ?: ""
 		val v = if (hex.length == 8) hex.toLongOrNull(16) else null
-		if (v == null) return when (which) { "background" -> 0xFF0F131A.toInt(); "received" -> 0xFF24476E.toInt(); else -> 0xFFFFCC01.toInt() }
-		return (((v and 0xFF) shl 24) or (v ushr 8)).toInt()
+		return v?.let { (((it and 0xFF) shl 24) or (it ushr 8)).toInt() }
 	}
+
+	/** which: "dark.background", "light.accent"…; the palette's own colour when not changed. */
+	fun customColor(which: String): Int {
+		stored("fg.theme.$which")?.let { return it }
+		val l = which.startsWith("light.")
+		return when {
+			which.endsWith("received") -> if (l) 0xFFDCEAFB.toInt() else 0xFF24476E.toInt()
+			which.endsWith("accent") -> if (l) 0xFFFF7400.toInt() else 0xFFFFCC01.toInt()
+			else -> if (l) 0xFFF5F7FA.toInt() else 0xFF0F131A.toInt()
+		}
+	}
+
+	fun isCustom(side: String) = listOf("background", "accent", "received").any { Prefs.p.contains("fg.theme.$side.$it") }
 
 	fun setCustomColor(which: String, argb: Int?) {
 		val e = Prefs.p.edit()
@@ -37,39 +50,47 @@ object T {
 	}
 
 	/** The background's transparency lets black show through. */
-	private fun workOutCustom() {
-		val c = customColor("background")
+	private fun workOutCustom(side: String) {
+		val c = customColor("$side.background")
 		val a = ((c ushr 24) and 0xFF) / 255.0
 		bg = mix(c, 0, 1 - a)
 		light = luma(bg) > 0.55
 		bgSurface = if (light) mix(bg, 255, 0.55) else mix(bg, 255, 0.05)
 		bgSurface2 = if (light) mix(bg, 0, 0.06) else mix(bg, 255, 0.11)
 		bgBorder = if (light) mix(bg, 0, 0.15) else mix(bg, 255, 0.18)
-		customAccent = customColor("accent")
-		customReceived = mix(customColor("received"), 0, 0.0)
+		customAccent = customColor("$side.accent")
+		customReceived = mix(customColor("$side.received"), 0, 0.0)
 	}
 
-	fun mode(): String = Prefs.p.getString("fg.theme", "dark") ?: "dark"
+	fun mode(): String {
+		val m = Prefs.p.getString("fg.theme", "dark") ?: "dark"
+		// The former "Custom" theme becomes the dark or light palette, by its background.
+		if (m == "custom") {
+			val side = if ((stored("fg.theme.background")?.let { luma(it) } ?: 0.0) > 0.55) "light" else "dark"
+			val e = Prefs.p.edit()
+			for (k in listOf("background", "accent", "received")) {
+				Prefs.p.getString("fg.theme.$k", null)?.let { e.putString("fg.theme.$side.$k", it) }
+				e.remove("fg.theme.$k")
+			}
+			e.putString("fg.theme", side).commit()
+			return side
+		}
+		return if (m == "light" || m == "auto") m else "dark"
+	}
 
 	/** "auto" follows Android 10+; earlier versions have no dark mode setting: dark. */
 	fun refresh(ctx: Context): Boolean {
-		custom = mode() == "custom"
-		if (custom) {
-			workOutCustom()
-			val s = "custom ${Prefs.p.getString("fg.theme.background", "")} ${Prefs.p.getString("fg.theme.accent", "")} ${Prefs.p.getString("fg.theme.received", "")}"
-			val changed = s != signature
-			signature = s
-			return changed
-		}
 		val wanted = when (mode()) {
 			"light" -> true
 			"auto" -> Build.VERSION.SDK_INT >= 29 &&
 				(ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_NO
 			else -> false
 		}
-		val s = "plain $wanted"
-		val changed = s != signature && signature.isNotEmpty() || signature.isEmpty() && wanted
-		light = wanted
+		val side = if (wanted) "light" else "dark"
+		custom = isCustom(side)
+		if (custom) workOutCustom(side) else light = wanted
+		val s = "$side $light " + listOf("background", "accent", "received").joinToString(" ") { Prefs.p.getString("fg.theme.$side.$it", "") ?: "" }
+		val changed = s != signature && signature.isNotEmpty() || signature.isEmpty() && (light || custom)
 		signature = s
 		return changed
 	}

@@ -863,14 +863,14 @@ static UIView *FGLockCover;
 	self.tableView.backgroundColor = [FGTheme background];
 }
 
-// Section 0: the palette; then units, grid columns, chat.
+// Sections: the theme, the dark palette's colours, the light palette's, then
+// units, grid columns, chat.
 - (NSArray<NSString *> *)themes {
-	if (@available(iOS 13.0, *)) return @[@"dark", @"light", @"auto", @"custom"];
-	return @[@"dark", @"light", @"custom"];
+	if (@available(iOS 13.0, *)) return @[@"dark", @"light", @"auto"];
+	return @[@"dark", @"light"];
 }
 
-// With "Custom": its two colours and a reset, under the palettes.
-- (NSArray<NSString *> *)customRows { return [[FGTheme mode] isEqualToString:@"custom"] ? @[@"background", @"accent", @"received", @"reset"] : @[]; }
+- (NSArray<NSString *> *)colorRows { return @[@"background", @"accent", @"received", @"reset"]; }
 
 // A round sample of the colour, on a checkerboard so that transparency shows.
 - (UIView *)swatch:(UIColor *)color {
@@ -886,12 +886,19 @@ static UIView *FGLockCover;
 	return v;
 }
 
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 4; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 6; }
 
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return section == 0 ? self.themes.count + self.customRows.count : section == 1 ? 2 : 3; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+	switch (section) {
+		case 0: return self.themes.count;
+		case 1: case 2: return self.colorRows.count - ([FGTheme isCustom:section == 1 ? @"dark" : @"light"] ? 0 : 1);
+		case 3: return 2;
+		default: return 3;
+	}
+}
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-	return L((@[@"Theme", @"Units", @"Grid columns", @"Chat"][section]));
+	return L((@[@"Theme", @"Dark theme colours", @"Light theme colours", @"Units", @"Grid columns", @"Chat"][section]));
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -900,21 +907,21 @@ static UIView *FGLockCover;
 	cell.textLabel.textColor = [FGTheme text];
 	cell.tintColor = [FGTheme accent];
 	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
-	if (indexPath.section == 0 && indexPath.row >= (NSInteger)self.themes.count) {
-		NSString *row = self.customRows[indexPath.row - self.themes.count];
+	if (indexPath.section == 1 || indexPath.section == 2) {
+		NSString *side = indexPath.section == 1 ? @"dark" : @"light";
+		NSString *row = self.colorRows[indexPath.row];
 		cell.textLabel.text = L((@{@"background": @"Background colour", @"accent": @"Button colour", @"received": @"Received messages", @"reset": @"Reset the colours"}[row]));
-		cell.indentationLevel = 1;
 		if ([row isEqualToString:@"reset"]) cell.textLabel.textColor = [FGTheme accent];
-		else cell.accessoryView = [self swatch:[FGTheme customColor:row]];
+		else cell.accessoryView = [self swatch:[FGTheme customColor:[NSString stringWithFormat:@"%@.%@", side, row]]];
 	} else if (indexPath.section == 0) {
 		NSString *mode = self.themes[indexPath.row];
-		cell.textLabel.text = L((@{@"dark": @"Dark", @"light": @"Light", @"auto": @"Automatic (like the iPhone)", @"custom": @"Custom"}[mode]));
+		cell.textLabel.text = L((@{@"dark": @"Dark", @"light": @"Light", @"auto": @"Automatic (like the iPhone)"}[mode]));
 		cell.accessoryType = [mode isEqualToString:[FGTheme mode]] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
-	} else if (indexPath.section == 1) {
+	} else if (indexPath.section == 3) {
 		BOOL imperial = [d boolForKey:@"fg.imperial"];
 		cell.textLabel.text = indexPath.row == 0 ? L(@"Metric (km, cm, kg)") : L(@"Imperial (mi, ft, lb)");
 		cell.accessoryType = (indexPath.row == 1) == imperial ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
-	} else if (indexPath.section == 2) {
+	} else if (indexPath.section == 4) {
 		NSInteger c = MAX(3, [d integerForKey:@"fg.grid.columns"]);
 		cell.textLabel.text = [NSString stringWithFormat:L(@"%ld columns"), (long)indexPath.row + 3];
 		cell.accessoryType = c == indexPath.row + 3 ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
@@ -932,8 +939,9 @@ static UIView *FGLockCover;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-	if (section == 0 && self.customRows.count) return L(@"The background's transparency lets black show through. Text, cards and borders follow the background: dark text on a light colour, light text on a dark one.");
-	return section == 3 ? L(@"GIF search off: the button is hidden and the app never contacts GIPHY.") : nil;
+	if (section == 0 && self.themes.count > 2) return L(@"Automatic goes from your dark theme to your light theme with the iPhone's setting.");
+	if (section == 2) return L(@"The background's transparency lets black show through. Text, cards and borders follow the background: dark text on a light colour, light text on a dark one.");
+	return section == 5 ? L(@"GIF search off: the button is hidden and the app never contacts GIPHY.") : nil;
 }
 
 - (NSArray<NSString *> *)chatKeys { return @[@"fg.giphy.off", @"fg.reads.off", @"fg.typing.off"]; }
@@ -944,19 +952,20 @@ static UIView *FGLockCover;
 	[tableView deselectRowAtIndexPath:indexPath animated:YES];
 	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
 	FGAppDelegate *app = (FGAppDelegate *)[UIApplication sharedApplication].delegate;
-	if (indexPath.section == 0 && indexPath.row >= (NSInteger)self.themes.count) {
-		NSString *row = self.customRows[indexPath.row - self.themes.count];
+	if (indexPath.section == 1 || indexPath.section == 2) {
+		NSString *side = indexPath.section == 1 ? @"dark" : @"light";
+		NSString *row = self.colorRows[indexPath.row];
 		if ([row isEqualToString:@"reset"]) {
-			[FGTheme setCustomColor:nil for:@"background"];
-			[FGTheme setCustomColor:nil for:@"accent"];
-			[FGTheme setCustomColor:nil for:@"received"];
-			if ([FGTheme refresh]) [app themeChanged:YES];
+			for (NSString *k in @[@"background", @"accent", @"received"]) [FGTheme setCustomColor:nil for:[NSString stringWithFormat:@"%@.%@", side, k]];
+			if ([FGTheme refresh]) [app themeChanged:YES]; else [tableView reloadData];
 			return;
 		}
+		NSString *key = [NSString stringWithFormat:@"%@.%@", side, row];
 		NSString *title = L((@{@"background": @"Background colour", @"accent": @"Button colour", @"received": @"Received messages"}[row]));
-		[self pickColor:title color:[FGTheme customColor:row] done:^(UIColor *color) {
-			[FGTheme setCustomColor:color for:row];
-			if ([FGTheme refresh]) [app themeChanged:YES];
+		[self pickColor:title color:[FGTheme customColor:key] done:^(UIColor *color) {
+			[FGTheme setCustomColor:color for:key];
+			// The other palette's colour, not on screen now: the list shows it.
+			if ([FGTheme refresh]) [app themeChanged:YES]; else [self.tableView reloadData];
 		}];
 		return;
 	}
@@ -964,8 +973,8 @@ static UIView *FGLockCover;
 		[FGTheme setMode:self.themes[indexPath.row]];
 		if ([FGTheme refresh]) { [app themeChanged:YES]; return; }
 	}
-	else if (indexPath.section == 1) [d setBool:indexPath.row == 1 forKey:@"fg.imperial"];
-	else if (indexPath.section == 2) [d setInteger:indexPath.row + 3 forKey:@"fg.grid.columns"];
+	else if (indexPath.section == 3) [d setBool:indexPath.row == 1 forKey:@"fg.imperial"];
+	else if (indexPath.section == 4) [d setInteger:indexPath.row + 3 forKey:@"fg.grid.columns"];
 	[tableView reloadData];
 }
 

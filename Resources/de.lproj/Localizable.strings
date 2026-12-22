@@ -756,3 +756,6 @@
 "Google, Facebook and Apple come in a next test version. Meanwhile, sign in with one of them in the iPhone app and open the account here with its QR code." = "Google, Facebook und Apple kommen in einer nächsten Testversion. Bis dahin melde dich damit in der iPhone-App an und öffne das Konto hier über den QR-Code.";
 "Nobody has viewed you yet." = "Noch hat dich niemand angesehen.";
 "Views" = "Aufrufe";
+"Dark theme colours" = "Farben des dunklen Designs";
+"Light theme colours" = "Farben des hellen Designs";
+"Automatic goes from your dark theme to your light theme with the iPhone's setting." = "Automatisch wechselt mit der iPhone-Einstellung zwischen deinem dunklen und hellen Design.";

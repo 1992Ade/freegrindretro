@@ -756,3 +756,6 @@
 "Google, Facebook and Apple come in a next test version. Meanwhile, sign in with one of them in the iPhone app and open the account here with its QR code." = "Google、Facebook 和 Apple 将在下一个测试版本中提供。在此之前，请在 iPhone 应用中用它们登录，再通过二维码在这里打开账户。";
 "Nobody has viewed you yet." = "还没有人看过你的资料。";
 "Views" = "访客";
+"Dark theme colours" = "深色主题颜色";
+"Light theme colours" = "浅色主题颜色";
+"Automatic goes from your dark theme to your light theme with the iPhone's setting." = "自动：根据 iPhone 的设置在你的深色和浅色主题之间切换。";

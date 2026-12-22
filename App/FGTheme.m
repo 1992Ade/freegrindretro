@@ -10,19 +10,49 @@ static BOOL FGLight, FGCustom;
 static NSString *FGSignature;
 static UIColor *FGBg, *FGBgSurface, *FGBgSurface2, *FGBgBorder, *FGAccent, *FGReceived;
 
+// The dark and the light palette can each be changed (background, buttons,
+// received messages); "auto" goes from one to the other with iOS 13+.
 + (NSString *)mode {
-	NSString *m = [[NSUserDefaults standardUserDefaults] stringForKey:@"fg.theme"];
-	return [@[@"light", @"auto", @"custom"] containsObject:m] ? m : @"dark";
+	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+	NSString *m = [d stringForKey:@"fg.theme"];
+	// The former "Custom" theme becomes the dark or light palette, by its background.
+	if ([m isEqualToString:@"custom"]) {
+		UIColor *bg = [self stored:@"fg.theme.background"];
+		NSString *side = bg && FGLuma(bg) > 0.55 ? @"light" : @"dark";
+		for (NSString *k in @[@"background", @"accent", @"received"]) {
+			NSString *old = [d stringForKey:[@"fg.theme." stringByAppendingString:k]];
+			if (old) [d setObject:old forKey:[NSString stringWithFormat:@"fg.theme.%@.%@", side, k]];
+			[d removeObjectForKey:[@"fg.theme." stringByAppendingString:k]];
+		}
+		[d setObject:side forKey:@"fg.theme"];
+		m = side;
+	}
+	return [@[@"light", @"auto"] containsObject:m] ? m : @"dark";
 }
 
-// Stored as "RRGGBBAA".
-+ (UIColor *)customColor:(NSString *)which {
-	NSString *hex = [[NSUserDefaults standardUserDefaults] stringForKey:[@"fg.theme." stringByAppendingString:which]];
+// Stored as "RRGGBBAA"; nil when not set.
++ (UIColor *)stored:(NSString *)key {
+	NSString *hex = [[NSUserDefaults standardUserDefaults] stringForKey:key];
 	unsigned int v = 0;
 	if (hex.length == 8 && [[NSScanner scannerWithString:hex] scanHexInt:&v])
 		return [UIColor colorWithRed:((v >> 24) & 0xFF) / 255.0 green:((v >> 16) & 0xFF) / 255.0 blue:((v >> 8) & 0xFF) / 255.0 alpha:(v & 0xFF) / 255.0];
-	if ([which isEqualToString:@"received"]) return FGHex(0x24476e);
-	return [which isEqualToString:@"background"] ? FGHex(0x0f131a) : FGHex(0xffcc01);
+	return nil;
+}
+
+// which: "dark.background", "light.accent"…; the palette's own colour when not changed.
++ (UIColor *)customColor:(NSString *)which {
+	UIColor *c = [self stored:[@"fg.theme." stringByAppendingString:which]];
+	if (c) return c;
+	BOOL light = [which hasPrefix:@"light."];
+	if ([which hasSuffix:@"received"]) return FGHex(light ? 0xdceafb : 0x24476e);
+	if ([which hasSuffix:@"accent"]) return FGHex(light ? 0xff7400 : 0xffcc01);
+	return FGHex(light ? 0xf5f7fa : 0x0f131a);
+}
+
++ (BOOL)isCustom:(NSString *)side {
+	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+	for (NSString *k in @[@"background", @"accent", @"received"]) if ([d stringForKey:[NSString stringWithFormat:@"fg.theme.%@.%@", side, k]]) return YES;
+	return NO;
 }
 
 + (void)setCustomColor:(UIColor *)color for:(NSString *)which {
@@ -33,7 +63,7 @@ static UIColor *FGBg, *FGBgSurface, *FGBgSurface2, *FGBgBorder, *FGAccent, *FGRe
 		(int)lround(r * 255), (int)lround(g * 255), (int)lround(b * 255), (int)lround(a * 255)] forKey:key];
 }
 
-static CGFloat FGLuma(UIColor *c) {
+CGFloat FGLuma(UIColor *c) {
 	CGFloat r = 0, g = 0, b = 0, a = 1;
 	[c getRed:&r green:&g blue:&b alpha:&a];
 	return 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -48,34 +78,34 @@ static UIColor *FGMix(UIColor *c, CGFloat toward, CGFloat amount) {
 
 // The background's transparency lets black show through: the colour is mixed
 // with black, so the screens stay opaque and readable.
-+ (void)workOutCustom {
++ (void)workOutCustom:(NSString *)side {
 	CGFloat r = 0, g = 0, b = 0, a = 1;
-	[[self customColor:@"background"] getRed:&r green:&g blue:&b alpha:&a];
+	[[self customColor:[side stringByAppendingString:@".background"]] getRed:&r green:&g blue:&b alpha:&a];
 	FGBg = [UIColor colorWithRed:r * a green:g * a blue:b * a alpha:1];
 	FGLight = FGLuma(FGBg) > 0.55;
 	FGBgSurface = FGLight ? FGMix(FGBg, 1, 0.55) : FGMix(FGBg, 1, 0.05);
 	FGBgSurface2 = FGLight ? FGMix(FGBg, 0, 0.06) : FGMix(FGBg, 1, 0.11);
 	FGBgBorder = FGLight ? FGMix(FGBg, 0, 0.15) : FGMix(FGBg, 1, 0.18);
-	FGAccent = [self customColor:@"accent"];
-	FGReceived = [self customColor:@"received"];
+	FGAccent = [self customColor:[side stringByAppendingString:@".accent"]];
+	FGReceived = [self customColor:[side stringByAppendingString:@".received"]];
 }
 
 + (void)setMode:(NSString *)mode { [[NSUserDefaults standardUserDefaults] setObject:mode forKey:@"fg.theme"]; }
 
 // iOS 12 has no dark mode setting: "auto" stays dark there.
 + (BOOL)refresh {
-	FGCustom = [[self mode] isEqualToString:@"custom"];
-	if (FGCustom) [self workOutCustom];
-	else {
-		BOOL light = [[self mode] isEqualToString:@"light"];
-		if ([[self mode] isEqualToString:@"auto"]) {
-			if (@available(iOS 13.0, *)) light = [UIScreen mainScreen].traitCollection.userInterfaceStyle == UIUserInterfaceStyleLight;
-		}
-		FGLight = light;
+	NSString *mode = [self mode];
+	BOOL light = [mode isEqualToString:@"light"];
+	if ([mode isEqualToString:@"auto"]) {
+		if (@available(iOS 13.0, *)) light = [UIScreen mainScreen].traitCollection.userInterfaceStyle == UIUserInterfaceStyleLight;
 	}
+	NSString *side = light ? @"light" : @"dark";
+	FGCustom = [self isCustom:side];
+	if (FGCustom) [self workOutCustom:side];   // text follows the chosen background
+	else FGLight = light;
 	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
-	NSString *signature = [NSString stringWithFormat:@"%d%d%@%@", FGLight, FGCustom,
-		FGCustom ? [d stringForKey:@"fg.theme.background"] : @"", FGCustom ? [NSString stringWithFormat:@"%@ %@", [d stringForKey:@"fg.theme.accent"], [d stringForKey:@"fg.theme.received"]] : @""];
+	NSString *signature = [NSString stringWithFormat:@"%@ %d %@ %@ %@", side, FGLight, [d stringForKey:[NSString stringWithFormat:@"fg.theme.%@.background", side]],
+		[d stringForKey:[NSString stringWithFormat:@"fg.theme.%@.accent", side]], [d stringForKey:[NSString stringWithFormat:@"fg.theme.%@.received", side]]];
 	BOOL changed = FGSignature && ![signature isEqualToString:FGSignature];
 	if (!FGSignature) changed = FGLight;   // first time: dark is what the screens start with
 	FGSignature = signature;
