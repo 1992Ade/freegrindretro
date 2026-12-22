@@ -46,6 +46,7 @@ class ChatActivity : Screen() {
 		/** The conversation on screen: no notification for it. */
 		@Volatile var open = ""
 		private const val PICK = 41
+		private const val ALBUM = 42
 	}
 
 	override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,10 +59,12 @@ class ChatActivity : Screen() {
 		}
 		if (profile.isEmpty()) profile = conversation.split(":").firstOrNull { it != me }.orEmpty()
 		val bar = bar(name.ifEmpty { L("Chat") })
-		// Favourite: filled when on, tapping switches it; then the profile.
+		// The name opens the profile; favourite (filled when on), photos of the conversation, menu.
+		bar.getChildAt(1).setOnClickListener { startActivity(Intent(this, ProfileActivity::class.java).putExtra("id", profile)) }
 		favorite = People.favorite(profile) ?: false
 		star = barButton(bar, if (favorite) "star-on" else "star", if (favorite) T.star else T.text) { toggleFavorite() }
-		barButton(bar, "person") { startActivity(Intent(this, ProfileActivity::class.java).putExtra("id", profile)) }
+		barButton(bar, "images") { openPhotos(null) }
+		barButton(bar, "more") { Actions.menu(this, profile, name, true) { finish() } }
 
 		list = RecyclerView(this)
 		list.layoutManager = LinearLayoutManager(this).apply { stackFromEnd = true }
@@ -84,17 +87,27 @@ class ChatActivity : Screen() {
 		})
 		root.addView(replyBar, LinearLayout.LayoutParams(MATCH, WRAP))
 
+		// Everything that can be sent, in one row above the text (as on the iPhone).
+		val tools = LinearLayout(this).apply { setBackgroundColor(T.surface); setPadding(dp(4), dp(4), dp(4), 0) }
+		for ((ic, what, run) in listOf<Triple<String, String, () -> Unit>>(
+			Triple("image", L("Photo"), { pickPhotos() }),
+			Triple("album", L("Share an album"), { shareAlbum() }),
+			Triple("phrases", L("Saved phrases"), { phrases() }),
+			Triple("here", L("My location"), { sendLocation() }),
+			Triple("mic-line", L("Voice message"), { record() }))) {
+			tools.addView(ImageView(this).apply {
+				setImageDrawable(this@ChatActivity.icon(ic, T.muted))
+				scaleType = ImageView.ScaleType.CENTER_INSIDE
+				contentDescription = what
+				setOnClickListener { run() }
+			}, LinearLayout.LayoutParams(0, dp(36), 1f))
+		}
+		root.addView(tools, LinearLayout.LayoutParams(MATCH, WRAP))
 		val row = LinearLayout(this).apply {
 			gravity = Gravity.CENTER_VERTICAL
 			setBackgroundColor(T.surface)
-			setPadding(dp(4), dp(6), dp(8), dp(6))
+			setPadding(dp(8), dp(6), dp(8), dp(6))
 		}
-		row.addView(ImageView(this).apply {
-			setImageDrawable(icon("images", T.accent))
-			scaleType = ImageView.ScaleType.CENTER_INSIDE
-			contentDescription = L("Send a photo")
-			setOnClickListener { pickPhotos() }
-		}, LinearLayout.LayoutParams(dp(42), dp(42)))
 		input = EditText(this).apply {
 			hint = L("Message")
 			setTextColor(T.text)
@@ -170,7 +183,7 @@ class ChatActivity : Screen() {
 		messages.add(m)
 		list.adapter?.notifyItemInserted(messages.size - 1)
 		list.scrollToPosition(messages.size - 1)
-		if (m.str("senderId") != me) markRead(id)
+		if (m.str("senderId") != me) { markRead(id); Sounds.play(this, "received") }
 	}
 
 	private fun toggleFavorite() {
@@ -198,6 +211,7 @@ class ChatActivity : Screen() {
 		val ref = UUID.randomUUID().toString()
 		val quoted = replyingTo
 		cancelReply()
+		Sounds.play(this, "sent")
 		val shown = JSONObject().put("messageId", ref).put("senderId", me).put("type", type)
 			.put("body", preview ?: JSONObject(body)).put("timestamp", System.currentTimeMillis()).put("fgSending", true)
 		if (quoted != null) shown.put("replyToMessage", quoted)
@@ -253,6 +267,7 @@ class ChatActivity : Screen() {
 	@Deprecated("Activity result")
 	override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
 		super.onActivityResult(requestCode, resultCode, data)
+		if (requestCode == ALBUM && resultCode == Activity.RESULT_OK) { shareAlbumPicked(data?.getStringExtra("id").orEmpty()); return }
 		if (requestCode != PICK || resultCode != Activity.RESULT_OK || data == null) return
 		val uris = ArrayList<Uri>()
 		data.clipData?.let { c -> for (i in 0 until c.itemCount) uris.add(c.getItemAt(i).uri) }
@@ -339,8 +354,14 @@ class ChatActivity : Screen() {
 	private fun menu(m: JSONObject) {
 		val items = ArrayList<Pair<String, () -> Unit>>()
 		if (!m.optBoolean("fgSending") && m.str("type") != "Retract") items.add(L("Reply") to { reply(m) })
-		if (m.str("type") == "Text") items.add(L("Copy") to {
-			(getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("", m.str("body.text")))
+		if (m.str("type") == "Text") {
+			items.add(L("Copy") to {
+				(getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("", m.str("body.text")))
+			})
+			items.add(L("Save as a phrase") to { Phrases.add(m.str("body.text")); toast(L("Saved")) })
+		}
+		if (m.str("type") == "Image" && m.str("body.url").isNotEmpty()) items.add(L("Save the photo") to {
+			if (Media.canSave(this)) Net.bg { val ok = Media.bytes(m.str("body.url"))?.let { Media.save(this, it, false) } == true; Net.ui { toast(if (ok) L("Saved to Photos") else L("Could not save")) } }
 		})
 		if (items.isEmpty()) return
 		dialog().setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
@@ -445,6 +466,197 @@ class ChatActivity : Screen() {
 			b.text.visibility = if (b.text.text.isEmpty()) View.GONE else View.VISIBLE
 			b.time.text = if (m.optBoolean("fgSending")) L("Sending…") else People.ago(m.num("timestamp"))
 			b.box.setOnLongClickListener { menu(m); true }
+			b.box.setOnClickListener { tapped(m) }
+			if (type == "Audio") b.text.text = (if (playing == m.str("messageId")) "⏸ " else "▶ ") + L("Voice message")
 		}
+	}
+
+	// MARK: Opening what was sent
+
+	private var player: android.media.MediaPlayer? = null
+	private var playing = ""
+
+	override fun onStop() {
+		super.onStop()
+		player?.release(); player = null; playing = ""
+		recorder?.let { try { it.stop() } catch (e: Exception) {}; it.release() }; recorder = null
+	}
+
+	private fun tapped(m: JSONObject) {
+		if (m.optBoolean("fgSending")) return
+		val mine = m.str("senderId") == me
+		when (val type = m.str("type")) {
+			"Image" -> openPhotos(m.str("messageId"))
+			"ExpiringImage" -> if (!mine) openOnce(m)
+			"Location" -> {
+				val lat = m.num("body.lat"); val lon = m.num("body.lon")
+				if (lat != 0.0 || lon != 0.0) Maps.open(this, lat, lon, name)
+			}
+			"Audio" -> toggleVoice(m)
+			"Video", "NonExpiringVideo" -> m.str("body.url").takeIf { it.isNotEmpty() }?.let {
+				startActivity(Intent(this, VideoActivity::class.java).putExtra("url", it).putExtra("save", true))
+			}
+			else -> if ((type.startsWith("Album") || type.startsWith("ExpiringAlbum")) && !type.startsWith("AlbumContent")) {
+				val albumId = m.str("body.albumId")
+				if (albumId.isNotEmpty()) startActivity(Intent(this, AlbumActivity::class.java).putExtra("id", albumId).putExtra("mine", mine)
+					.putExtra("title", if (mine) L("Album") else name).putExtra("owner", if (mine) "" else profile))
+			}
+		}
+	}
+
+	/** Every ordinary photo of the conversation, swiped from one to the next; saving allowed. */
+	private fun openPhotos(from: String?) {
+		val photos = messages.filter { it.str("type") == "Image" && it.str("body.url").isNotEmpty() }
+		if (photos.isEmpty()) { toast(L("No photos in this conversation yet.")); return }
+		val index = if (from == null) photos.size - 1 else photos.indexOfFirst { it.str("messageId") == from }.coerceAtLeast(0)
+		startActivity(Intent(this, PhotoViewerActivity::class.java).putStringArrayListExtra("urls", ArrayList(photos.map { it.str("body.url") }))
+			.putExtra("index", index).putExtra("save", true))
+	}
+
+	/** A view-once photo: its single-use address asked for, shown once, never saved. */
+	private fun openOnce(m: JSONObject) {
+		toast(L("Loading…"))
+		Net.req("GET", "/v4/chat/conversation/$conversation/message/${m.str("messageId")}") { r ->
+			val url = r.json.str("message.body.url").ifEmpty { r.json.str("body.url") }
+			if (r.error != null || url.isEmpty()) { toast(r.error ?: L("It was already opened.")); return@req }
+			startActivity(Intent(this, PhotoViewerActivity::class.java).putStringArrayListExtra("urls", arrayListOf(url)).putExtra("save", false).putExtra("secure", true))
+		}
+	}
+
+	private fun toggleVoice(m: JSONObject) {
+		val id = m.str("messageId")
+		player?.release(); player = null
+		if (playing == id) { playing = ""; list.adapter?.notifyDataSetChanged(); return }
+		val url = m.str("body.url")
+		if (url.isEmpty()) return
+		playing = id
+		list.adapter?.notifyDataSetChanged()
+		Net.bg {
+			val data = Media.bytes(url, true)
+			val f = data?.let { java.io.File(cacheDir, "voice-$id.aac").apply { writeBytes(it) } }
+			Net.ui {
+				if (f == null || playing != id) { if (f == null) toast(L("Could not load the voice message")); playing = ""; list.adapter?.notifyDataSetChanged(); return@ui }
+				try {
+					player = android.media.MediaPlayer().apply {
+						setDataSource(f.absolutePath)
+						setOnCompletionListener { playing = ""; list.adapter?.notifyDataSetChanged() }
+						prepare(); start()
+					}
+				} catch (e: Exception) { toast(L("Could not play the voice message")); playing = "" }
+			}
+		}
+	}
+
+	// MARK: Location, albums, phrases, voice
+
+	private fun sendLocation() {
+		confirm(L("Send your exact location?"), L("Send")) {
+			Geo.locate(this) { hash ->
+				if (hash == null) { toast(L("Location unavailable. Allow location or set one in Me → Location.")); return@locate }
+				val (lat, lon) = Geo.decode(hash)
+				send("Location", mapOf("lat" to lat, "lon" to lon))
+			}
+		}
+	}
+
+	private fun shareAlbum() = startActivityForResult(Intent(this, MyAlbumsActivity::class.java).putExtra("pick", true), ALBUM)
+
+	private fun shareAlbumPicked(albumId: String) {
+		if (albumId.isEmpty()) return
+		val durations = listOf("INDEFINITE" to L("Until I stop sharing"), "ONCE" to L("One view"), "TEN_MINUTES" to L("10 minutes"), "ONE_HOUR" to L("1 hour"), "ONE_DAY" to L("24 hours"))
+		dialog().setTitle(L("Share for how long?")).setItems(durations.map { it.second }.toTypedArray()) { _, i ->
+			Net.req("POST", "/v4/albums/$albumId/shares", mapOf("profiles" to listOf(mapOf("profileId" to (profile.toLongOrNull() ?: 0L), "expirationType" to durations[i].first)))) { r ->
+				if (r.error != null) toast(L("Not shared") + " (${r.error})") else { toast(L("Shared")); Net.main.postDelayed({ load() }, 1500) }
+			}
+		}.show()
+	}
+
+	/** Saved phrases in a sheet from the bottom; the phrase goes where the cursor is, never in place of the text. */
+	private fun phrases() {
+		val all = Phrases.sorted()
+		if (all.isEmpty()) { startActivity(Intent(this, PhrasesActivity::class.java)); return }
+		val draft = input.text.toString()
+		val at = if (input.hasFocus()) input.selectionStart.coerceIn(0, draft.length) else draft.length
+		dialog().setTitle(L("Saved phrases"))
+			.setItems(all.toTypedArray()) { _, i ->
+				val p = all[i]
+				Phrases.used(p)
+				val before = draft.substring(0, at); val after = draft.substring(at)
+				var insert = p
+				if (before.isNotEmpty() && !before.last().isWhitespace()) insert = " $insert"
+				if (after.isNotEmpty() && !after.first().isWhitespace()) insert = "$insert "
+				input.setText(before + insert + after)
+				input.setSelection((before + insert).length)
+				input.requestFocus()
+			}
+			.setNeutralButton(L("Edit")) { _, _ -> startActivity(Intent(this, PhrasesActivity::class.java)) }
+			.setNegativeButton(L("Cancel"), null)
+			.show()
+	}
+
+	private var recorder: android.media.MediaRecorder? = null
+	private var recordFile: java.io.File? = null
+	private var recordStart = 0L
+
+	/** A voice message: recorded with a running counter, then sent or dropped. */
+	private fun record() {
+		if (android.os.Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+			requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 12)
+			return
+		}
+		val f = java.io.File(cacheDir, "record-${UUID.randomUUID()}.aac")
+		val r = try {
+			@Suppress("DEPRECATION")
+			android.media.MediaRecorder().apply {
+				setAudioSource(android.media.MediaRecorder.AudioSource.MIC)
+				setOutputFormat(android.media.MediaRecorder.OutputFormat.AAC_ADTS)
+				setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC)
+				setAudioSamplingRate(44100)
+				setAudioEncodingBitRate(64000)
+				setOutputFile(f.absolutePath)
+				prepare(); start()
+			}
+		} catch (e: Exception) { toast(L("Could not record")); return }
+		recorder = r; recordFile = f; recordStart = System.currentTimeMillis()
+		val counter = label("0:00", 28f, T.text, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(16), 0, dp(16)) }
+		val tick = object : Runnable {
+			override fun run() {
+				if (recorder == null) return
+				val s = (System.currentTimeMillis() - recordStart) / 1000
+				counter.text = "%d:%02d".format(s / 60, s % 60)
+				Net.main.postDelayed(this, 250)
+			}
+		}
+		tick.run()
+		dialog().setTitle(L("Voice message")).setView(counter).setCancelable(false)
+			.setNegativeButton(L("Cancel")) { _, _ -> stopRecording(false) }
+			.setPositiveButton(L("Send")) { _, _ -> stopRecording(true) }
+			.show()
+	}
+
+	private fun stopRecording(sendIt: Boolean) {
+		val r = recorder ?: return
+		recorder = null
+		val length = System.currentTimeMillis() - recordStart
+		try { r.stop() } catch (e: Exception) {}
+		r.release()
+		val f = recordFile ?: return
+		if (!sendIt || length < 700) { f.delete(); return }
+		toast(L("Uploading…"))
+		Net.bg {
+			val raw = try { Core.upload("POST", "/v5/chat/media/upload?length=$length&takenOnGrindr=false", "audio/aac", f.readBytes(), false) } catch (e: Throwable) { "" }
+			f.delete()
+			val res = Net.finish(raw)
+			val mediaId = res.json.num("mediaId").toLong()
+			Net.ui {
+				if (res.error != null || mediaId == 0L) toast(L("Upload failed") + (res.error?.let { " ($it)" } ?: ""))
+				else send("Audio", mapOf("mediaId" to mediaId), preview = JSONObject().put("mediaId", mediaId).put("length", length))
+			}
+		}
+	}
+
+	override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+		super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+		if (requestCode == 12 && grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) record()
 	}
 }

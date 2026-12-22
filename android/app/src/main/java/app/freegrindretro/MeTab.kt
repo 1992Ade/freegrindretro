@@ -33,6 +33,17 @@ class MeTab(act: MainActivity) : Tab(act) {
 	}
 
 	private fun build() {
+		section(L("My profile"))
+		row(L("My albums"), "") { act.startActivity(Intent(act, MyAlbumsActivity::class.java)) }
+		section(L("Notifications"))
+		toggle(L("Notifications"), "fg.notify.off")
+		toggle(L("Sound in the app"), "fg.inapp.sound.off")
+		row(L("Sound when sending"), Sounds.name(act, "sent")) { Sounds.pick(act, "sent", 21) }
+		row(L("Sound when receiving"), Sounds.name(act, "received")) { Sounds.pick(act, "received", 22) }
+		section(L("Account & privacy"))
+		row(L("Open on another device"), "") { act.startActivity(Intent(act, TransferActivity::class.java)) }
+		row(L("Blocked profiles"), "") { act.startActivity(Intent(act, PeopleListActivity::class.java)) }
+		row(L("Hidden profiles"), "") { act.startActivity(Intent(act, PeopleListActivity::class.java).putExtra("hidden", true)) }
 		section(L("Theme"))
 		row(L("Theme"), themeName()) { pickTheme() }
 		// Each palette's colours; "Automatic" goes from one to the other.
@@ -60,12 +71,20 @@ class MeTab(act: MainActivity) : Tab(act) {
 			Prefs.p.edit().putBoolean("fg.imperial", !Prefs.p.getBoolean("fg.imperial", false)).apply()
 			rebuild()
 		}
+		row(L("Maps app"), Maps.name(act)) {
+			val choices = Maps.choices(act)
+			act.dialog().setTitle(L("Maps app")).setSingleChoiceItems(choices.map { it.second }.toTypedArray(),
+				choices.indexOfFirst { it.first == (Prefs.p.getString("fg.maps", "ask") ?: "ask") }) { d, i ->
+				d.dismiss(); Prefs.p.edit().putString("fg.maps", choices[i].first).apply(); rebuild()
+			}.show()
+		}
+		row(L("Saved phrases"), Phrases.all().size.toString()) { act.startActivity(Intent(act, PhrasesActivity::class.java)) }
 		row(L("Clear image cache"), "") {
 			Net.bg { Img.clear() }
 			act.toast(L("Done"))
 		}
-		row(L("Open on another device"), "") { act.startActivity(android.content.Intent(act, TransferActivity::class.java)) }
 		section(L("App"))
+		row(L("Check for updates"), "") { Updates.check(act) }
 		val versions = try { Json.parse(Core.version()) as? JSONObject } catch (e: Throwable) { null }
 		row(L("About Free Grind Retro"), Lf("Version %@", act.packageManager.getPackageInfo(act.packageName, 0).versionName)) {
 			act.dialog().setTitle("Free Grind Retro")
@@ -88,6 +107,23 @@ class MeTab(act: MainActivity) : Tab(act) {
 			}
 		}
 	}
+
+	/** A switch; the setting stored is the "off" one, as on the iPhone. */
+	private fun toggle(title: String, offKey: String) {
+		val r = LinearLayout(act).apply {
+			gravity = Gravity.CENTER_VERTICAL
+			setBackgroundColor(T.surface)
+			setPadding(act.dp(16), act.dp(6), act.dp(12), act.dp(6))
+		}
+		r.addView(act.label(title, 16f, T.text), LinearLayout.LayoutParams(0, WRAP, 1f))
+		r.addView(android.widget.Switch(act).apply {
+			isChecked = !Prefs.p.getBoolean(offKey, false)
+			setOnCheckedChangeListener { _, on -> Prefs.p.edit().putBoolean(offKey, !on).apply() }
+		})
+		column.addView(r, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = 1 })
+	}
+
+	fun refresh() = rebuild()
 
 	private fun rebuild() {
 		while (column.childCount > 1) column.removeViewAt(1)

@@ -79,6 +79,7 @@ class MainActivity : Screen() {
 		val tab = tabs[i] ?: when (i) {
 			0 -> ExplorerTab(this)
 			3 -> MessagesTab(this)
+			1 -> RightNowTab(this)
 			2 -> InterestTab(this)
 			4 -> MeTab(this)
 			else -> SoonTab(this)
@@ -107,6 +108,15 @@ class MainActivity : Screen() {
 	override fun onPause() {
 		super.onPause()
 		if (App.hasSession) Net.bg { try { Core.setActive(false) } catch (e: Throwable) {} }
+	}
+
+	@Deprecated("Activity result")
+	override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+		super.onActivityResult(requestCode, resultCode, data)
+		if ((requestCode == 21 || requestCode == 22) && resultCode == RESULT_OK) {
+			Sounds.picked(if (requestCode == 21) "sent" else "received", data)
+			(tabs[4] as? MeTab)?.refresh()
+		}
 	}
 
 	override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {

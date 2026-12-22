@@ -72,8 +72,17 @@ object Geo {
 		Prefs.p.edit().putString("fg.last.geohash", current).apply()
 	}
 
-	/** Asks for the permission if needed; answers with the best geohash known. */
+	/** Asks for the permission if needed; answers with the best geohash known.
+	 *  Never throws: location off, refused or missing gives the last one known. */
 	fun locate(act: Activity, done: (String?) -> Unit) {
+		try {
+			locateOrThrow(act, done)
+		} catch (e: Throwable) {
+			done(hash())
+		}
+	}
+
+	private fun locateOrThrow(act: Activity, done: (String?) -> Unit) {
 		if (Build.VERSION.SDK_INT >= 23 && act.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
 			act.requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 7)
 			done(hash())
@@ -85,12 +94,13 @@ object Geo {
 			try {
 				val l = lm.getLastKnownLocation(p)
 				if (l != null && (best == null || l.time > best.time)) best = l
-			} catch (e: SecurityException) {}
+			} catch (e: Exception) {}
 		}
 		best?.let { keep(it) }
+		fun on(p: String) = try { lm.isProviderEnabled(p) } catch (e: Exception) { false }
 		val provider = when {
-			lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
-			lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
+			on(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+			on(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
 			else -> null
 		}
 		if (provider == null || manual() != null) {
@@ -117,7 +127,7 @@ object Geo {
 		Net.main.postDelayed({
 			if (!answered) {
 				answered = true
-				lm.removeUpdates(listener)
+				try { lm.removeUpdates(listener) } catch (e: Exception) {}
 				done(hash())
 			}
 		}, if (best != null) 1500L else 10000L)

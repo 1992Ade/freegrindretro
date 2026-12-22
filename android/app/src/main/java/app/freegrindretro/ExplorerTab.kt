@@ -28,10 +28,18 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 		visibility = View.GONE
 	}
 	private val noPhoto = Img.noPhoto(act)
+	private val chips = LinearLayout(act)
+	private var shownFilters = ""
 	override val view: View
 
 	init {
 		val box = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+		// Quick filters at the top, as on the iPhone: favourites, online, Right Now, position, then all the filters.
+		chips.gravity = Gravity.CENTER
+		chips.setBackgroundColor(T.surface)
+		chips.setPadding(act.dp(8), act.dp(6), act.dp(8), act.dp(6))
+		box.addView(chips, LinearLayout.LayoutParams(MATCH, WRAP))
+		paintChips()
 		val frame = FrameLayout(act)
 		refresh.addView(grid)
 		refresh.setColorSchemeColors(T.accent)
@@ -55,7 +63,40 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 	}
 
 	override fun shown() {
-		if (profiles.isEmpty() && !loading) reload() else grid.adapter?.notifyDataSetChanged()
+		paintChips()
+		if ((profiles.isEmpty() && !loading) || Filters.cascadeQuery() != shownFilters) reload() else grid.adapter?.notifyDataSetChanged()
+	}
+
+	private fun paintChips() {
+		chips.removeAllViews()
+		val f = Filters.get(false)
+		val off = T.muted
+		val roles = Filters.ints(f, "sexualPositions").size
+		val more = Filters.others(false, listOf("favorites", "onlineOnly", "rightNow", "sexualPositions"))
+		fun chip(icon: String, color: Int, on: Boolean, label: String, count: Int, click: () -> Unit) {
+			val c = LinearLayout(act).apply {
+				gravity = Gravity.CENTER
+				background = rounded(if (on) T.surface2 else T.surface, act.dp(16).toFloat(), act.dp(1), if (on) T.accent else T.border)
+				setPadding(act.dp(10), 0, act.dp(10), 0)
+				contentDescription = label
+				setOnClickListener { click() }
+			}
+			if (icon == "dot") c.addView(View(act).apply { background = rounded(color, act.dp(5).toFloat()) }, LinearLayout.LayoutParams(act.dp(10), act.dp(10)))
+			else c.addView(ImageView(act).apply { setImageDrawable(act.icon(icon, color)) }, LinearLayout.LayoutParams(act.dp(18), act.dp(18)))
+			if (count > 0) c.addView(act.label(count.toString(), 13f, T.accent, true).apply { setPadding(act.dp(4), 0, 0, 0) })
+			chips.addView(c, LinearLayout.LayoutParams(0, act.dp(32), 1f).apply { setMargins(act.dp(3), 0, act.dp(3), 0) })
+		}
+		fun toggle(k: String) { Filters.put(false, k, if (Filters.get(false).optBoolean(k)) null else true); paintChips(); reload() }
+		chip(if (f.optBoolean("favorites")) "star-on" else "star", if (f.optBoolean("favorites")) T.star else off, f.optBoolean("favorites"), L("★ Favorites"), 0) { toggle("favorites") }
+		chip("dot", if (f.optBoolean("onlineOnly")) T.online else off, f.optBoolean("onlineOnly"), L("● Online now"), 0) { toggle("onlineOnly") }
+		chip("splash", if (f.optBoolean("rightNow")) T.rightNow else off, f.optBoolean("rightNow"), L("Right Now"), 0) { toggle("rightNow") }
+		chip("roles", if (roles > 0) T.accent else off, roles > 0, L("Position"), roles) {
+			val (_, title, options) = Filters.lists.first()
+			Filters.checklist(act, title, options, Filters.ints(Filters.get(false), "sexualPositions")) { picked ->
+				Filters.put(false, "sexualPositions", if (picked.isEmpty()) null else org.json.JSONArray(picked)); paintChips(); reload()
+			}
+		}
+		chip("sliders", if (more > 0) T.accent else off, more > 0, L("Filters"), more) { act.startActivity(Intent(act, FiltersActivity::class.java)) }
 	}
 
 	override fun again() = grid.smoothScrollToPosition(0)
@@ -76,7 +117,9 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 		if (reset) nextPage = 1
 		if (nextPage <= 0) return
 		loading = true
-		Net.req("GET", "/v4/cascade?nearbyGeoHash=${Geo.coarse(hash)}&pageNumber=$nextPage") { r ->
+		val filters = Filters.cascadeQuery()
+		shownFilters = filters
+		Net.req("GET", "/v4/cascade?nearbyGeoHash=${Geo.coarse(hash)}&pageNumber=$nextPage" + (if (filters.isNotEmpty()) "&$filters" else "")) { r ->
 			loading = false
 			refresh.isRefreshing = false
 			if (r.error != null) {

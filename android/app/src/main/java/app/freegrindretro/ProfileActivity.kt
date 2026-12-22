@@ -25,7 +25,9 @@ class ProfileActivity : Screen() {
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		id = intent.getStringExtra("id") ?: ""
-		bar("")
+		val bar = bar("")
+		// Hide, block, report (not on my own profile).
+		if (id != App.me) barButton(bar, "more") { Actions.menu(this, id, name, false) { finish() } }
 		column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 		root.addView(ScrollView(this).apply { addView(column) }, LinearLayout.LayoutParams(MATCH, 0, 1f))
 		star = ImageView(this)
@@ -127,6 +129,23 @@ class ProfileActivity : Screen() {
 			line.addView(label(value, 14f, T.text), LinearLayout.LayoutParams(0, WRAP, 1f))
 			info.addView(line)
 		}
+		// Albums this person shared with me.
+		if (id != App.me) {
+			val albumsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+			info.addView(albumsBox)
+			Net.req("GET", "/v2/albums/shares/$id") { r ->
+				val albums = r.json.objects("albums")
+				if (albums.isEmpty()) return@req
+				albumsBox.addView(label(L("Albums shared with you"), 17f, T.text, true).apply { setPadding(0, dp(16), 0, dp(6)) })
+				for (a in albums) {
+					val aid = a.str("albumId")
+					val n = a.num("contentCount.imageCount").toInt() + a.num("contentCount.videoCount").toInt()
+					albumsBox.addView(button(a.str("albumName").ifEmpty { L("Album") } + (if (n > 0) " ($n)" else ""), false) {
+						startActivity(Intent(this, AlbumActivity::class.java).putExtra("id", aid).putExtra("mine", false).putExtra("title", name).putExtra("owner", id))
+					}, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) })
+				}
+			}
+		}
 		People.createdEstimate(id)?.let { ms ->
 			val month = java.text.SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(java.util.Locale(Strings.code), "MMMMy"), java.util.Locale(Strings.code)).format(java.util.Date(ms))
 			info.addView(label(Lf("Account created around %@ (estimate)", month), 13f, T.muted).apply { setPadding(0, dp(14), 0, 0) })
@@ -162,6 +181,11 @@ class ProfileActivity : Screen() {
 		override fun onBindViewHolder(h: Holder, position: Int) {
 			val iv = h.itemView as ImageView
 			Img.load(iv, photos.getOrNull(position), Img.noPhoto(this@ProfileActivity), dp(400))
+			// Public profile photos: full screen, swiped, saving allowed.
+			iv.setOnClickListener {
+				if (photos.isNotEmpty()) startActivity(Intent(this@ProfileActivity, PhotoViewerActivity::class.java)
+					.putStringArrayListExtra("urls", ArrayList(photos)).putExtra("index", h.adapterPosition).putExtra("save", true))
+			}
 		}
 	}
 }
