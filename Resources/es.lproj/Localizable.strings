@@ -790,3 +790,12 @@
 "Shared" = "Compartido";
 "Version %@ is available" = "La versión %@ está disponible";
 "You have the latest version." = "Tienes la última versión.";
+"Apple sign-in does not exist on Android: sign in with Apple in the iPhone app, then open the account here with its QR code." = "El inicio de sesión con Apple no existe en Android: inicia sesión con Apple en la app de iPhone y abre la cuenta aquí con su código QR.";
+"No browser on this phone." = "No hay navegador en este teléfono.";
+"Main photo" = "Foto principal";
+"Make it the main photo" = "Convertir en foto principal";
+"No photos yet. Add one with +." = "Aún no hay fotos. Añade una con +.";
+"Tap a photo to make it the main one or remove it. Grindr reviews new photos." = "Toca una foto para hacerla principal o quitarla. Grindr revisa las fotos nuevas.";
+"Call time is up" = "Se acabó el tiempo de llamada";
+"Missed call" = "Llamada perdida";
+"Camera and microphone are needed for a video call." = "Se necesitan la cámara y el micrófono para una videollamada.";

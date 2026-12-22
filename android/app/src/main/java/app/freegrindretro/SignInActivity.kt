@@ -46,12 +46,40 @@ class SignInActivity : Screen() {
 			}
 		}
 		column.addView(go, wide(dp(12)))
+		// Google and Facebook in the phone's browser, as the iPhone app does.
+		column.addView(button(L("Continue with Google"), false) { third("google") }, wide(dp(10)))
+		column.addView(button(L("Continue with Facebook"), false) { third("facebook") }, wide(dp(10)))
 		// The account of another Free Grind Retro app (iPhone or Android), by its QR code.
 		column.addView(button(L("From another Free Grind Retro app"), false) { scan() }, wide(dp(20)))
-		column.addView(label(L("Google, Facebook and Apple come in a next test version. Meanwhile, sign in with one of them in the iPhone app and open the account here with its QR code."), 13f, T.muted).apply {
+		column.addView(label(L("Apple sign-in does not exist on Android: sign in with Apple in the iPhone app, then open the account here with its QR code."), 13f, T.muted).apply {
 			gravity = Gravity.CENTER
 		}, wide(0))
 		root.addView(ScrollView(this).apply { addView(column) }, LinearLayout.LayoutParams(MATCH, MATCH))
+	}
+
+	private fun third(provider: String) {
+		ThirdParty.start(this, provider) { tokens, error ->
+			if (tokens.isNullOrEmpty()) {
+				if (!error.isNullOrEmpty()) toast(L("Sign-in failed") + " ($error)") else toast(L("Sign-in cancelled"))
+				return@start
+			}
+			toast(L("Opening your account…"))
+			tryTokens(provider, tokens)
+		}
+	}
+
+	/** The first token Grindr accepts (Google: access token, then ID token). */
+	private fun tryTokens(provider: String, tokens: List<String>) {
+		Net.bg {
+			val r = Json.parse(try { Core.signInThirdParty(provider, tokens.first(), Geo.hash()) } catch (e: Throwable) { "" }) as? JSONObject
+			Net.ui {
+				when {
+					r?.optBoolean("ok") == true -> done()
+					tokens.size > 1 -> tryTokens(provider, tokens.drop(1))
+					else -> toast(r?.optString("error").orEmpty().ifEmpty { L("Sign-in failed") })
+				}
+			}
+		}
 	}
 
 	private fun scan() {

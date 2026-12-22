@@ -38,6 +38,16 @@
 		<activity android:name=".ProfileActivity" />
 		<activity android:name=".ChatActivity" android:windowSoftInputMode="adjustResize" />
 		<activity android:name=".TransferActivity" />
+		<!-- Google and Facebook come back to the app's addresses. -->
+		<activity android:name=".AuthReturnActivity" android:exported="true" android:launchMode="singleTask" android:theme="@android:style/Theme.Translucent.NoTitleBar">
+			<intent-filter>
+				<action android:name="android.intent.action.VIEW" />
+				<category android:name="android.intent.category.DEFAULT" />
+				<category android:name="android.intent.category.BROWSABLE" />
+				<data android:scheme="com.googleusercontent.apps.1036042917246-aiep8hjgls1skgem6k3plu6q8gbmbts6" />
+				<data android:scheme="fb1273378622718674grindr" />
+			</intent-filter>
+		</activity>
 		<activity android:name=".FiltersActivity" />
 		<activity android:name=".ReportActivity" android:windowSoftInputMode="adjustResize" />
 		<activity android:name=".PeopleListActivity" />

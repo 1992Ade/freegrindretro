@@ -790,3 +790,12 @@
 "Shared" = "Отправлено";
 "Version %@ is available" = "Доступна версия %@";
 "You have the latest version." = "У вас последняя версия.";
+"Apple sign-in does not exist on Android: sign in with Apple in the iPhone app, then open the account here with its QR code." = "Входа через Apple на Android нет: войдите через Apple в приложении для iPhone и откройте аккаунт здесь по QR-коду.";
+"No browser on this phone." = "На телефоне нет браузера.";
+"Main photo" = "Главное фото";
+"Make it the main photo" = "Сделать главным фото";
+"No photos yet. Add one with +." = "Фото пока нет. Добавьте с помощью +.";
+"Tap a photo to make it the main one or remove it. Grindr reviews new photos." = "Нажмите на фото, чтобы сделать его главным или удалить. Grindr проверяет новые фото.";
+"Call time is up" = "Время звонка истекло";
+"Missed call" = "Пропущенный звонок";
+"Camera and microphone are needed for a video call." = "Для видеозвонка нужны камера и микрофон.";

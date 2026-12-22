@@ -790,3 +790,12 @@
 "Shared" = "已分享";
 "Version %@ is available" = "版本 %@ 可用";
 "You have the latest version." = "你已是最新版本。";
+"Apple sign-in does not exist on Android: sign in with Apple in the iPhone app, then open the account here with its QR code." = "Android 上没有 Apple 登录：请在 iPhone 应用中用 Apple 登录，再通过二维码在这里打开账户。";
+"No browser on this phone." = "此手机上没有浏览器。";
+"Main photo" = "主照片";
+"Make it the main photo" = "设为主照片";
+"No photos yet. Add one with +." = "还没有照片。用 + 添加。";
+"Tap a photo to make it the main one or remove it. Grindr reviews new photos." = "点按照片可设为主照片或删除。Grindr 会审核新照片。";
+"Call time is up" = "通话时间已用完";
+"Missed call" = "未接来电";
+"Camera and microphone are needed for a video call." = "视频通话需要相机和麦克风。";
