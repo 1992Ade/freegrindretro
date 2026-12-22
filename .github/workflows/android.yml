@@ -1,17 +1,21 @@
 name: Build the Android .apk
 
 # Same Rust core as the iPhone app, built for the four Android processor
-# types, plus a native Kotlin app for Android 5.0 and later. Test builds on
-# the "android" branch keep the files as an artifact; nothing is published.
+# types, plus a native Kotlin app for Android 5.0 and later. On main the
+# .apk files join the iPhone release of the same version (v<version>);
+# test builds on the "android" branch only keep them as an artifact.
 on:
   push:
-    branches: [android]
+    branches: [main, android]
     paths: ['android/**', 'core/**', 'Resources/**', '.github/workflows/android.yml']
   workflow_dispatch:
 
 concurrency:
   group: free-grind-retro-android-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -81,8 +85,31 @@ jobs:
             cp "$f" "dist/FreeGrindRetro-$VERSION-android-$abi.apk"
           done
           ls -la dist
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@v4
         with:
           name: FreeGrindRetro-android
           path: dist/*.apk
+
+      # Into the release the iPhone build makes for this version. When that
+      # build is still running, wait for its release rather than race it;
+      # files of the same name are replaced.
+      - name: Add the .apk files to the release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$VERSION"
+          for i in $(seq 1 60); do
+            gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 && break
+            if gh run list --repo "$GITHUB_REPOSITORY" --workflow build.yml --commit "$GITHUB_SHA" --json status -q '.[].status' | grep -qv completed; then
+              echo "Waiting for the iPhone build to publish $tag…"; sleep 30
+            else
+              break
+            fi
+          done
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Free Grind Retro $tag" --notes "Free Grind Retro $tag."
+          fi
+          gh release upload "$tag" dist/*.apk --clobber --repo "$GITHUB_REPOSITORY"

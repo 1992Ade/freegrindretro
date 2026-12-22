@@ -346,6 +346,26 @@ NSString *FGLocalized(NSString *key) {
 
 @implementation FGPeople
 
+// Known (date, id) points, from Free Grind (MIT, Jay Brammeld): straight lines
+// between them, the last two carried on past the end.
++ (NSDate *)createdEstimate:(NSString *)profileId {
+	static const double points[][2] = {
+		{1238563200, 0}, {1285027200, 1000000}, {1462924800, 35512000}, {1501804800, 132076000}, {1546547829, 201948000},
+		{1618531200, 351220000}, {1636150385, 390338000}, {1637963460, 394800000}, {1680393600, 505225000}, {1717200000, 630495000},
+		{1717372800, 634942000}, {1729950240, 699724000}, {1732986600, 710609000}, {1733349060, 711676000}, {1735229820, 718934000},
+		{1738065780, 730248000}, {1739059200, 733779000}, {1741564800, 744008000}};
+	NSInteger n = sizeof(points) / sizeof(points[0]);
+	NSScanner *scan = [NSScanner scannerWithString:profileId ?: @""];
+	long long value = 0;
+	if (![scan scanLongLong:&value] || !scan.isAtEnd || value <= 0) return nil;
+	double id = value;
+	NSInteger i = 0;
+	while (i < n - 2 && id > points[i + 1][1]) i++;
+	double t = points[i][0] + (id - points[i][1]) / (points[i + 1][1] - points[i][1]) * (points[i + 1][0] - points[i][0]);
+	if (t > [NSDate date].timeIntervalSince1970) t = [NSDate date].timeIntervalSince1970;
+	return [NSDate dateWithTimeIntervalSince1970:t];
+}
+
 static NSMutableDictionary<NSString *, NSMutableDictionary *> *FGKnownPeople;
 
 + (void)learn:(NSArray<NSDictionary *> *)profiles {

@@ -757,10 +757,15 @@
 
 	NSMutableArray *meta = [NSMutableArray array];
 	if ([FGUtil isOnline:p[@"onlineUntil"]]) [meta addObject:L(@"Online")];
-	else if (p[@"lastSeen"]) [meta addObject:[NSString stringWithFormat:L(@"Seen %@ ago"), [FGUtil agoText:p[@"lastSeen"]]]];
+	else {
+		// "seen" on a profile, "lastOnline" in the grid: the latest of the two.
+		double seen = MAX(FGDbl(p[@"seen"]), MAX(FGDbl(p[@"lastOnline"]), FGDbl(p[@"lastSeen"])));
+		if (seen > 0) [meta addObject:[NSString stringWithFormat:L(@"Seen %@ ago"), [FGUtil agoText:@(seen)]]];
+	}
 	NSString *dist = [FGUtil distanceText:p[@"distance"]];
 	if (dist.length) [meta addObject:dist];
 	if (FGFlag(p[@"isVisiting"])) [meta addObject:L(@"Travelling")];
+	if (FGFlag(p[@"isNew"])) [meta addObject:L(@"Joined recently")];   // Grindr's own sign of a new account
 	if (meta.count) {
 		UILabel *state = [self line:[meta componentsJoinedByString:@" · "] size:14 color:[FGTheme muted]];
 		if (FGFlag(p[@"isVisiting"])) {
@@ -842,6 +847,14 @@
 			[b addTarget:self action:@selector(openAlbum:) forControlEvents:UIControlEventTouchUpInside];
 			[self.stack addArrangedSubview:b];
 		}
+	}
+
+	NSDate *created = [FGPeople createdEstimate:[FGUtil str:p[@"profileId"]]];
+	if (created) {
+		NSDateFormatter *df = [NSDateFormatter new];
+		df.locale = [NSLocale localeWithLocaleIdentifier:[FGLanguage code]];
+		df.dateFormat = [NSDateFormatter dateFormatFromTemplate:@"MMMMy" options:0 locale:df.locale];
+		[self.stack addArrangedSubview:[self line:[NSString stringWithFormat:L(@"Account created around %@ (estimate)"), [df stringFromDate:created]] size:13 color:[FGTheme muted]]];
 	}
 
 	CGSize fit = [self.stack systemLayoutSizeFittingSize:CGSizeMake(self.stack.bounds.size.width, UILayoutFittingCompressedSize.height)

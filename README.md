@@ -9,11 +9,11 @@ Native, unofficial Grindr client made to **keep old phones working**: the offici
 | | Minimum | Made for | Status |
 |---|---|---|---|
 | **iPhone** | **iOS 12** | iPhone 5s, 6, 6 Plus (stuck on iOS 12), and later | ✅ Available (`.ipa`) |
-| **Android** | **Android 5.0** | Phones from 2014 on, custom ROMs included | 🚧 In progress (`.apk`) |
+| **Android** | **Android 5.0** | Phones from 2014 on, custom ROMs included | 🧪 First test version (`.apk`) |
 
 On **iOS 12** the official app no longer installs, and Free Grind / Open Grind run in a WebView that iOS 12's old Safari engine cannot display. Free Grind Retro keeps their **features** with its own native interface instead, light on memory and smooth on a 5s. It installs with a jailbreak and AppSync Unified, TrollStore, or any sideloading tool. iOS 12 limits: see [Signing in](#signing-in-what-works-december-2026).
 
-On **Android** the official app needs Android 8.0. The Android version will use the same core, with a native interface for Android 5.0 and later, one `.apk` per processor type plus a universal one.
+On **Android** the official app needs Android 8.0. The Android version uses the same core, with a native interface for Android 5.0 and later, one `.apk` per processor type plus a universal one. It is a first version: email sign-in, the grid, profiles, messages and settings; Right Now, Interest, the other sign-ins, filters, sending photos, voice messages, calls and notifications are still to come.
 
 It reuses the part that matters most, the network layer:
 
@@ -113,6 +113,16 @@ Download `FreeGrindRetro-<version>.ipa` from the [latest release](../../releases
 **Sideload**: [SideStore](https://sidestore.io) is the one I recommend on iOS 14 and later. You need a computer only once, to install it; after that it signs the app again **on the iPhone itself**, without a computer. Its companion app LocalDevVPN must be on while it does so. Then open the `.ipa` in SideStore.
 
 On iOS 12 and 13, or if you prefer a computer: [Plume Impactor](https://github.com/khcrysalis/PlumeImpactor/releases) (or Sideloadly, AltStore) with your Apple ID, then trust it in *Settings → General → Device Management*. Install the new signature **over** the app, without deleting it, to stay signed in.
+
+### Android
+
+Download from the same [release](../../releases/latest):
+
+- `FreeGrindRetro-<version>-android-universal.apk`: works on every phone, if unsure take this one;
+- `…-android-arm64-v8a.apk`: smaller, most phones since 2015;
+- `…-android-armeabi-v7a.apk`: older 32-bit phones; `x86` and `x86_64`: emulators and a few tablets.
+
+Open it on the phone and allow installing from that app (browser or file manager) when Android asks. Updates install over the previous version: they are all signed with the same key.
 
 ## Build
 

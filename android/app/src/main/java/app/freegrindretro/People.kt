@@ -42,6 +42,24 @@ object People {
 		return if (meters < 1000) "%.0f m".format(meters) else "%.1f km".format(meters / 1000.0)
 	}
 
+	// When an account was made, guessed from its number (ids grow with time).
+	// Points from Free Grind (MIT, Jay Brammeld), straight lines between them.
+	private val created = arrayOf(
+		1238563200.0 to 0.0, 1285027200.0 to 1000000.0, 1462924800.0 to 35512000.0, 1501804800.0 to 132076000.0, 1546547829.0 to 201948000.0,
+		1618531200.0 to 351220000.0, 1636150385.0 to 390338000.0, 1637963460.0 to 394800000.0, 1680393600.0 to 505225000.0, 1717200000.0 to 630495000.0,
+		1717372800.0 to 634942000.0, 1729950240.0 to 699724000.0, 1732986600.0 to 710609000.0, 1733349060.0 to 711676000.0, 1735229820.0 to 718934000.0,
+		1738065780.0 to 730248000.0, 1739059200.0 to 733779000.0, 1741564800.0 to 744008000.0)
+
+	fun createdEstimate(profileId: String): Long? {
+		val id = profileId.trim().toLongOrNull()?.toDouble() ?: return null
+		if (id <= 0) return null
+		var i = 0
+		while (i < created.size - 2 && id > created[i + 1].second) i++
+		val (t0, i0) = created[i]; val (t1, i1) = created[i + 1]
+		val t = minOf(t0 + (id - i0) / (i1 - i0) * (t1 - t0), System.currentTimeMillis() / 1000.0)
+		return (t * 1000).toLong()
+	}
+
 	fun ago(ms: Double): String {
 		if (ms <= 0) return ""
 		val s = System.currentTimeMillis() / 1000.0 - ms / 1000.0

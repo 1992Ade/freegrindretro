@@ -32,18 +32,31 @@
 	self.segment.selectedSegmentIndex = 0;
 	[self.segment addTarget:self action:@selector(switched) forControlEvents:UIControlEventValueChanged];
 	self.navigationItem.titleView = self.segment;
-	UIBarButtonItem *select = [[UIBarButtonItem alloc] initWithTitle:L(@"Select") style:UIBarButtonItemStylePlain target:self action:@selector(select)];
+	// Selection: a round "…" as in iOS apps; "Done" while selecting.
+	UIBarButtonItem *select = [[UIBarButtonItem alloc] initWithImage:[FGIcons named:@"more"] style:UIBarButtonItemStylePlain target:self action:@selector(select)];
+	select.accessibilityLabel = L(@"Select");
 	self.countLabel = [FGTheme label:15 weight:UIFontWeightRegular color:[FGTheme muted]];
 	self.countLabel.translatesAutoresizingMaskIntoConstraints = YES;
 	self.pickedLabel = [FGTheme label:15 weight:UIFontWeightSemibold color:[FGTheme accent]];
 	self.pickedLabel.translatesAutoresizingMaskIntoConstraints = YES;
 	self.navigationItem.leftBarButtonItems = @[select, [[UIBarButtonItem alloc] initWithCustomView:self.pickedLabel]];
 	// Top of the list, or its end (older conversations load on the way).
-	UIBarButtonItem *top = [[UIBarButtonItem alloc] initWithImage:[FGIcons up] style:UIBarButtonItemStylePlain target:self action:@selector(toTop)];
-	top.accessibilityLabel = L(@"Back to top");
-	UIBarButtonItem *end = [[UIBarButtonItem alloc] initWithImage:[FGIcons named:@"down"] style:UIBarButtonItemStylePlain target:self action:@selector(toEnd)];
-	end.accessibilityLabel = L(@"To the oldest");
-	self.navigationItem.rightBarButtonItems = @[[[UIBarButtonItem alloc] initWithCustomView:self.countLabel], end, top];
+	// The two arrows side by side, close together, so the title keeps its room.
+	UIButton *(^arrow)(UIImage *, SEL, NSString *) = ^(UIImage *image, SEL action, NSString *label) {
+		UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+		[b setImage:image forState:UIControlStateNormal];
+		b.frame = CGRectMake(0, 0, 28, 36);
+		b.accessibilityLabel = label;
+		[b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+		return b;
+	};
+	UIView *arrows = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 58, 36)];
+	UIButton *top = arrow([FGIcons up], @selector(toTop), L(@"Back to top"));
+	UIButton *end = arrow([FGIcons named:@"down"], @selector(toEnd), L(@"To the oldest"));
+	end.frame = CGRectMake(30, 0, 28, 36);
+	[arrows addSubview:top];
+	[arrows addSubview:end];
+	self.navigationItem.rightBarButtonItems = @[[[UIBarButtonItem alloc] initWithCustomView:self.countLabel], [[UIBarButtonItem alloc] initWithCustomView:arrows]];
 	__weak typeof(self) me = self;
 	self.inbox.onCount = ^(NSUInteger shown, BOOL more) { me.inboxCount = [NSString stringWithFormat:more ? @"%lu+" : @"%lu", (unsigned long)shown]; [me showCount]; };
 	self.albums.onCount = ^(NSUInteger shown, BOOL more) { me.albumsCount = [NSString stringWithFormat:@"%lu", (unsigned long)shown]; [me showCount]; };
@@ -93,8 +106,10 @@
 	[super setEditing:on animated:YES];
 	if (on ? self.showsAlbums : self.albums.isEditing) [self.albums toggleSelect];
 	if (on ? !self.showsAlbums : self.inbox.selecting) [self.inbox toggleSelect];
-	self.navigationItem.leftBarButtonItem.title = on ? L(@"Done") : L(@"Select");
-	self.navigationItem.leftBarButtonItem.style = on ? UIBarButtonItemStyleDone : UIBarButtonItemStylePlain;
+	UIBarButtonItem *button = self.navigationItem.leftBarButtonItems.firstObject;
+	button.image = on ? nil : [FGIcons named:@"more"];
+	button.title = on ? L(@"Done") : nil;
+	button.style = on ? UIBarButtonItemStyleDone : UIBarButtonItemStylePlain;
 	[self showPicked:0];
 	UIToolbar *bar = self.navigationController.toolbar;
 	bar.barStyle = [FGTheme barStyle];
@@ -320,7 +335,8 @@
 	[[NSUserDefaults standardUserDefaults] setObject:f forKey:@"fg.inbox.filters"];
 }
 
-- (NSArray *)toggles { return @[@"", @"sexualPositions", @"unreadOnly", @"favoritesOnly", @"onlineNowOnly", @"rightNowOnly", @"readByThem"]; }
+// In the order of the chips: the quick ones, then Position, then all the filters at the far right.
+- (NSArray *)toggles { return @[@"unreadOnly", @"favoritesOnly", @"onlineNowOnly", @"rightNowOnly", @"readByThem", @"sexualPositions", @""]; }
 
 // The filters behind the first button, apart from the icons next to it.
 + (NSInteger)others {
@@ -342,25 +358,26 @@
 	if (more) all[@"title"] = [NSString stringWithFormat:@"%ld", (long)more];
 	NSUInteger roles = [f[@"sexualPositions"] isKindOfClass:[NSArray class]] ? [f[@"sexualPositions"] count] : 0;
 	self.bar.chips = @[
-		all,
-		@{@"icon": [FGIcons named:@"roles" color:roles ? [FGTheme accent] : off], @"on": @(roles > 0), @"label": L(@"Position"),
-			@"title": roles ? [NSString stringWithFormat:@"%lu", (unsigned long)roles] : @""},
 		@{@"icon": [FGIcons envelope:on(@"unreadOnly") ? [FGTheme accent] : off], @"on": @(on(@"unreadOnly")), @"label": L(@"Unread")},
 		@{@"icon": [FGIcons star:on(@"favoritesOnly")], @"on": @(on(@"favoritesOnly")), @"label": L(@"★ Favorites")},
 		@{@"icon": [FGIcons dot:on(@"onlineNowOnly") ? [FGTheme online] : off], @"on": @(on(@"onlineNowOnly")), @"label": L(@"Online")},
 		@{@"icon": [FGIcons jet:on(@"rightNowOnly") ? [FGIcons rightNowColor] : off], @"on": @(on(@"rightNowOnly")), @"label": L(@"Right Now")},
 		@{@"icon": [FGIcons checks:on(@"readByThem") ? [FGIcons readColor] : off], @"on": @(on(@"readByThem")), @"label": L(@"Read by the other person")},
+		@{@"icon": [FGIcons named:@"roles" color:roles ? [FGTheme accent] : off], @"on": @(roles > 0), @"label": L(@"Position"),
+			@"title": roles ? [NSString stringWithFormat:@"%lu", (unsigned long)roles] : @""},
+		all,
 	];
 }
 
 - (void)chipTapped:(NSInteger)i {
-	if (i == 0) {
+	NSString *key = self.toggles[i];
+	if (!key.length) {
 		FGFiltersViewController *all = [[FGFiltersViewController alloc] initWithStyle:UITableViewStyleGrouped];
 		all.inbox = YES;
 		[self.navigationController pushViewController:all animated:YES];
 		return;
 	}
-	if (i == 1) {
+	if ([key isEqualToString:@"sexualPositions"]) {
 		NSArray *now = [FGInboxViewController filters][@"sexualPositions"];
 		FGChecklistViewController *c = [[FGChecklistViewController alloc] initWithTitle:L(@"Position") options:[FGFiltersViewController lists].firstObject[2]
 			selected:[now isKindOfClass:[NSArray class]] ? now : @[] onChange:^(NSArray *chosen) {
@@ -369,7 +386,6 @@
 		[self.navigationController pushViewController:c animated:YES];
 		return;
 	}
-	NSString *key = self.toggles[i];
 	[FGInboxViewController setFilter:key value:@(!FGFlag([FGInboxViewController filters][key]))];
 	[self refreshChips];
 	[self reload];

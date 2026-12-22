@@ -55,7 +55,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		@[@"View my profile", @"Edit profile", @"Private photos", @"My albums"],
 		@[@"Home", @"Show that I travel"],
 		@[@"Account & privacy", @"Change password", @"Change email", @"Open on another device", @"Blocked profiles", @"Hidden profiles"],
-		@[@"Notifications", @"Real-time notifications", @"Notification sound", @"Sound in the app", @"Vibration in the app"],
+		@[@"Notifications", @"Real-time notifications", @"Notification sound", @"Sound in the app", @"Sound when sending", @"Sound when receiving", @"Call ringtone", @"Vibration in the app"],
 		@[@"Display", @"Language", @"Maps app", @"Saved phrases", @"App icon", @"App lock", @"Clear image cache", @"Check for updates", @"Journal", @"About Free Grind Retro"],
 		@[@"Sign out", @"Delete my account"],
 	];
@@ -117,6 +117,8 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		cell.detailTextLabel.text = L(@"Touch ID / passcode");
 	} else if ([title isEqualToString:@"Notification sound"]) {
 		cell.detailTextLabel.text = [FGNotifier soundName];
+	} else if ([@[@"Sound when sending", @"Sound when receiving", @"Call ringtone"] containsObject:title]) {
+		cell.detailTextLabel.text = [FGSounds nameFor:[self soundRole:title]];
 	} else if ([title isEqualToString:@"App icon"]) {
 		cell.detailTextLabel.text = [FGAppIconViewController currentName];
 	} else if ([title isEqualToString:@"Language"]) {
@@ -183,6 +185,8 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 }
 
 - (void)lockToggled:(UISwitch *)s { [FGAppLock setEnabled:s.on]; }
+
+- (NSString *)soundRole:(NSString *)title { return @{@"Sound when sending": @"sent", @"Sound when receiving": @"received", @"Call ringtone": @"ring"}[title]; }
 
 - (void)pickSound {
 	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Notification sound") message:nil preferredStyle:UIAlertControllerStyleActionSheet];
@@ -298,6 +302,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	else if ([title isEqualToString:@"Maps app"]) { [self pickMaps]; return; }
 	else if ([title isEqualToString:@"Show that I travel"]) { [self pickTravel]; return; }
 	else if ([title isEqualToString:@"Notification sound"]) { [self pickSound]; return; }
+	else if ([@[@"Sound when sending", @"Sound when receiving", @"Call ringtone"] containsObject:title]) vc = [[FGSoundPickerViewController alloc] initWithRole:[self soundRole:title]];
 	else if ([title isEqualToString:@"Language"]) { [self pickLanguage]; return; }
 	else if ([title isEqualToString:@"Saved phrases"]) vc = [[FGPhrasesViewController alloc] initWithStyle:UITableViewStyleGrouped];
 	else if ([title isEqualToString:@"App icon"]) vc = [[FGAppIconViewController alloc] initWithCollectionViewLayout:[UICollectionViewFlowLayout new]];
@@ -641,9 +646,11 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 			trash.accessibilityLabel = L(@"Remove from album");
 			self.navigationItem.rightBarButtonItems = @[[[UIBarButtonItem alloc] initWithTitle:L(@"Done") style:UIBarButtonItemStyleDone target:self action:@selector(toggleSelect)], trash];
 		} else {
+			UIBarButtonItem *download = [[UIBarButtonItem alloc] initWithImage:[FGIcons named:@"download"] style:UIBarButtonItemStylePlain target:self action:@selector(saveAll)];
+			download.accessibilityLabel = L(@"Save all");
 			self.navigationItem.rightBarButtonItems = @[
 				[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd target:self action:@selector(add)],
-				[[UIBarButtonItem alloc] initWithTitle:L(@"Select") style:UIBarButtonItemStylePlain target:self action:@selector(toggleSelect)]];
+				[[UIBarButtonItem alloc] initWithTitle:L(@"Select") style:UIBarButtonItemStylePlain target:self action:@selector(toggleSelect)], download];
 		}
 		return;
 	}
@@ -768,6 +775,50 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		return;
 	}
 	[self showPhotosFrom:ip.item];
+}
+
+// My album, photos and videos, into Photos one after the other.
+- (void)saveAll {
+	NSArray *items = self.content;
+	if (!items.count) return;
+	[FGActions confirm:[NSString stringWithFormat:L(@"Save %lu item(s) to Photos?"), (unsigned long)items.count] message:nil button:L(@"Save") from:self action:^{
+		[PHPhotoLibrary requestAuthorization:^(PHAuthorizationStatus status) {
+			dispatch_async(dispatch_get_main_queue(), ^{
+				if (status != PHAuthorizationStatusAuthorized) { [FGUtil alert:self title:L(@"No access to Photos") message:L(@"Allow it in Settings → Privacy → Photos.")]; return; }
+				[self save:items from:0 saved:0 title:self.title];
+			});
+		}];
+	}];
+}
+
+- (void)save:(NSArray<NSDictionary *> *)items from:(NSUInteger)i saved:(NSUInteger)saved title:(NSString *)title {
+	if (i >= items.count) {
+		self.title = title;
+		[FGUtil alert:self title:[NSString stringWithFormat:L(@"%lu of %lu item(s) saved"), (unsigned long)saved, (unsigned long)items.count] message:nil];
+		return;
+	}
+	self.title = [NSString stringWithFormat:@"%lu / %lu", (unsigned long)i + 1, (unsigned long)items.count];
+	NSDictionary *c = items[i];
+	BOOL video = [[FGUtil str:c[@"contentType"]] hasPrefix:@"video"];
+	NSString *url = [FGUtil str:c[@"url"]];
+	if (!url.length) url = [self thumb:c];
+	[[FGImageLoader shared] loadData:url completion:^(NSData *data) {
+		void (^next)(BOOL) = ^(BOOL ok) { dispatch_async(dispatch_get_main_queue(), ^{ [self save:items from:i + 1 saved:saved + (ok ? 1 : 0) title:title]; }); };
+		if (!data) { next(NO); return; }
+		NSURL *file = nil;
+		if (video) {
+			file = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"fg-%@.mp4", [FGUtil uuid]]]];
+			if (![data writeToURL:file atomically:YES]) { next(NO); return; }
+		}
+		[[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
+			PHAssetCreationRequest *req = [PHAssetCreationRequest creationRequestForAsset];
+			if (video) [req addResourceWithType:PHAssetResourceTypeVideo fileURL:file options:nil];
+			else [req addResourceWithType:PHAssetResourceTypePhoto data:data options:nil];
+		} completionHandler:^(BOOL success, NSError *error) {
+			if (file) [[NSFileManager defaultManager] removeItemAtURL:file error:nil];
+			next(success);
+		}];
+	}];
 }
 
 - (void)showPhotosFrom:(NSInteger)index {
@@ -1009,6 +1060,54 @@ static UIButton *FGPill(NSString *title, UIColor *color) {
 			}];
 		});
 	}];
+}
+
+@end
+
+#pragma mark - Choosing a sound
+
+@interface FGSoundPickerViewController ()
+@property (nonatomic, copy) NSString *role;
+@property (nonatomic, strong) NSArray<NSArray<NSString *> *> *choices;
+@end
+
+@implementation FGSoundPickerViewController
+
+- (instancetype)initWithRole:(NSString *)role {
+	if ((self = [super initWithStyle:UITableViewStyleGrouped])) {
+		_role = [role copy];
+		self.title = L((@{@"sent": @"Sound when sending", @"received": @"Sound when receiving", @"ring": @"Call ringtone"}[role]));
+	}
+	return self;
+}
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.tableView.backgroundColor = [FGTheme background];
+	self.choices = [FGSounds choicesFor:self.role];
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return self.choices.count; }
+
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+	return L(@"Tap to hear a sound. They are iOS's own sounds, read on this iPhone, and Free Grind's.");
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)ip {
+	UITableViewCell *cell = FGCell(UITableViewCellStyleDefault);
+	NSArray *c = self.choices[ip.row];
+	cell.textLabel.text = L(c[1]);
+	cell.tintColor = [FGTheme accent];
+	cell.accessoryType = [L(c[1]) isEqualToString:[FGSounds nameFor:self.role]] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+	return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)ip {
+	[tableView deselectRowAtIndexPath:ip animated:YES];
+	NSString *key = self.choices[ip.row][0];
+	[FGSounds choose:key for:self.role];
+	[FGSounds preview:key];
+	[tableView reloadData];
 }
 
 @end

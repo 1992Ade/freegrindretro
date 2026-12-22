@@ -6,23 +6,77 @@ static UIColor *FGHex(uint32_t rgb) {
 
 @implementation FGTheme
 
-static BOOL FGLight;
+static BOOL FGLight, FGCustom;
+static NSString *FGSignature;
+static UIColor *FGBg, *FGBgSurface, *FGBgSurface2, *FGBgBorder, *FGAccent;
 
 + (NSString *)mode {
 	NSString *m = [[NSUserDefaults standardUserDefaults] stringForKey:@"fg.theme"];
-	return [@[@"light", @"auto"] containsObject:m] ? m : @"dark";
+	return [@[@"light", @"auto", @"custom"] containsObject:m] ? m : @"dark";
+}
+
+// Stored as "RRGGBBAA".
++ (UIColor *)customColor:(NSString *)which {
+	NSString *hex = [[NSUserDefaults standardUserDefaults] stringForKey:[@"fg.theme." stringByAppendingString:which]];
+	unsigned int v = 0;
+	if (hex.length == 8 && [[NSScanner scannerWithString:hex] scanHexInt:&v])
+		return [UIColor colorWithRed:((v >> 24) & 0xFF) / 255.0 green:((v >> 16) & 0xFF) / 255.0 blue:((v >> 8) & 0xFF) / 255.0 alpha:(v & 0xFF) / 255.0];
+	return [which isEqualToString:@"background"] ? FGHex(0x0f131a) : FGHex(0xffcc01);
+}
+
++ (void)setCustomColor:(UIColor *)color for:(NSString *)which {
+	NSString *key = [@"fg.theme." stringByAppendingString:which];
+	CGFloat r = 0, g = 0, b = 0, a = 1;
+	if (!color || ![color getRed:&r green:&g blue:&b alpha:&a]) { [[NSUserDefaults standardUserDefaults] removeObjectForKey:key]; return; }
+	[[NSUserDefaults standardUserDefaults] setObject:[NSString stringWithFormat:@"%02X%02X%02X%02X",
+		(int)lround(r * 255), (int)lround(g * 255), (int)lround(b * 255), (int)lround(a * 255)] forKey:key];
+}
+
+static CGFloat FGLuma(UIColor *c) {
+	CGFloat r = 0, g = 0, b = 0, a = 1;
+	[c getRed:&r green:&g blue:&b alpha:&a];
+	return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+// toward: 1 white, 0 black; amount 0…1.
+static UIColor *FGMix(UIColor *c, CGFloat toward, CGFloat amount) {
+	CGFloat r = 0, g = 0, b = 0, a = 1;
+	[c getRed:&r green:&g blue:&b alpha:&a];
+	return [UIColor colorWithRed:r + (toward - r) * amount green:g + (toward - g) * amount blue:b + (toward - b) * amount alpha:1];
+}
+
+// The background's transparency lets black show through: the colour is mixed
+// with black, so the screens stay opaque and readable.
++ (void)workOutCustom {
+	CGFloat r = 0, g = 0, b = 0, a = 1;
+	[[self customColor:@"background"] getRed:&r green:&g blue:&b alpha:&a];
+	FGBg = [UIColor colorWithRed:r * a green:g * a blue:b * a alpha:1];
+	FGLight = FGLuma(FGBg) > 0.55;
+	FGBgSurface = FGLight ? FGMix(FGBg, 1, 0.55) : FGMix(FGBg, 1, 0.05);
+	FGBgSurface2 = FGLight ? FGMix(FGBg, 0, 0.06) : FGMix(FGBg, 1, 0.11);
+	FGBgBorder = FGLight ? FGMix(FGBg, 0, 0.15) : FGMix(FGBg, 1, 0.18);
+	FGAccent = [self customColor:@"accent"];
 }
 
 + (void)setMode:(NSString *)mode { [[NSUserDefaults standardUserDefaults] setObject:mode forKey:@"fg.theme"]; }
 
 // iOS 12 has no dark mode setting: "auto" stays dark there.
 + (BOOL)refresh {
-	BOOL light = [[self mode] isEqualToString:@"light"];
-	if ([[self mode] isEqualToString:@"auto"]) {
-		if (@available(iOS 13.0, *)) light = [UIScreen mainScreen].traitCollection.userInterfaceStyle == UIUserInterfaceStyleLight;
+	FGCustom = [[self mode] isEqualToString:@"custom"];
+	if (FGCustom) [self workOutCustom];
+	else {
+		BOOL light = [[self mode] isEqualToString:@"light"];
+		if ([[self mode] isEqualToString:@"auto"]) {
+			if (@available(iOS 13.0, *)) light = [UIScreen mainScreen].traitCollection.userInterfaceStyle == UIUserInterfaceStyleLight;
+		}
+		FGLight = light;
 	}
-	BOOL changed = light != FGLight;
-	FGLight = light;
+	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+	NSString *signature = [NSString stringWithFormat:@"%d%d%@%@", FGLight, FGCustom,
+		FGCustom ? [d stringForKey:@"fg.theme.background"] : @"", FGCustom ? [d stringForKey:@"fg.theme.accent"] : @""];
+	BOOL changed = FGSignature && ![signature isEqualToString:FGSignature];
+	if (!FGSignature) changed = FGLight;   // first time: dark is what the screens start with
+	FGSignature = signature;
 	return changed;
 }
 
@@ -30,18 +84,17 @@ static BOOL FGLight;
 + (UIBarStyle)barStyle { return FGLight ? UIBarStyleDefault : UIBarStyleBlack; }
 + (UIKeyboardAppearance)keyboard { return FGLight ? UIKeyboardAppearanceLight : UIKeyboardAppearanceDark; }
 
-// Light: Free Grind's own light colours. Its yellow stays for buttons (black
-// text); text, icons and links use its dark gold, readable on white.
-+ (UIColor *)background { return FGHex(FGLight ? 0xf5f7fa : 0x0f131a); }
-+ (UIColor *)surface { return FGHex(FGLight ? 0xffffff : 0x161d27); }
-+ (UIColor *)surface2 { return FGHex(FGLight ? 0xe8e8ee : 0x1f2835); }
-+ (UIColor *)border { return FGHex(FGLight ? 0xd2d2db : 0x2b3646); }
+// Light: a bright orange (yellow is hard to see on white).
++ (UIColor *)background { return FGCustom ? FGBg : FGHex(FGLight ? 0xf5f7fa : 0x0f131a); }
++ (UIColor *)surface { return FGCustom ? FGBgSurface : FGHex(FGLight ? 0xffffff : 0x161d27); }
++ (UIColor *)surface2 { return FGCustom ? FGBgSurface2 : FGHex(FGLight ? 0xe8e8ee : 0x1f2835); }
++ (UIColor *)border { return FGCustom ? FGBgBorder : FGHex(FGLight ? 0xd2d2db : 0x2b3646); }
 + (UIColor *)text { return FGHex(FGLight ? 0x14161b : 0xf3f5f8); }
 + (UIColor *)muted { return FGHex(FGLight ? 0x666e7c : 0x96a2b6); }
-+ (UIColor *)accent { return FGHex(FGLight ? 0x765900 : 0xffcc01); }
-+ (UIColor *)accentText { return FGHex(FGLight ? 0xffffff : 0x1a1a1a); }
-+ (UIColor *)accentFill { return FGHex(0xffcc01); }
-+ (UIColor *)accentFillText { return FGHex(0x1a1a1a); }
++ (UIColor *)accent { return FGCustom ? FGAccent : FGHex(FGLight ? 0xff7400 : 0xffcc01); }
++ (UIColor *)accentText { return FGCustom ? (FGLuma(FGAccent) > 0.6 ? FGHex(0x1a1a1a) : FGHex(0xffffff)) : FGHex(FGLight ? 0xffffff : 0x1a1a1a); }
++ (UIColor *)accentFill { return [self accent]; }
++ (UIColor *)accentFillText { return [self accentText]; }
 + (UIColor *)online { return FGHex(FGLight ? 0x16a34a : 0x3ddc84); }
 + (UIColor *)danger { return FGHex(FGLight ? 0xdc2626 : 0xff5c5c); }
 

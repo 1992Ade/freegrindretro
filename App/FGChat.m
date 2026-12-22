@@ -71,7 +71,7 @@ static NSString *const FGState = @"fgState";   // on messages being sent: "sendi
 
 #pragma mark - Chat
 
-@interface FGChatViewController () <UITableViewDataSource, UITableViewDelegate, UITextViewDelegate>
+@interface FGChatViewController () <UITableViewDataSource, UITableViewDelegate, UITextViewDelegate, UIGestureRecognizerDelegate>
 @property (nonatomic, copy) NSString *conversationId;
 @property (nonatomic, copy) NSString *profileId;
 @property (nonatomic, copy) NSString *name;
@@ -94,6 +94,10 @@ static NSString *const FGState = @"fgState";   // on messages being sent: "sendi
 @property (nonatomic, strong) NSMutableDictionary<NSString *, UIImage *> *opened;
 @property (nonatomic, strong) NSMutableSet<NSString *> *opening;
 @property (nonatomic, strong, nullable) NSDictionary *replyingTo;
+@property (nonatomic, strong) UIPanGestureRecognizer *swipe;
+@property (nonatomic, strong, nullable) UITableViewCell *swiped;
+@property (nonatomic, strong) UIImageView *swipeArrow;
+@property (nonatomic) BOOL swipeArmed;
 @property (nonatomic, strong) UIView *replyBar;
 @property (nonatomic, strong) UILabel *replyLabel;
 @property (nonatomic, strong) NSLayoutConstraint *replyHeight;
@@ -167,6 +171,14 @@ static __weak FGChatViewController *FGOpenChat;
 	self.table.estimatedRowHeight = 60;
 	[self.table registerClass:[FGMessageCell class] forCellReuseIdentifier:@"m"];
 	[self.table addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(longPress:)]];
+	// A message pulled to the right is answered, as in Messages and WhatsApp.
+	self.swipe = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(swiped:)];
+	self.swipe.delegate = self;
+	[self.table addGestureRecognizer:self.swipe];
+	self.swipeArrow = [[UIImageView alloc] initWithImage:[[FGIcons named:@"reply"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]];
+	self.swipeArrow.tintColor = [FGTheme muted];
+	self.swipeArrow.frame = CGRectMake(0, 0, 24, 24);
+	self.swipeArrow.alpha = 0;
 	// Two quick taps on a received message react to it.
 	UITapGestureRecognizer *twice = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(doubleTapped:)];
 	twice.numberOfTapsRequired = 2;
@@ -644,6 +656,7 @@ static __weak FGChatViewController *FGOpenChat;
 		[self.table reloadData];
 		[self scrollToBottom:YES];
 		if (![[FGUtil str:message[@"senderId"]] isEqualToString:self.myId]) {
+			[FGSounds play:@"received"];
 			self.theyType = NO;
 			[self reportRead:[FGUtil str:message[@"messageId"]]];
 		}
@@ -664,6 +677,7 @@ static __weak FGChatViewController *FGOpenChat;
 	NSDictionary *quoted = self.replyingTo;
 	if (quoted) shown[@"replyToMessage"] = quoted;
 	[self cancelReply];
+	[FGSounds play:@"sent"];
 	[self.messages addObject:shown];
 	[self.table reloadData];
 	[self scrollToBottom:YES];
@@ -793,6 +807,7 @@ static __weak FGChatViewController *FGOpenChat;
 - (void)attachPhoto {
 	// Grindr's saved chat photos ("private photos"), with an Add tile.
 	FGPrivatePhotosViewController *picker = [FGPrivatePhotosViewController new];
+	picker.conversationId = self.conversationId;
 	__weak typeof(self) me = self;
 	picker.onPick = ^(NSArray<NSDictionary *> *media, BOOL viewOnce) { [me sendPhotos:media viewOnce:viewOnce]; };
 	[self.navigationController pushViewController:picker animated:YES];
@@ -1311,6 +1326,68 @@ static __weak FGChatViewController *FGOpenChat;
 		self.translations[mid] = text;
 		[self.table reloadData];
 	}];
+}
+
+#pragma mark Swipe to reply
+
+// Only a pull to the right, mostly sideways, away from the screen's left edge
+// (that one goes back), on a message that can be answered.
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g {
+	if (g != self.swipe) return YES;
+	CGPoint v = [self.swipe velocityInView:self.table];
+	if (v.x <= 0 || fabs(v.x) < fabs(v.y) * 1.5) return NO;
+	if ([self.swipe locationInView:self.view].x < 30 || self.table.isEditing) return NO;
+	NSIndexPath *ip = [self.table indexPathForRowAtPoint:[self.swipe locationInView:self.table]];
+	if (!ip || ip.row >= (NSInteger)self.messages.count) return NO;
+	NSDictionary *m = self.messages[ip.row];
+	return !m[FGState] && !FGFlag(m[@"unsent"]) && [FGUtil str:m[@"messageId"]].length;
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
+	return NO;
+}
+
+- (void)swiped:(UIPanGestureRecognizer *)g {
+	CGFloat limit = 70;
+	if (g.state == UIGestureRecognizerStateBegan) {
+		NSIndexPath *ip = [self.table indexPathForRowAtPoint:[g locationInView:self.table]];
+		self.swiped = ip ? [self.table cellForRowAtIndexPath:ip] : nil;
+		self.swipeArmed = NO;
+		if (self.swiped) {
+			[self.swiped insertSubview:self.swipeArrow belowSubview:self.swiped.contentView];
+			self.swipeArrow.center = CGPointMake(22, CGRectGetMidY(self.swiped.bounds));
+		}
+		return;
+	}
+	UITableViewCell *cell = self.swiped;
+	if (!cell) return;
+	CGFloat x = MAX(0, [g translationInView:self.table].x);
+	x = x <= limit ? x : limit + (x - limit) * 0.25;   // harder to pull past the point
+	if (g.state == UIGestureRecognizerStateChanged) {
+		cell.contentView.transform = CGAffineTransformMakeTranslation(x, 0);
+		self.swipeArrow.alpha = MIN(1, x / limit);
+		BOOL armed = x >= limit;
+		if (armed != self.swipeArmed) {
+			self.swipeArmed = armed;
+			self.swipeArrow.tintColor = armed ? [FGTheme accent] : [FGTheme muted];
+			if (armed) {
+				if (@available(iOS 10.0, *)) [[UIImpactFeedbackGenerator new] impactOccurred];
+			}
+		}
+		return;
+	}
+	BOOL answer = g.state == UIGestureRecognizerStateEnded && self.swipeArmed;
+	NSIndexPath *ip = [self.table indexPathForCell:cell];
+	self.swiped = nil;
+	self.swipeArmed = NO;
+	[UIView animateWithDuration:0.2 animations:^{
+		cell.contentView.transform = CGAffineTransformIdentity;
+		self.swipeArrow.alpha = 0;
+	} completion:^(BOOL f) {
+		[self.swipeArrow removeFromSuperview];
+		self.swipeArrow.tintColor = [FGTheme muted];
+	}];
+	if (answer && ip && ip.row < (NSInteger)self.messages.count) [self reply:self.messages[ip.row]];
 }
 
 - (void)longPress:(UILongPressGestureRecognizer *)g {

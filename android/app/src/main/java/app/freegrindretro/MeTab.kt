@@ -35,6 +35,19 @@ class MeTab(act: MainActivity) : Tab(act) {
 	private fun build() {
 		section(L("Display"))
 		row(L("Theme"), themeName()) { pickTheme() }
+		if (T.mode() == "custom") {
+			for ((which, title) in listOf("background" to L("Background colour"), "accent" to L("Button colour")))
+				row("    $title", "#%06X · %d %%".format(T.customColor(which) and 0xFFFFFF, ((T.customColor(which) ushr 24) and 0xFF) * 100 / 255), T.customColor(which) or (0xFF shl 24)) {
+					ColorPicker.show(act, title, T.customColor(which)) { c ->
+						T.setCustomColor(which, c)
+						if (T.refresh(act)) act.recreate() else rebuild()
+					}
+				}
+			row("    " + L("Reset the colours"), "", T.accent) {
+				T.setCustomColor("background", null); T.setCustomColor("accent", null)
+				if (T.refresh(act)) act.recreate() else rebuild()
+			}
+		}
 		row(L("Language"), Strings.all.firstOrNull { it.first == Prefs.p.getString("fg.lang", "") }?.second ?: L("System")) { pickLanguage() }
 		row(L("Grid columns"), Lf("%ld columns", maxOf(3, Prefs.p.getInt("fg.grid.columns", 3)))) { pickColumns() }
 		row(L("Units"), if (Prefs.p.getBoolean("fg.imperial", false)) L("Imperial (mi, ft, lb)") else L("Metric (km, cm, kg)")) {
@@ -99,12 +112,13 @@ class MeTab(act: MainActivity) : Tab(act) {
 	private fun themeName() = when (T.mode()) {
 		"light" -> L("Light")
 		"auto" -> L("Automatic (like the phone)")
+		"custom" -> L("Custom")
 		else -> L("Dark")
 	}
 
 	private fun pickTheme() {
-		val modes = if (Build.VERSION.SDK_INT >= 29) listOf("dark", "light", "auto") else listOf("dark", "light")
-		val names = modes.map { mapOf("dark" to L("Dark"), "light" to L("Light"), "auto" to L("Automatic (like the phone)"))[it]!! }
+		val modes = if (Build.VERSION.SDK_INT >= 29) listOf("dark", "light", "auto", "custom") else listOf("dark", "light", "custom")
+		val names = modes.map { mapOf("dark" to L("Dark"), "light" to L("Light"), "auto" to L("Automatic (like the phone)"), "custom" to L("Custom"))[it]!! }
 		act.dialog().setTitle(L("Theme")).setSingleChoiceItems(names.toTypedArray(), modes.indexOf(T.mode())) { d, i ->
 			d.dismiss()
 			Prefs.p.edit().putString("fg.theme", modes[i]).apply()

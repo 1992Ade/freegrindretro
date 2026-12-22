@@ -271,8 +271,11 @@ static __weak FGCallViewController *FGCurrentCall;
 #pragma mark Ringing
 
 - (void)startRinging {
-	NSURL *file = [[NSBundle mainBundle] URLForResource:@"free_grind_message" withExtension:@"caf"];
+	NSString *key = [[NSUserDefaults standardUserDefaults] stringForKey:@"fg.sound.ring"] ?: @"freegrind";
+	NSURL *file = [FGSounds urlFor:key];
 	self.ring = file ? [[AVAudioPlayer alloc] initWithContentsOfURL:file error:nil] : nil;
+	// A ringtone plays on until answered; a short sound comes back every 2.6 s.
+	if (self.ring.duration > 2.6) self.ring.numberOfLoops = -1;
 	[self ringOnce];
 }
 

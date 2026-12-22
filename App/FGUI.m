@@ -570,7 +570,7 @@ static UIView *FGLockCover;
 }
 
 - (void)load {
-	[FGAPI drawer:^(id json, NSInteger s, NSError *e) {
+	FGJSONBlock loaded = ^(id json, NSInteger s, NSError *e) {
 		NSArray *list = [json isKindOfClass:[NSArray class]] ? json : [FGUtil value:json path:@"media"];
 		NSMutableArray *images = [NSMutableArray array];
 		for (NSDictionary *m in FGDicts(list)) {
@@ -579,7 +579,10 @@ static UIView *FGLockCover;
 		self.media = images;
 		if (e) [FGUtil alert:self title:L(@"Could not load your photos") message:e.localizedDescription];
 		[self.collectionView reloadData];
-	}];
+	};
+	// The whole drawer knows nothing of conversations: from a chat, its own list.
+	if (self.conversationId.length) [FGAPI drawerFor:self.conversationId completion:loaded];
+	else [FGAPI drawer:loaded];
 }
 
 // Item 0 is the "add" tile.
@@ -811,7 +814,38 @@ static UIView *FGLockCover;
 
 #pragma mark - Display settings
 
+// iOS 14 and later: Apple's own colour picker (grid, spectrum, sliders, eyedropper).
+// It is found by name, so the app still starts on iOS 12, which keeps ours.
+@interface FGDisplaySettingsViewController () <UIColorPickerViewControllerDelegate>
+@property (nonatomic, copy) void (^colorDone)(UIColor *color);
+@end
+
 @implementation FGDisplaySettingsViewController
+
+- (void)pickColor:(NSString *)title color:(UIColor *)color done:(void (^)(UIColor *))done {
+	Class system = NSClassFromString(@"UIColorPickerViewController");
+	if (!system) {
+		[self.navigationController pushViewController:[[FGColorPickerViewController alloc] initWithTitle:title color:color done:done] animated:YES];
+		return;
+	}
+	UIViewController *picker = [system new];
+	[picker setValue:color forKey:@"selectedColor"];
+	[picker setValue:@YES forKey:@"supportsAlpha"];
+	[picker setValue:self forKey:@"delegate"];
+	picker.title = title;
+	self.colorDone = done;
+	[self presentViewController:picker animated:YES completion:nil];
+}
+
+// Applied once the picker closes: the screens are rebuilt in the new colours.
+- (void)colorPickerViewControllerDidFinish:(UIViewController *)picker {
+	void (^done)(UIColor *) = self.colorDone;
+	self.colorDone = nil;
+	UIColor *color = [picker valueForKey:@"selectedColor"];
+	if (!done || !color) return;
+	if (picker.presentingViewController) [picker dismissViewControllerAnimated:YES completion:^{ done(color); }];
+	else done(color);
+}
 
 - (void)viewDidLoad {
 	[super viewDidLoad];
@@ -821,13 +855,30 @@ static UIView *FGLockCover;
 
 // Section 0: the palette; then units, grid columns, chat.
 - (NSArray<NSString *> *)themes {
-	if (@available(iOS 13.0, *)) return @[@"dark", @"light", @"auto"];
-	return @[@"dark", @"light"];
+	if (@available(iOS 13.0, *)) return @[@"dark", @"light", @"auto", @"custom"];
+	return @[@"dark", @"light", @"custom"];
+}
+
+// With "Custom": its two colours and a reset, under the palettes.
+- (NSArray<NSString *> *)customRows { return [[FGTheme mode] isEqualToString:@"custom"] ? @[@"background", @"accent", @"reset"] : @[]; }
+
+// A round sample of the colour, on a checkerboard so that transparency shows.
+- (UIView *)swatch:(UIColor *)color {
+	UIView *v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 30, 30)];
+	v.layer.cornerRadius = 15;
+	v.layer.masksToBounds = YES;
+	v.layer.borderWidth = 1;
+	v.layer.borderColor = [FGTheme border].CGColor;
+	v.backgroundColor = [UIColor colorWithPatternImage:[FGColorPickerViewController checker]];
+	UIView *fill = [[UIView alloc] initWithFrame:v.bounds];
+	fill.backgroundColor = color;
+	[v addSubview:fill];
+	return v;
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 4; }
 
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return section == 0 ? self.themes.count : section == 1 ? 2 : 3; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return section == 0 ? self.themes.count + self.customRows.count : section == 1 ? 2 : 3; }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
 	return L((@[@"Theme", @"Units", @"Grid columns", @"Chat"][section]));
@@ -839,9 +890,15 @@ static UIView *FGLockCover;
 	cell.textLabel.textColor = [FGTheme text];
 	cell.tintColor = [FGTheme accent];
 	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
-	if (indexPath.section == 0) {
+	if (indexPath.section == 0 && indexPath.row >= (NSInteger)self.themes.count) {
+		NSString *row = self.customRows[indexPath.row - self.themes.count];
+		cell.textLabel.text = L((@{@"background": @"Background colour", @"accent": @"Button colour", @"reset": @"Reset the colours"}[row]));
+		cell.indentationLevel = 1;
+		if ([row isEqualToString:@"reset"]) cell.textLabel.textColor = [FGTheme accent];
+		else cell.accessoryView = [self swatch:[FGTheme customColor:row]];
+	} else if (indexPath.section == 0) {
 		NSString *mode = self.themes[indexPath.row];
-		cell.textLabel.text = L((@{@"dark": @"Dark", @"light": @"Light", @"auto": @"Automatic (like the iPhone)"}[mode]));
+		cell.textLabel.text = L((@{@"dark": @"Dark", @"light": @"Light", @"auto": @"Automatic (like the iPhone)", @"custom": @"Custom"}[mode]));
 		cell.accessoryType = [mode isEqualToString:[FGTheme mode]] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
 	} else if (indexPath.section == 1) {
 		BOOL imperial = [d boolForKey:@"fg.imperial"];
@@ -865,6 +922,7 @@ static UIView *FGLockCover;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+	if (section == 0 && self.customRows.count) return L(@"The background's transparency lets black show through. Text, cards and borders follow the background: dark text on a light colour, light text on a dark one.");
 	return section == 3 ? L(@"GIF search off: the button is hidden and the app never contacts GIPHY.") : nil;
 }
 
@@ -875,13 +933,259 @@ static UIView *FGLockCover;
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
 	[tableView deselectRowAtIndexPath:indexPath animated:YES];
 	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+	FGAppDelegate *app = (FGAppDelegate *)[UIApplication sharedApplication].delegate;
+	if (indexPath.section == 0 && indexPath.row >= (NSInteger)self.themes.count) {
+		NSString *row = self.customRows[indexPath.row - self.themes.count];
+		if ([row isEqualToString:@"reset"]) {
+			[FGTheme setCustomColor:nil for:@"background"];
+			[FGTheme setCustomColor:nil for:@"accent"];
+			if ([FGTheme refresh]) [app themeChanged:YES];
+			return;
+		}
+		NSString *title = [row isEqualToString:@"background"] ? L(@"Background colour") : L(@"Button colour");
+		[self pickColor:title color:[FGTheme customColor:row] done:^(UIColor *color) {
+			[FGTheme setCustomColor:color for:row];
+			if ([FGTheme refresh]) [app themeChanged:YES];
+		}];
+		return;
+	}
 	if (indexPath.section == 0) {
 		[FGTheme setMode:self.themes[indexPath.row]];
-		if ([FGTheme refresh]) { [(FGAppDelegate *)[UIApplication sharedApplication].delegate themeChanged:YES]; return; }
+		if ([FGTheme refresh]) { [app themeChanged:YES]; return; }
 	}
 	else if (indexPath.section == 1) [d setBool:indexPath.row == 1 forKey:@"fg.imperial"];
 	else if (indexPath.section == 2) [d setInteger:indexPath.row + 3 forKey:@"fg.grid.columns"];
 	[tableView reloadData];
+}
+
+@end
+
+#pragma mark - Colour picker
+
+@interface FGColorPickerViewController () <UITextFieldDelegate>
+@property (nonatomic, copy) void (^done)(UIColor *color);
+@property (nonatomic) CGFloat hue, saturation, brightness, alpha;
+@property (nonatomic, strong) UIView *preview;
+@property (nonatomic, strong) UIStackView *stack;
+@property (nonatomic, strong) NSArray<UISlider *> *sliders;
+@property (nonatomic, strong) NSArray<UILabel *> *values;
+@property (nonatomic, strong) UITextField *hex;
+@end
+
+@implementation FGColorPickerViewController
+
+- (instancetype)initWithTitle:(NSString *)title color:(UIColor *)color done:(void (^)(UIColor *))done {
+	if ((self = [super init])) {
+		self.title = title;
+		_done = [done copy];
+		CGFloat h = 0, s = 0, b = 0, a = 1;
+		if (![color getHue:&h saturation:&s brightness:&b alpha:&a]) { CGFloat w = 0; [color getWhite:&w alpha:&a]; b = w; }
+		_hue = h; _saturation = s; _brightness = b; _alpha = a;
+	}
+	return self;
+}
+
+- (UIColor *)color { return [UIColor colorWithHue:self.hue saturation:self.saturation brightness:self.brightness alpha:self.alpha]; }
+
+// Grey and white squares, seen through a transparent colour.
++ (UIImage *)checker {
+	static UIImage *image;
+	if (!image) {
+		UIGraphicsBeginImageContextWithOptions(CGSizeMake(16, 16), YES, 0);
+		[[UIColor colorWithWhite:0.92 alpha:1] setFill]; UIRectFill(CGRectMake(0, 0, 16, 16));
+		[[UIColor colorWithWhite:0.7 alpha:1] setFill]; UIRectFill(CGRectMake(0, 0, 8, 8)); UIRectFill(CGRectMake(8, 8, 8, 8));
+		image = UIGraphicsGetImageFromCurrentImageContext();
+		UIGraphicsEndImageContext();
+	}
+	return image;
+}
+
+// The slider track drawn as the colours it goes through.
+- (UIImage *)track:(NSArray<UIColor *> *)colors {
+	CGSize size = CGSizeMake(240, 6);
+	UIGraphicsBeginImageContextWithOptions(size, NO, 0);
+	CGContextRef ctx = UIGraphicsGetCurrentContext();
+	[[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, size.width, size.height) cornerRadius:3] addClip];
+	[[UIColor colorWithPatternImage:[FGColorPickerViewController checker]] setFill];
+	UIRectFill(CGRectMake(0, 0, size.width, size.height));
+	NSMutableArray *cg = [NSMutableArray array];
+	for (UIColor *c in colors) [cg addObject:(__bridge id)c.CGColor];
+	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+	CGGradientRef gradient = CGGradientCreateWithColors(space, (__bridge CFArrayRef)cg, NULL);
+	CGContextDrawLinearGradient(ctx, gradient, CGPointZero, CGPointMake(size.width, 0), 0);
+	CGGradientRelease(gradient);
+	CGColorSpaceRelease(space);
+	UIImage *image = [UIGraphicsGetImageFromCurrentImageContext() resizableImageWithCapInsets:UIEdgeInsetsMake(0, 3, 0, 3) resizingMode:UIImageResizingModeStretch];
+	UIGraphicsEndImageContext();
+	return image;
+}
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.view.backgroundColor = [FGTheme background];
+	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:L(@"Done") style:UIBarButtonItemStyleDone target:self action:@selector(finish)];
+
+	UIScrollView *scroll = [UIScrollView new];
+	scroll.translatesAutoresizingMaskIntoConstraints = NO;
+	scroll.alwaysBounceVertical = YES;
+	scroll.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+	[self.view addSubview:scroll];
+	self.stack = [UIStackView new];
+	self.stack.axis = UILayoutConstraintAxisVertical;
+	self.stack.spacing = 14;
+	self.stack.translatesAutoresizingMaskIntoConstraints = NO;
+	[scroll addSubview:self.stack];
+	[NSLayoutConstraint activateConstraints:@[
+		[scroll.topAnchor constraintEqualToAnchor:self.view.topAnchor], [scroll.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+		[scroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor], [scroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+		[self.stack.topAnchor constraintEqualToAnchor:scroll.topAnchor constant:16], [self.stack.bottomAnchor constraintEqualToAnchor:scroll.bottomAnchor constant:-24],
+		[self.stack.leadingAnchor constraintEqualToAnchor:scroll.leadingAnchor constant:16], [self.stack.widthAnchor constraintEqualToAnchor:scroll.widthAnchor constant:-32]]];
+
+	// The sample: the colour on a checkerboard, with a button-like text on it.
+	UIView *frame = [UIView new];
+	frame.backgroundColor = [UIColor colorWithPatternImage:[FGColorPickerViewController checker]];
+	frame.layer.cornerRadius = 14;
+	frame.layer.masksToBounds = YES;
+	frame.layer.borderWidth = 1;
+	frame.layer.borderColor = [FGTheme border].CGColor;
+	[frame.heightAnchor constraintEqualToConstant:90].active = YES;
+	self.preview = [UIView new];
+	self.preview.translatesAutoresizingMaskIntoConstraints = NO;
+	[frame addSubview:self.preview];
+	[NSLayoutConstraint activateConstraints:@[[self.preview.topAnchor constraintEqualToAnchor:frame.topAnchor], [self.preview.bottomAnchor constraintEqualToAnchor:frame.bottomAnchor],
+		[self.preview.leadingAnchor constraintEqualToAnchor:frame.leadingAnchor], [self.preview.trailingAnchor constraintEqualToAnchor:frame.trailingAnchor]]];
+	[self.stack addArrangedSubview:frame];
+
+	// Ready-made colours.
+	NSArray<NSNumber *> *presets = @[@0xffcc01, @0xff7400, @0xff3b30, @0xff2d92, @0xaf52de, @0x5856d6, @0x007aff, @0x32ade6, @0x34c759, @0x00c7be,
+		@0x0f131a, @0x1c1c1e, @0x2c2c2e, @0x3a3a3c, @0x8e8e93, @0xd1d1d6, @0xf5f7fa, @0xffffff, @0x1a2a3a, @0x2a1a2e];
+	UIStackView *grid = [UIStackView new];
+	grid.axis = UILayoutConstraintAxisVertical;
+	grid.spacing = 10;
+	for (NSUInteger row = 0; row < presets.count / 10; row++) {
+		UIStackView *line = [UIStackView new];
+		line.distribution = UIStackViewDistributionFillEqually;
+		line.spacing = 8;
+		for (NSUInteger i = row * 10; i < row * 10 + 10; i++) {
+			uint32_t v = presets[i].unsignedIntValue;
+			UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+			b.backgroundColor = [UIColor colorWithRed:((v >> 16) & 0xFF) / 255.0 green:((v >> 8) & 0xFF) / 255.0 blue:(v & 0xFF) / 255.0 alpha:1];
+			b.layer.cornerRadius = 6;
+			b.layer.borderWidth = 1;
+			b.layer.borderColor = [FGTheme border].CGColor;
+			b.tag = v;
+			[b.heightAnchor constraintEqualToAnchor:b.widthAnchor].active = YES;
+			[b addTarget:self action:@selector(preset:) forControlEvents:UIControlEventTouchUpInside];
+			[line addArrangedSubview:b];
+		}
+		[grid addArrangedSubview:line];
+	}
+	[self.stack addArrangedSubview:grid];
+
+	NSMutableArray *sliders = [NSMutableArray array], *values = [NSMutableArray array];
+	for (NSString *name in @[@"Hue", @"Saturation", @"Brightness", @"Opacity"]) {
+		UILabel *l = [FGTheme label:15 weight:UIFontWeightMedium color:[FGTheme text]];
+		l.text = L(name);
+		UILabel *v = [FGTheme label:15 weight:UIFontWeightRegular color:[FGTheme muted]];
+		v.textAlignment = NSTextAlignmentRight;
+		v.font = [UIFont monospacedDigitSystemFontOfSize:15 weight:UIFontWeightRegular];
+		UIStackView *head = [[UIStackView alloc] initWithArrangedSubviews:@[l, v]];
+		UISlider *s = [UISlider new];
+		s.tag = sliders.count;
+		[s addTarget:self action:@selector(slid:) forControlEvents:UIControlEventValueChanged];
+		UIStackView *group = [[UIStackView alloc] initWithArrangedSubviews:@[head, s]];
+		group.axis = UILayoutConstraintAxisVertical;
+		group.spacing = 4;
+		[self.stack addArrangedSubview:group];
+		[sliders addObject:s];
+		[values addObject:v];
+	}
+	self.sliders = sliders;
+	self.values = values;
+
+	UILabel *hexLabel = [FGTheme label:15 weight:UIFontWeightMedium color:[FGTheme text]];
+	hexLabel.text = L(@"Code (hex)");
+	self.hex = [FGTheme field:@"#RRGGBB"];
+	self.hex.delegate = self;
+	self.hex.returnKeyType = UIReturnKeyDone;
+	self.hex.font = [UIFont monospacedDigitSystemFontOfSize:16 weight:UIFontWeightRegular];
+	[self.hex addTarget:self action:@selector(typed) forControlEvents:UIControlEventEditingChanged];
+	UIStackView *hexGroup = [[UIStackView alloc] initWithArrangedSubviews:@[hexLabel, self.hex]];
+	hexGroup.axis = UILayoutConstraintAxisVertical;
+	hexGroup.spacing = 6;
+	[self.stack addArrangedSubview:hexGroup];
+	[self update:YES];
+}
+
+- (NSString *)hexText {
+	CGFloat r = 0, g = 0, b = 0, a = 1;
+	[self.color getRed:&r green:&g blue:&b alpha:&a];
+	NSString *t = [NSString stringWithFormat:@"#%02X%02X%02X", (int)lround(r * 255), (int)lround(g * 255), (int)lround(b * 255)];
+	return a < 0.999 ? [t stringByAppendingFormat:@"%02X", (int)lround(a * 255)] : t;
+}
+
+- (void)update:(BOOL)hexToo {
+	UIColor *c = self.color;
+	self.preview.backgroundColor = c;
+	CGFloat v[4] = {self.hue, self.saturation, self.brightness, self.alpha};
+	for (NSUInteger i = 0; i < 4; i++) {
+		self.sliders[i].value = v[i];
+		self.values[i].text = i == 0 ? [NSString stringWithFormat:@"%.0f°", self.hue * 360] : [NSString stringWithFormat:@"%.0f %%", v[i] * 100];
+	}
+	NSMutableArray *hues = [NSMutableArray array];
+	for (int i = 0; i <= 6; i++) [hues addObject:[UIColor colorWithHue:i / 6.0 saturation:MAX(self.saturation, 0.6) brightness:MAX(self.brightness, 0.6) alpha:1]];
+	NSArray *tracks = @[hues,
+		@[[UIColor colorWithHue:self.hue saturation:0 brightness:self.brightness alpha:1], [UIColor colorWithHue:self.hue saturation:1 brightness:self.brightness alpha:1]],
+		@[[UIColor blackColor], [UIColor colorWithHue:self.hue saturation:self.saturation brightness:1 alpha:1]],
+		@[[UIColor colorWithHue:self.hue saturation:self.saturation brightness:self.brightness alpha:0], [UIColor colorWithHue:self.hue saturation:self.saturation brightness:self.brightness alpha:1]]];
+	for (NSUInteger i = 0; i < 4; i++) {
+		UIImage *t = [self track:tracks[i]];
+		[self.sliders[i] setMinimumTrackImage:t forState:UIControlStateNormal];
+		[self.sliders[i] setMaximumTrackImage:t forState:UIControlStateNormal];
+	}
+	if (hexToo) self.hex.text = self.hexText;
+}
+
+- (void)slid:(UISlider *)s {
+	if (s.tag == 0) self.hue = s.value;
+	else if (s.tag == 1) self.saturation = s.value;
+	else if (s.tag == 2) self.brightness = s.value;
+	else self.alpha = s.value;
+	[self update:YES];
+}
+
+- (void)preset:(UIButton *)b {
+	CGFloat a = self.alpha, h = 0, s = 0, v = 0, x = 0;
+	[b.backgroundColor getHue:&h saturation:&s brightness:&v alpha:&x];
+	if (s > 0.01) self.hue = h;   // a grey keeps the hue the sliders had
+	self.saturation = s; self.brightness = v; self.alpha = a;
+	[self update:YES];
+}
+
+// #RGB, #RRGGBB or #RRGGBBAA.
+- (void)typed {
+	NSString *t = [[self.hex.text stringByReplacingOccurrencesOfString:@"#" withString:@""] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+	if (t.length == 3) t = [NSString stringWithFormat:@"%C%C%C%C%C%C", [t characterAtIndex:0], [t characterAtIndex:0], [t characterAtIndex:1], [t characterAtIndex:1], [t characterAtIndex:2], [t characterAtIndex:2]];
+	unsigned int v = 0;
+	NSScanner *scan = [NSScanner scannerWithString:t];
+	if ((t.length != 6 && t.length != 8) || ![scan scanHexInt:&v] || !scan.isAtEnd) return;
+	CGFloat a = self.alpha;
+	if (t.length == 8) { a = (v & 0xFF) / 255.0; v >>= 8; }
+	UIColor *c = [UIColor colorWithRed:((v >> 16) & 0xFF) / 255.0 green:((v >> 8) & 0xFF) / 255.0 blue:(v & 0xFF) / 255.0 alpha:1];
+	CGFloat h = 0, s = 0, b = 0, x = 0;
+	[c getHue:&h saturation:&s brightness:&b alpha:&x];
+	if (s > 0.01) self.hue = h;
+	self.saturation = s; self.brightness = b; self.alpha = a;
+	[self update:NO];
+}
+
+- (BOOL)textFieldShouldReturn:(UITextField *)textField { [textField resignFirstResponder]; return NO; }
+
+- (void)finish {
+	[self.view endEditing:YES];
+	UIColor *c = self.color;
+	[self.navigationController popViewControllerAnimated:NO];
+	self.done(c);
 }
 
 @end

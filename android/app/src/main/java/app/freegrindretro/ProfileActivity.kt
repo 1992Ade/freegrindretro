@@ -71,9 +71,11 @@ class ProfileActivity : Screen() {
 		val age = p.num("age").toInt()
 		info.addView(label(if (age > 0 && p.flag("showAge")) "$name, $age" else name, 22f, T.text, true))
 		val facts = ArrayList<String>()
-		if (People.isOnline(p)) facts.add(L("Online")) else if (p.num("lastSeen") > 0) facts.add(People.ago(p.num("lastSeen")))
+		val seen = maxOf(p.num("seen"), p.num("lastOnline"))
+		if (People.isOnline(p)) facts.add(L("Online")) else if (seen > 0) facts.add(Lf("Seen %@ ago", People.ago(seen)))
 		if (p.has("distance")) facts.add(People.distance(p.num("distance")))
 		if (People.rightNowIn(p) == true) facts.add(L("Right Now active"))
+		if (p.flag("isNew")) facts.add(L("Joined recently"))
 		if (facts.isNotEmpty()) info.addView(label(facts.joinToString(" · "), 14f, T.muted).apply { setPadding(0, dp(4), 0, 0) })
 		val about = p.str("aboutMe")
 		if (about.isNotEmpty()) info.addView(label(about, 15f, T.text).apply { setPadding(0, dp(12), 0, 0) })
@@ -82,6 +84,10 @@ class ProfileActivity : Screen() {
 			line.addView(label(field, 14f, T.muted), LinearLayout.LayoutParams(dp(130), WRAP))
 			line.addView(label(value, 14f, T.text), LinearLayout.LayoutParams(0, WRAP, 1f))
 			info.addView(line)
+		}
+		People.createdEstimate(id)?.let { ms ->
+			val month = java.text.SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(java.util.Locale(Strings.code), "MMMMy"), java.util.Locale(Strings.code)).format(java.util.Date(ms))
+			info.addView(label(Lf("Account created around %@ (estimate)", month), 13f, T.muted).apply { setPadding(0, dp(14), 0, 0) })
 		}
 		column.addView(info)
 	}

@@ -455,6 +455,48 @@
 		os, (long)v.majorVersion, (long)v.minorVersion];
 }
 
+// The browser the page is told about. By default this iPhone's own Safari; the
+// person can pick a more recent one in the Facebook bar, to try.
++ (NSArray<NSArray<NSString *> *> *)browsers {
+	NSString *safari = @"Mozilla/5.0 (iPhone; CPU iPhone OS %@ like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/%@ Mobile/15E148 Safari/604.1";
+	return @[
+		@[@"Safari 15.8 (iOS 15)", [NSString stringWithFormat:safari, @"15_8", @"15.6"]],
+		@[@"Safari 16.7 (iOS 16)", [NSString stringWithFormat:safari, @"16_7", @"16.6"]],
+		@[@"Safari 17.6 (iOS 17)", [NSString stringWithFormat:safari, @"17_6", @"17.6"]],
+		@[@"Safari 18.6 (iOS 18)", [NSString stringWithFormat:safari, @"18_6", @"18.6"]],
+		@[@"Chrome 131 (iOS 17)", @"Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.6778.73 Mobile/15E148 Safari/604.1"],
+		@[@"Firefox 133 (iOS 17)", @"Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/133.0 Mobile/15E148 Safari/605.1.15"]];
+}
+
+- (NSString *)userAgent {
+	NSString *chosen = [[NSUserDefaults standardUserDefaults] stringForKey:@"fg.web.browser"];
+	for (NSArray *b in [FGWebAuthViewController browsers]) if ([b[0] isEqualToString:chosen]) return b[1];
+	return [self iphoneSafariUA];
+}
+
+- (void)pickBrowser {
+	NSString *chosen = [[NSUserDefaults standardUserDefaults] stringForKey:@"fg.web.browser"];
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Browser version")
+		message:L(@"To try: the page is told this browser. Facebook may then ask for a security check.") preferredStyle:UIAlertControllerStyleActionSheet];
+	NSMutableArray *names = [NSMutableArray arrayWithObject:L(@"This iPhone (default)")];
+	for (NSArray *b in [FGWebAuthViewController browsers]) [names addObject:b[0]];
+	for (NSUInteger i = 0; i < names.count; i++) {
+		BOOL on = i == 0 ? !chosen.length : [names[i] isEqualToString:chosen];
+		NSString *name = names[i];
+		[a addAction:[UIAlertAction actionWithTitle:on ? [@"✓ " stringByAppendingString:name] : name style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+			if (i == 0) [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"fg.web.browser"];
+			else [[NSUserDefaults standardUserDefaults] setObject:name forKey:@"fg.web.browser"];
+			[FGJournal record:@"page" payload:@{@"provider": self.provider, @"browser": i == 0 ? @"default" : name}];
+			self.web.customUserAgent = [self userAgent];
+			[self.web loadRequest:[NSURLRequest requestWithURL:self.startURL]];
+		}]];
+	}
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+	a.popoverPresentationController.sourceView = self.view;
+	a.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMaxY(self.view.bounds) - 40, 1, 1);
+	[self presentViewController:a animated:YES completion:nil];
+}
+
 - (NSString *)resource:(NSString *)name ext:(NSString *)ext {
 	NSString *path = [[NSBundle mainBundle] pathForResource:name ofType:ext];
 	return path ? [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil] : nil;
@@ -539,7 +581,7 @@
 	self.web.UIDelegate = self;
 	self.web.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
 	self.web.navigationDelegate = self;
-	self.web.customUserAgent = [self iphoneSafariUA];
+	self.web.customUserAgent = [self userAgent];
 	[self.view addSubview:self.web];
 	self.startURL = start;
 	if (self.oldWebKit && [self.provider isEqualToString:@"facebook"]) [self addCookieBar];
@@ -641,7 +683,7 @@
 	};
 	UIStackView *rows = [[UIStackView alloc] initWithArrangedSubviews:@[
 		row(@[button(L(@"Refuse cookies"), @selector(refuseCookies)), button(L(@"Accept"), @selector(acceptCookies))]),
-		row(@[button(L(@"Hide the notice"), @selector(hideNotice))])]];
+		row(@[button(L(@"Hide the notice"), @selector(hideNotice)), button(L(@"Browser version"), @selector(pickBrowser))])]];
 	rows.translatesAutoresizingMaskIntoConstraints = NO;
 	rows.axis = UILayoutConstraintAxisVertical;
 	rows.distribution = UIStackViewDistributionFillEqually;

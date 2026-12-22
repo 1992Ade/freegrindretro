@@ -299,6 +299,11 @@ static NSString *FGQuery(NSDictionary *params) {
 
 + (void)drawer:(FGJSONBlock)completion { FGReq(@"GET", @"/v4/chat/media/drawer", nil, completion); }
 
++ (void)drawerFor:(NSString *)conversationId completion:(FGJSONBlock)completion {
+	NSString *cid = [conversationId stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLPathAllowedCharacterSet]];
+	FGReq(@"GET", [NSString stringWithFormat:@"/v4/chat/media/drawer/%@", cid], nil, completion);
+}
+
 + (void)saveToDrawer:(NSNumber *)mediaId completion:(FGJSONBlock)completion {
 	FGReq(@"PUT", [NSString stringWithFormat:@"/v4/chat/media/drawer/%@", mediaId], nil, completion);
 }
@@ -780,8 +785,7 @@ static NSString *FGQuery(NSDictionary *params) {
 
 + (void)inAppAlert {
 	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
-	NSString *sound = [d stringForKey:@"fg.sound"] ?: @"";
-	if (![d boolForKey:@"fg.inapp.sound.off"] && ![sound isEqualToString:@"none"]) AudioServicesPlaySystemSound([self systemSound:sound]);
+	[FGSounds play:@"received"];
 	if (![d boolForKey:@"fg.inapp.vibration.off"]) AudioServicesPlaySystemSound(kSystemSoundID_Vibrate);
 }
 
@@ -891,6 +895,76 @@ static NSString *FGQuery(NSDictionary *params) {
 		}];
 		completion(fresh ? UIBackgroundFetchResultNewData : UIBackgroundFetchResultNoData);
 	}];
+}
+
+@end
+
+
+#pragma mark - Sounds
+
+@implementation FGSounds
+
+static NSString *const FGUISounds = @"/System/Library/Audio/UISounds";
+
+// iOS's sounds, by file: listed only when this iPhone has them.
++ (NSArray<NSArray<NSString *> *> *)system {
+	return @[@[@"SentMessage.caf", @"Message sent"], @[@"ReceivedMessage.caf", @"Message received"], @[@"sms-received1.caf", @"Tri-tone"],
+		@[@"sms-received2.caf", @"Chime"], @[@"sms-received3.caf", @"Glass"], @[@"sms-received4.caf", @"Horn"], @[@"sms-received5.caf", @"Bell"],
+		@[@"sms-received6.caf", @"Electronic"], @[@"new-mail.caf", @"New mail"], @[@"mail-sent.caf", @"Mail sent"], @[@"Tink.caf", @"Tink"],
+		@[@"Tock.caf", @"Tock"], @[@"short_low_high.caf", @"Pop"], @[@"photoShutter.caf", @"Shutter"]];
+}
+
++ (NSString *)defaultFor:(NSString *)role {
+	if ([role isEqualToString:@"sent"]) return @"SentMessage.caf";
+	if ([role isEqualToString:@"received"]) return @"ReceivedMessage.caf";
+	return @"freegrind";
+}
+
++ (NSArray<NSArray<NSString *> *> *)choicesFor:(NSString *)role {
+	NSMutableArray *list = [NSMutableArray arrayWithObject:@[@"none", @"None"]];
+	NSFileManager *fm = [NSFileManager defaultManager];
+	if ([role isEqualToString:@"ring"]) {
+		// The ringtones of the iPhone, when the system lets the app read them.
+		NSArray *tones = [[fm contentsOfDirectoryAtPath:@"/Library/Ringtones" error:nil] sortedArrayUsingSelector:@selector(localizedStandardCompare:)];
+		for (NSString *f in tones) if ([f.pathExtension isEqualToString:@"m4r"]) [list addObject:@[[@"/Library/Ringtones/" stringByAppendingString:f], f.stringByDeletingPathExtension]];
+	}
+	[list addObject:@[@"freegrind", @"Free Grind"]];
+	for (NSArray *s in [self system]) if ([fm fileExistsAtPath:[FGUISounds stringByAppendingPathComponent:s[0]]]) [list addObject:s];
+	return list;
+}
+
++ (NSString *)keyFor:(NSString *)role {
+	return [[NSUserDefaults standardUserDefaults] stringForKey:[@"fg.sound." stringByAppendingString:role]] ?: [self defaultFor:role];
+}
+
++ (NSString *)nameFor:(NSString *)role {
+	NSString *key = [self keyFor:role];
+	for (NSArray *c in [self choicesFor:role]) if ([c[0] isEqualToString:key]) return L(c[1]);
+	return L(@"None");
+}
+
++ (void)choose:(NSString *)key for:(NSString *)role { [[NSUserDefaults standardUserDefaults] setObject:key forKey:[@"fg.sound." stringByAppendingString:role]]; }
+
++ (NSURL *)urlFor:(NSString *)key {
+	if ([key isEqualToString:@"none"] || !key.length) return nil;
+	if ([key isEqualToString:@"freegrind"]) return [[NSBundle mainBundle] URLForResource:@"free_grind_message" withExtension:@"caf"];
+	NSString *path = [key hasPrefix:@"/"] ? key : [FGUISounds stringByAppendingPathComponent:key];
+	return [[NSFileManager defaultManager] fileExistsAtPath:path] ? [NSURL fileURLWithPath:path] : nil;
+}
+
++ (void)preview:(NSString *)key {
+	static NSMutableDictionary<NSString *, NSNumber *> *made;
+	if (!made) made = [NSMutableDictionary dictionary];
+	NSURL *url = [self urlFor:key];
+	if (!url) return;
+	SystemSoundID sound = (SystemSoundID)made[key].unsignedIntValue;
+	if (!sound && AudioServicesCreateSystemSoundID((__bridge CFURLRef)url, &sound) == noErr) made[key] = @(sound);
+	if (sound) AudioServicesPlaySystemSound(sound);
+}
+
++ (void)play:(NSString *)role {
+	if ([[NSUserDefaults standardUserDefaults] boolForKey:@"fg.inapp.sound.off"]) return;
+	[self preview:[self keyFor:role]];
 }
 
 @end

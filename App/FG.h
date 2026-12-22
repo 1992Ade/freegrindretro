@@ -27,7 +27,11 @@ extern NSString *const FGAlbumsChangedNotification;   // a shared album expired,
 
 @interface FGTheme : NSObject
 // Two palettes: dark (yellow) and light (orange). "auto" follows iOS 13+.
-+ (NSString *)mode;                   // dark, light, auto
+// "custom": a background and a button colour chosen by the person; the rest
+// (cards, borders, text) is worked out from them.
++ (NSString *)mode;                   // dark, light, auto, custom
++ (UIColor *)customColor:(NSString *)which;          // background, accent
++ (void)setCustomColor:(nullable UIColor *)color for:(NSString *)which;   // nil: back to the default
 + (void)setMode:(NSString *)mode;
 + (BOOL)refresh;                      // works out the palette again; YES if it changed
 + (BOOL)light;
@@ -41,7 +45,7 @@ extern NSString *const FGAlbumsChangedNotification;   // a shared album expired,
 + (UIColor *)muted;
 + (UIColor *)accent;
 + (UIColor *)accentText;
-+ (UIColor *)accentFill;       // yellow of the big buttons, in both palettes
++ (UIColor *)accentFill;       // big buttons
 + (UIColor *)accentFillText;
 + (UIColor *)online;
 + (UIColor *)danger;
@@ -50,6 +54,12 @@ extern NSString *const FGAlbumsChangedNotification;   // a shared album expired,
 + (UIButton *)secondaryButton:(NSString *)title;
 + (UITextField *)field:(NSString *)placeholder;
 + (UILabel *)label:(CGFloat)size weight:(UIFontWeight)weight color:(UIColor *)color;
+@end
+
+// Hue, saturation, brightness and opacity sliders, swatches and a hex field.
+@interface FGColorPickerViewController : UIViewController
+- (instancetype)initWithTitle:(NSString *)title color:(UIColor *)color done:(void (^)(UIColor *color))done;
++ (UIImage *)checker;
 @end
 
 #pragma mark - Utilities
@@ -152,6 +162,8 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 
 // What the lists do not all say about a person, learnt from the others.
 @interface FGPeople : NSObject
+// When an account was made, guessed from its number (ids grow with time). nil if unknown.
++ (nullable NSDate *)createdEstimate:(NSString *)profileId;
 + (void)learn:(NSArray<NSDictionary *> *)profiles;
 + (BOOL)visiting:(NSString *)profileId;
 + (BOOL)favorite:(NSString *)profileId;
@@ -249,6 +261,7 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 + (void)inboxPage:(NSInteger)page filters:(nullable NSDictionary *)filters completion:(FGJSONBlock)completion;
 + (void)profiles:(NSArray *)profileIds completion:(FGJSONBlock)completion;
 + (void)drawer:(FGJSONBlock)completion;
++ (void)drawerFor:(NSString *)conversationId completion:(FGJSONBlock)completion;   // "used": sent in this conversation
 + (void)saveToDrawer:(NSNumber *)mediaId completion:(FGJSONBlock)completion;
 + (void)deleteFromDrawer:(NSNumber *)mediaId completion:(FGJSONBlock)completion;
 + (void)hidden:(FGJSONBlock)completion;
@@ -471,6 +484,8 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 // In picker mode, tapping a photo sends it in the chat.
 @interface FGPrivatePhotosViewController : UICollectionViewController
 @property (nonatomic, copy, nullable) void (^onPick)(NSArray<NSDictionary *> *media, BOOL viewOnce);
+// From a chat: that conversation's drawer, where Grindr marks the photos already sent in it.
+@property (nonatomic, copy, nullable) NSString *conversationId;
 @end
 
 @interface FGHiddenViewController : UITableViewController
@@ -564,6 +579,21 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 + (NSString *)choiceName;
 + (void)choose:(NSString *)key;
 + (void)open:(CLLocationCoordinate2D)place name:(nullable NSString *)name from:(UIViewController *)vc;
+@end
+
+// Sounds of the app: iOS's own (read from the system, nothing copied) and Free Grind's.
+// role: "sent", "received", "ring".
+@interface FGSounds : NSObject
++ (NSArray<NSArray<NSString *> *> *)choicesFor:(NSString *)role;   // key, name
++ (NSString *)nameFor:(NSString *)role;
++ (void)choose:(NSString *)key for:(NSString *)role;
++ (void)play:(NSString *)role;          // short sounds, if "Sound in the app" is on
++ (void)preview:(NSString *)key;
++ (nullable NSURL *)urlFor:(NSString *)key;
+@end
+
+@interface FGSoundPickerViewController : UITableViewController
+- (instancetype)initWithRole:(NSString *)role;
 @end
 
 @interface FGPhotoViewer : UIViewController
