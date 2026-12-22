@@ -8,7 +8,7 @@ static UIColor *FGHex(uint32_t rgb) {
 
 static BOOL FGLight, FGCustom;
 static NSString *FGSignature;
-static UIColor *FGBg, *FGBgSurface, *FGBgSurface2, *FGBgBorder, *FGAccent;
+static UIColor *FGBg, *FGBgSurface, *FGBgSurface2, *FGBgBorder, *FGAccent, *FGReceived;
 
 + (NSString *)mode {
 	NSString *m = [[NSUserDefaults standardUserDefaults] stringForKey:@"fg.theme"];
@@ -21,6 +21,7 @@ static UIColor *FGBg, *FGBgSurface, *FGBgSurface2, *FGBgBorder, *FGAccent;
 	unsigned int v = 0;
 	if (hex.length == 8 && [[NSScanner scannerWithString:hex] scanHexInt:&v])
 		return [UIColor colorWithRed:((v >> 24) & 0xFF) / 255.0 green:((v >> 16) & 0xFF) / 255.0 blue:((v >> 8) & 0xFF) / 255.0 alpha:(v & 0xFF) / 255.0];
+	if ([which isEqualToString:@"received"]) return FGHex(0x24476e);
 	return [which isEqualToString:@"background"] ? FGHex(0x0f131a) : FGHex(0xffcc01);
 }
 
@@ -56,6 +57,7 @@ static UIColor *FGMix(UIColor *c, CGFloat toward, CGFloat amount) {
 	FGBgSurface2 = FGLight ? FGMix(FGBg, 0, 0.06) : FGMix(FGBg, 1, 0.11);
 	FGBgBorder = FGLight ? FGMix(FGBg, 0, 0.15) : FGMix(FGBg, 1, 0.18);
 	FGAccent = [self customColor:@"accent"];
+	FGReceived = [self customColor:@"received"];
 }
 
 + (void)setMode:(NSString *)mode { [[NSUserDefaults standardUserDefaults] setObject:mode forKey:@"fg.theme"]; }
@@ -73,7 +75,7 @@ static UIColor *FGMix(UIColor *c, CGFloat toward, CGFloat amount) {
 	}
 	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
 	NSString *signature = [NSString stringWithFormat:@"%d%d%@%@", FGLight, FGCustom,
-		FGCustom ? [d stringForKey:@"fg.theme.background"] : @"", FGCustom ? [d stringForKey:@"fg.theme.accent"] : @""];
+		FGCustom ? [d stringForKey:@"fg.theme.background"] : @"", FGCustom ? [NSString stringWithFormat:@"%@ %@", [d stringForKey:@"fg.theme.accent"], [d stringForKey:@"fg.theme.received"]] : @""];
 	BOOL changed = FGSignature && ![signature isEqualToString:FGSignature];
 	if (!FGSignature) changed = FGLight;   // first time: dark is what the screens start with
 	FGSignature = signature;
@@ -95,6 +97,13 @@ static UIColor *FGMix(UIColor *c, CGFloat toward, CGFloat amount) {
 + (UIColor *)accentText { return FGCustom ? (FGLuma(FGAccent) > 0.6 ? FGHex(0x1a1a1a) : FGHex(0xffffff)) : FGHex(FGLight ? 0xffffff : 0x1a1a1a); }
 + (UIColor *)accentFill { return [self accent]; }
 + (UIColor *)accentFillText { return [self accentText]; }
+// Dark: a deep blue, as in Grindr's chats. Light: a pale blue that keeps
+// black text easy to read.
++ (UIColor *)received { return FGCustom ? FGReceived : FGHex(FGLight ? 0xdceafb : 0x24476e); }
++ (UIColor *)receivedText {
+	if (!FGCustom) return FGHex(FGLight ? 0x14161b : 0xf3f5f8);
+	return FGLuma(FGReceived) > 0.55 ? FGHex(0x14161b) : FGHex(0xf3f5f8);
+}
 + (UIColor *)online { return FGHex(FGLight ? 0x16a34a : 0x3ddc84); }
 + (UIColor *)danger { return FGHex(FGLight ? 0xdc2626 : 0xff5c5c); }
 

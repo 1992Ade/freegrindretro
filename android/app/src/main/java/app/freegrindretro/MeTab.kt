@@ -36,7 +36,7 @@ class MeTab(act: MainActivity) : Tab(act) {
 		section(L("Display"))
 		row(L("Theme"), themeName()) { pickTheme() }
 		if (T.mode() == "custom") {
-			for ((which, title) in listOf("background" to L("Background colour"), "accent" to L("Button colour")))
+			for ((which, title) in listOf("background" to L("Background colour"), "accent" to L("Button colour"), "received" to L("Received messages")))
 				row("    $title", "#%06X · %d %%".format(T.customColor(which) and 0xFFFFFF, ((T.customColor(which) ushr 24) and 0xFF) * 100 / 255), T.customColor(which) or (0xFF shl 24)) {
 					ColorPicker.show(act, title, T.customColor(which)) { c ->
 						T.setCustomColor(which, c)
@@ -44,7 +44,7 @@ class MeTab(act: MainActivity) : Tab(act) {
 					}
 				}
 			row("    " + L("Reset the colours"), "", T.accent) {
-				T.setCustomColor("background", null); T.setCustomColor("accent", null)
+				T.setCustomColor("background", null); T.setCustomColor("accent", null); T.setCustomColor("received", null)
 				if (T.refresh(act)) act.recreate() else rebuild()
 			}
 		}

@@ -324,6 +324,16 @@ NSString *FGLocalized(NSString *key) {
 	}];
 }
 
++ (void)report:(NSString *)profileId name:(NSString *)name from:(UIViewController *)vc inChat:(BOOL)inChat {
+	FGReportViewController *r = [FGReportViewController new];
+	r.profileId = profileId;
+	r.name = name;
+	r.inChat = inChat;
+	UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:r];
+	nav.navigationBar.barStyle = [FGTheme barStyle];
+	[vc presentViewController:nav animated:YES completion:nil];
+}
+
 + (void)report:(NSString *)profileId from:(UIViewController *)vc {
 	NSArray *reasons = @[@[@"Spam", @"SPAM"], @[@"Harassment or bullying", @"HARASSMENT_BULLYING"], @[@"Hate or discrimination", @"HATE_DISCRIMINATION"],
 		@[@"Nudity in public photos", @"NUDITY_PORNOGRAPHY"], @[@"Underage", @"UNDERAGE"], @[@"Impersonation", @"IMPERSONATION"],
@@ -339,6 +349,235 @@ NSString *FGLocalized(NSString *key) {
 	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
 	[self present:a from:vc];
 }
+
+@end
+
+#pragma mark - Reporting, in steps
+
+// 1 why, 2 where (not for spam or an incident in person), 3 what happened,
+// 4 review and send, then thanks with Block and Hide, as in the official app.
+@interface FGReportViewController () <UITextViewDelegate>
+@property (nonatomic) NSInteger step;
+@property (nonatomic, copy) NSString *reason;
+@property (nonatomic, strong) NSMutableOrderedSet<NSString *> *where;
+@property (nonatomic, copy) NSString *details;
+@property (nonatomic) BOOL sending, sent;
+@end
+
+@implementation FGReportViewController
+
++ (NSArray<NSArray<NSString *> *> *)reasons {
+	return @[
+		@[@"SPAM", @"Spam", @"Advertising, selling, links to other sites, fake profiles"],
+		@[@"HARASSMENT_BULLYING", @"Harassment or bullying", @"Insults, threats, insistent messages, sharing someone's private information"],
+		@[@"HATE_DISCRIMINATION", @"Hate or discrimination", @"Racist, sexist, transphobic or other hateful words or symbols"],
+		@[@"NUDITY_PORNOGRAPHY", @"Nudity or pornography", @"Explicit photos where they are not allowed, such as public profile photos"],
+		@[@"UNDERAGE", @"Underage", @"Someone who looks or says they are under 18, or photos of minors"],
+		@[@"IMPERSONATION", @"Impersonation", @"Using someone else's photos or identity, a celebrity included"],
+		@[@"ILLEGAL_ACTIVITY", @"Illegal activity", @"Selling drugs, trafficking or other crimes"],
+		@[@"SEXUAL_SOLICITATION", @"Paid sex", @"Offering or asking for sex for money, escorting"],
+		@[@"SERIOUS_IN_PERSON_INCIDENT", @"Serious incident in person", @"Something that happened when you met: assault, theft, violence"]];
+}
+
++ (NSArray<NSArray<NSString *> *> *)places {
+	return @[@[@"PROFILE_PHOTO", @"Profile photos"], @[@"PROFILE_INFORMATION", @"Profile text"], @[@"CHAT_MESSAGE", @"Messages"],
+		@[@"ALBUM", @"Albums"], @[@"RIGHT_NOW_PHOTO", @"Right Now photo"], @[@"RIGHT_NOW_TEXT", @"Right Now text"]];
+}
+
+- (instancetype)init {
+	if ((self = [super initWithStyle:UITableViewStyleGrouped])) {
+		_where = [NSMutableOrderedSet orderedSet];
+		_details = @"";
+	}
+	return self;
+}
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.tableView.backgroundColor = [FGTheme background];
+	self.tableView.rowHeight = UITableViewAutomaticDimension;
+	self.tableView.estimatedRowHeight = 56;
+	self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+	if (self.inChat) [self.where addObject:@"CHAT_MESSAGE"];
+	[self show:1];
+}
+
+// Spam and incidents in person skip "where"; spam also skips the details.
+- (NSArray<NSNumber *> *)steps {
+	if ([self.reason isEqualToString:@"SPAM"]) return @[@1, @4];
+	if ([self.reason isEqualToString:@"SERIOUS_IN_PERSON_INCIDENT"]) return @[@1, @3, @4];
+	return @[@1, @2, @3, @4];
+}
+
+- (void)show:(NSInteger)step {
+	self.step = step;
+	NSArray *steps = self.steps;
+	NSUInteger at = [steps indexOfObject:@(step)];
+	self.title = self.sent ? L(@"Report sent") : [NSString stringWithFormat:L(@"Step %ld of %ld"), (long)(at == NSNotFound ? 1 : at + 1), (long)steps.count];
+	UIBarButtonItem *cancel = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemCancel target:self action:@selector(close)];
+	UIBarButtonItem *back = [[UIBarButtonItem alloc] initWithTitle:L(@"Back") style:UIBarButtonItemStylePlain target:self action:@selector(back)];
+	self.navigationItem.leftBarButtonItem = self.sent ? nil : step == 1 ? cancel : back;
+	NSString *next = step == 4 ? L(@"Send") : L(@"Next");
+	BOOL ready = step == 1 ? self.reason != nil : step == 2 ? self.where.count > 0 : YES;
+	UIBarButtonItem *go = [[UIBarButtonItem alloc] initWithTitle:self.sent ? L(@"Done") : next style:UIBarButtonItemStyleDone target:self action:@selector(forward)];
+	go.enabled = (ready && !self.sending) || self.sent;
+	self.navigationItem.rightBarButtonItem = go;
+	[self.tableView reloadData];
+	[self.tableView setContentOffset:CGPointMake(0, -self.tableView.adjustedContentInset.top) animated:NO];
+}
+
+- (void)close { [self.view endEditing:YES]; [self dismissViewControllerAnimated:YES completion:nil]; }
+
+- (void)back {
+	[self.view endEditing:YES];
+	NSArray *steps = self.steps;
+	NSUInteger at = [steps indexOfObject:@(self.step)];
+	[self show:at == NSNotFound || at == 0 ? 1 : [steps[at - 1] integerValue]];
+}
+
+- (void)forward {
+	[self.view endEditing:YES];
+	if (self.sent) { [self close]; return; }
+	if (self.step == 4) { [self send]; return; }
+	NSArray *steps = self.steps;
+	NSUInteger at = [steps indexOfObject:@(self.step)];
+	[self show:[steps[MIN(at + 1, steps.count - 1)] integerValue]];
+}
+
+- (void)send {
+	self.sending = YES;
+	[self show:4];
+	NSArray *where = [self.reason isEqualToString:@"SPAM"] ? @[self.inChat ? @"CHAT_MESSAGE" : @"PROFILE_INFORMATION"]
+		: [self.reason isEqualToString:@"SERIOUS_IN_PERSON_INCIDENT"] ? @[@"PROFILE_INFORMATION"] : self.where.array;
+	NSString *comment = [self.reason isEqualToString:@"SPAM"] ? @"" : [self.details stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+	[FGAPI report:self.profileId reason:self.reason comment:comment locations:where completion:^(id j, NSInteger s, NSError *e) {
+		self.sending = NO;
+		if (e) { [FGUtil alert:self title:L(@"Report failed") message:e.localizedDescription]; [self show:4]; return; }
+		self.sent = YES;
+		[self show:5];
+	}];
+}
+
+- (NSString *)label:(NSString *)code in:(NSArray *)list {
+	for (NSArray *r in list) if ([r[0] isEqualToString:code]) return L(r[1]);
+	return code;
+}
+
+#pragma mark Table
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return self.step == 5 ? 2 : 1; }
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+	switch (self.step) {
+		case 1: return [FGReportViewController reasons].count;
+		case 2: return [FGReportViewController places].count;
+		case 3: return 1;
+		case 4: return [self.reason isEqualToString:@"SPAM"] ? 1 : 3;
+		default: return section == 0 ? 0 : 2;
+	}
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+	NSString *who = self.name.length ? self.name : L(@"this profile");
+	switch (self.step) {
+		case 1: return [NSString stringWithFormat:L(@"Why are you reporting %@?"), who];
+		case 2: return L(@"Where did it happen? Choose all that apply.");
+		case 3: return L(@"What happened?");
+		case 4: return L(@"Check your report");
+		default: return section == 0 ? L(@"Thank you for your report") : L(@"Next");
+	}
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+	switch (self.step) {
+		case 1: return L(@"Being blocked or not answered is not a reason to report someone.");
+		case 3: return [self.reason isEqualToString:@"SERIOUS_IN_PERSON_INCIDENT"]
+			? L(@"If you were hurt or are in danger, call the emergency services first. Then describe what happened, when and where. Optional, but it helps Grindr's team.")
+			: L(@"Any detail that helps understand: what was said or shown, when. Optional.");
+		case 4: return L(@"Grindr's team reviews every report. The person is not told who reported them.");
+		default: return self.step == 5 && section == 0 ? L(@"Grindr's team will look at the profile and act if it breaks their rules. Meanwhile you can block or hide this person.") : nil;
+	}
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)ip {
+	UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+	cell.backgroundColor = [FGTheme surface];
+	cell.textLabel.textColor = [FGTheme text];
+	cell.textLabel.numberOfLines = 0;
+	cell.detailTextLabel.textColor = [FGTheme muted];
+	cell.detailTextLabel.numberOfLines = 0;
+	cell.tintColor = [FGTheme accent];
+	if (self.step == 1) {
+		NSArray *r = [FGReportViewController reasons][ip.row];
+		cell.textLabel.text = L(r[1]);
+		cell.detailTextLabel.text = L(r[2]);
+		cell.accessoryType = [r[0] isEqualToString:self.reason] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+	} else if (self.step == 2) {
+		NSArray *p = [FGReportViewController places][ip.row];
+		cell.textLabel.text = L(p[1]);
+		cell.accessoryType = [self.where containsObject:p[0]] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+	} else if (self.step == 3) {
+		UITextView *t = [UITextView new];
+		t.translatesAutoresizingMaskIntoConstraints = NO;
+		t.backgroundColor = [UIColor clearColor];
+		t.textColor = [FGTheme text];
+		t.tintColor = [FGTheme accent];
+		t.font = [UIFont systemFontOfSize:16];
+		t.keyboardAppearance = [FGTheme keyboard];
+		t.text = self.details;
+		t.delegate = self;
+		[cell.contentView addSubview:t];
+		[NSLayoutConstraint activateConstraints:@[[t.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:6],
+			[t.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-6],
+			[t.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:12],
+			[t.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-12], [t.heightAnchor constraintEqualToConstant:150]]];
+		cell.selectionStyle = UITableViewCellSelectionStyleNone;
+		dispatch_async(dispatch_get_main_queue(), ^{ [t becomeFirstResponder]; });
+	} else if (self.step == 4) {
+		NSString *where = @"";
+		for (NSString *w in self.where) where = [where stringByAppendingFormat:@"%@%@", where.length ? @", " : @"", [self label:w in:[FGReportViewController places]]];
+		NSArray *rows = @[@[L(@"Why"), [self label:self.reason in:[FGReportViewController reasons]]],
+			@[L(@"Where"), [self.reason isEqualToString:@"SERIOUS_IN_PERSON_INCIDENT"] ? L(@"In person") : where],
+			@[L(@"Details"), self.details.length ? self.details : L(@"None")]];
+		cell.textLabel.text = rows[ip.row][1];
+		cell.detailTextLabel.text = rows[ip.row][0];
+		cell.selectionStyle = UITableViewCellSelectionStyleNone;
+	} else {
+		cell.textLabel.text = ip.row == 0 ? L(@"Block") : L(@"Hide from my grid");
+		cell.detailTextLabel.text = ip.row == 0 ? L(@"You will no longer see each other.") : L(@"They leave your grid; you can show them again later.");
+		cell.textLabel.textColor = ip.row == 0 ? [FGTheme danger] : [FGTheme text];
+	}
+	return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)ip {
+	[tableView deselectRowAtIndexPath:ip animated:YES];
+	if (self.step == 1) {
+		self.reason = [FGReportViewController reasons][ip.row][0];
+		[self show:1];
+	} else if (self.step == 2) {
+		NSString *code = [FGReportViewController places][ip.row][0];
+		if ([self.where containsObject:code]) [self.where removeObject:code]; else [self.where addObject:code];
+		[self show:2];
+	} else if (self.step == 5) {
+		UIViewController *from = self.presentingViewController;
+		NSString *pid = self.profileId, *name = self.name;
+		BOOL block = ip.row == 0;
+		[self dismissViewControllerAnimated:YES completion:^{
+			UIViewController *top = from;
+			if ([top isKindOfClass:[UITabBarController class]]) top = [(UITabBarController *)top selectedViewController];
+			if ([top isKindOfClass:[UINavigationController class]]) top = [(UINavigationController *)top topViewController];
+			if (!top) return;
+			if (block) [FGActions block:pid name:name from:top done:^{
+				[[NSNotificationCenter defaultCenter] postNotificationName:FGInboxChangedNotification object:nil];
+				[top.navigationController popToRootViewControllerAnimated:YES];
+			}];
+			else [FGActions hide:pid name:name from:top];
+		}];
+	}
+}
+
+- (void)textViewDidChange:(UITextView *)textView { self.details = textView.text ?: @""; }
 
 @end
 

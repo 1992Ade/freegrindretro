@@ -95,6 +95,8 @@ static NSString *const FGState = @"fgState";   // on messages being sent: "sendi
 @property (nonatomic, strong) NSMutableSet<NSString *> *opening;
 @property (nonatomic, strong, nullable) NSDictionary *replyingTo;
 @property (nonatomic, strong) UIPanGestureRecognizer *swipe;
+@property (nonatomic, strong) UIBarButtonItem *star;
+@property (nonatomic) BOOL favorite;
 @property (nonatomic, strong, nullable) UITableViewCell *swiped;
 @property (nonatomic, strong) UIImageView *swipeArrow;
 @property (nonatomic) BOOL swipeArmed;
@@ -158,7 +160,10 @@ static __weak FGChatViewController *FGOpenChat;
 	call.accessibilityLabel = L(@"Video call");
 	UIBarButtonItem *media = [[UIBarButtonItem alloc] initWithImage:[FGIcons named:@"images"] style:UIBarButtonItemStylePlain target:self action:@selector(openMedia)];
 	media.accessibilityLabel = L(@"Photos and albums");
-	self.navigationItem.rightBarButtonItems = @[[[UIBarButtonItem alloc] initWithTitle:@"•••" style:UIBarButtonItemStylePlain target:self action:@selector(menu)], call, media];
+	self.favorite = [FGPeople favorite:self.profileId];
+	self.star = [[UIBarButtonItem alloc] initWithImage:[FGIcons star:self.favorite] style:UIBarButtonItemStylePlain target:self action:@selector(toggleFavorite)];
+	self.star.accessibilityLabel = L(@"Favorite");
+	self.navigationItem.rightBarButtonItems = @[[[UIBarButtonItem alloc] initWithTitle:@"•••" style:UIBarButtonItemStylePlain target:self action:@selector(menu)], call, media, self.star];
 	[self refreshHeader];
 
 	self.table = [UITableView new];
@@ -418,13 +423,6 @@ static __weak FGChatViewController *FGOpenChat;
 	void (^item)(NSString *, UIAlertActionStyle, void (^)(void)) = ^(NSString *title, UIAlertActionStyle style, void (^run)(void)) {
 		[a addAction:[UIAlertAction actionWithTitle:title style:style handler:^(UIAlertAction *x) { run(); }]];
 	};
-	item(L(@"Profile"), UIAlertActionStyleDefault, ^{ [self openProfile]; });
-	item(L(@"Photos and albums"), UIAlertActionStyleDefault, ^{ [self openMedia]; });
-	item(L(@"Add to favorites"), UIAlertActionStyleDefault, ^{
-		[FGAPI favorite:self.profileId on:YES completion:^(id j, NSInteger s, NSError *e) {
-			[FGUtil alert:self title:e ? L(@"Failed") : L(@"Added to favorites") message:e.localizedDescription];
-		}];
-	});
 	item(L(@"Hide from my grid"), UIAlertActionStyleDefault, ^{ [FGActions hide:self.profileId name:self.name from:self]; });
 	item(L(@"Block"), UIAlertActionStyleDestructive, ^{
 		[FGActions block:self.profileId name:self.name from:self done:^{
@@ -432,9 +430,22 @@ static __weak FGChatViewController *FGOpenChat;
 			[self.navigationController popToRootViewControllerAnimated:YES];
 		}];
 	});
-	item(L(@"Report"), UIAlertActionStyleDestructive, ^{ [FGActions report:self.profileId from:self]; });
+	item(L(@"Report"), UIAlertActionStyleDestructive, ^{ [FGActions report:self.profileId name:self.name from:self inChat:YES]; });
 	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
 	[FGActions present:a from:self];
+}
+
+// Filled star: a favourite. Tapping switches it.
+- (void)toggleFavorite {
+	BOOL on = !self.favorite;
+	self.star.enabled = NO;
+	[FGAPI favorite:self.profileId on:on completion:^(id j, NSInteger s, NSError *e) {
+		self.star.enabled = YES;
+		if (e) { [FGUtil alert:self title:L(@"Could not update favorites") message:e.localizedDescription]; return; }
+		self.favorite = on;
+		[FGPeople setFavorite:on of:self.profileId];
+		self.star.image = [FGIcons star:on];
+	}];
 }
 
 - (void)setTheyType:(BOOL)typing {
@@ -1025,8 +1036,8 @@ static __weak FGChatViewController *FGOpenChat;
 	cell.day.text = day ? [self dayAt:indexPath.row] : nil;
 	cell.day.frame = CGRectMake(10, 6, W - 20, 18);
 
-	UIColor *ink = mine ? [FGTheme accentText] : [FGTheme text];
-	cell.bubble.backgroundColor = mine ? [FGTheme accent] : [FGTheme surface2];
+	UIColor *ink = mine ? [FGTheme accentText] : [FGTheme receivedText];
+	cell.bubble.backgroundColor = mine ? [FGTheme accent] : [FGTheme received];
 	cell.bubble.alpha = m[FGState] ? 0.6 : 1;
 	cell.bubble.frame = CGRectMake(mine ? W - bubble.width - 10 : 10, day + 4, bubble.width, bubble.height);
 	cell.body.textColor = ink;

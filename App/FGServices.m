@@ -436,8 +436,13 @@ static NSString *FGQuery(NSDictionary *params) {
 // UNDERAGE, IMPERSONATION, ILLEGAL_ACTIVITY, SEXUAL_SOLICITATION,
 // SERIOUS_IN_PERSON_INCIDENT.
 + (void)report:(NSString *)profileId reason:(NSString *)reason comment:(NSString *)comment completion:(FGJSONBlock)completion {
-	FGReq(@"POST", [NSString stringWithFormat:@"/v5/flags/%@", profileId],
-		@{@"reason": reason, @"comment": comment ?: @"", @"locations": @[@"PROFILE_INFORMATION"]}, completion);
+	[self report:profileId reason:reason comment:comment locations:@[@"PROFILE_INFORMATION"] completion:completion];
+}
+
+// v3.1, as Open Grind sends it (v5 asks for a reCAPTCHA token the app does not make).
++ (void)report:(NSString *)profileId reason:(NSString *)reason comment:(NSString *)comment locations:(NSArray<NSString *> *)locations completion:(FGJSONBlock)completion {
+	FGReq(@"POST", [NSString stringWithFormat:@"/v3.1/flags/%@", profileId],
+		@{@"reason": reason, @"comment": comment ?: @"", @"locations": locations.count ? locations : @[@"PROFILE_INFORMATION"]}, completion);
 }
 
 // Albums a profile shared with me (Free Grind feature, absent from Open Grind).
@@ -953,19 +958,33 @@ static NSString *const FGUISounds = @"/System/Library/Audio/UISounds";
 	return [[NSFileManager defaultManager] fileExistsAtPath:path] ? [NSURL fileURLWithPath:path] : nil;
 }
 
+static AVAudioPlayer *FGPreviewPlayer;
+
+// In the picker: one sound at a time, stopped by the next one or by leaving.
 + (void)preview:(NSString *)key {
+	[self stopPreview];
+	NSURL *url = [self urlFor:key];
+	if (!url) return;
+	FGPreviewPlayer = [[AVAudioPlayer alloc] initWithContentsOfURL:url error:nil];
+	[FGPreviewPlayer play];
+}
+
++ (void)stopPreview {
+	[FGPreviewPlayer stop];
+	FGPreviewPlayer = nil;
+}
+
+// In use (sent, received): short system sounds, mixed with what plays.
++ (void)play:(NSString *)role {
+	if ([[NSUserDefaults standardUserDefaults] boolForKey:@"fg.inapp.sound.off"]) return;
 	static NSMutableDictionary<NSString *, NSNumber *> *made;
 	if (!made) made = [NSMutableDictionary dictionary];
+	NSString *key = [self keyFor:role];
 	NSURL *url = [self urlFor:key];
 	if (!url) return;
 	SystemSoundID sound = (SystemSoundID)made[key].unsignedIntValue;
 	if (!sound && AudioServicesCreateSystemSoundID((__bridge CFURLRef)url, &sound) == noErr) made[key] = @(sound);
 	if (sound) AudioServicesPlaySystemSound(sound);
-}
-
-+ (void)play:(NSString *)role {
-	if ([[NSUserDefaults standardUserDefaults] boolForKey:@"fg.inapp.sound.off"]) return;
-	[self preview:[self keyFor:role]];
 }
 
 @end

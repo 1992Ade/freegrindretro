@@ -1081,6 +1081,11 @@ static UIButton *FGPill(NSString *title, UIColor *color) {
 	return self;
 }
 
+- (void)viewWillDisappear:(BOOL)animated {
+	[super viewWillDisappear:animated];
+	[FGSounds stopPreview];
+}
+
 - (void)viewDidLoad {
 	[super viewDidLoad];
 	self.tableView.backgroundColor = [FGTheme background];

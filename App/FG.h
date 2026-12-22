@@ -49,6 +49,8 @@ extern NSString *const FGAlbumsChangedNotification;   // a shared album expired,
 + (UIColor *)accentText;
 + (UIColor *)accentFill;       // big buttons
 + (UIColor *)accentFillText;
++ (UIColor *)received;          // bubbles of the other person
++ (UIColor *)receivedText;
 + (UIColor *)online;
 + (UIColor *)danger;
 + (void)apply;
@@ -160,6 +162,7 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 + (void)block:(NSString *)profileId name:(nullable NSString *)name from:(UIViewController *)vc done:(nullable void (^)(void))done;
 + (void)hide:(NSString *)profileId name:(nullable NSString *)name from:(UIViewController *)vc;
 + (void)report:(NSString *)profileId from:(UIViewController *)vc;
++ (void)report:(NSString *)profileId name:(nullable NSString *)name from:(UIViewController *)vc inChat:(BOOL)inChat;   // in steps
 @end
 
 // What the lists do not all say about a person, learnt from the others.
@@ -192,6 +195,12 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 
 // From a chat: the phrases at the bottom of the screen, the explanation and
 // the order above them; the chat stays visible over the rest.
+@interface FGReportViewController : UITableViewController
+@property (nonatomic, copy) NSString *profileId;
+@property (nonatomic, copy, nullable) NSString *name;
+@property (nonatomic) BOOL inChat;   // "Messages" ticked already
+@end
+
 @interface FGPhraseSheet : UIViewController
 @property (nonatomic, copy, nullable) void (^onPick)(NSString *phrase);
 @property (nonatomic, copy, nullable) void (^onManage)(void);
@@ -306,6 +315,7 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 + (void)setHomeLatitude:(double)lat longitude:(double)lon completion:(FGJSONBlock)completion;
 + (void)travelStatus:(FGJSONBlock)completion;
 + (void)setTravelStatus:(NSString *)status completion:(FGJSONBlock)completion;
++ (void)report:(NSString *)profileId reason:(NSString *)reason comment:(NSString *)comment locations:(NSArray<NSString *> *)locations completion:(FGJSONBlock)completion;
 + (void)report:(NSString *)profileId reason:(NSString *)reason comment:(NSString *)comment completion:(FGJSONBlock)completion;
 + (void)sharedAlbumsOf:(NSString *)profileId completion:(FGJSONBlock)completion;
 + (void)albumsSharedWithMe:(FGJSONBlock)completion;
@@ -599,6 +609,7 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 + (NSString *)nameFor:(NSString *)role;
 + (void)choose:(NSString *)key for:(NSString *)role;
 + (void)play:(NSString *)role;          // short sounds, if "Sound in the app" is on
++ (void)stopPreview;
 + (void)preview:(NSString *)key;
 + (nullable NSURL *)urlFor:(NSString *)key;
 @end

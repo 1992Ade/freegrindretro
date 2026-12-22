@@ -833,9 +833,10 @@
 			b.tag = i;
 			[b addTarget:self action:@selector(sendTap:) forControlEvents:UIControlEventTouchUpInside];
 			[b.heightAnchor constraintEqualToConstant:48].active = YES;
+			[taps addArrangedSubview:b];
+			// Same width as the first, now that both are in the same view.
 			if (buttons.count) [b.widthAnchor constraintEqualToAnchor:[buttons[0] widthAnchor]].active = YES;
 			[buttons addObject:b];
-			[taps addArrangedSubview:b];
 		}
 		[NSLayoutConstraint activateConstraints:@[[taps.topAnchor constraintEqualToAnchor:pill.topAnchor], [taps.bottomAnchor constraintEqualToAnchor:pill.bottomAnchor],
 			[taps.leadingAnchor constraintEqualToAnchor:pill.leadingAnchor], [taps.trailingAnchor constraintEqualToAnchor:pill.trailingAnchor],
@@ -1020,7 +1021,7 @@
 		[a addAction:[UIAlertAction actionWithTitle:L(@"Block") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
 			[FGActions block:self.profileId name:[FGUtil str:self.profile[@"displayName"]] from:self done:^{ [self showBlocked]; }];
 		}]];
-		[a addAction:[UIAlertAction actionWithTitle:L(@"Report") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) { [FGActions report:self.profileId from:self]; }]];
+		[a addAction:[UIAlertAction actionWithTitle:L(@"Report") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) { [FGActions report:self.profileId name:[FGUtil str:self.profile[@"displayName"]] from:self inChat:NO]; }]];
 	}
 	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
 	[FGActions present:a from:self];

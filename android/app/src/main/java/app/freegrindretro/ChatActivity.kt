@@ -151,8 +151,8 @@ class ChatActivity : Screen() {
 			val lp = b.box.layoutParams as FrameLayout.LayoutParams
 			lp.gravity = if (mine) Gravity.END else Gravity.START
 			b.box.layoutParams = lp
-			b.box.background = rounded(if (mine) T.accent else T.surface2, dp(16).toFloat())
-			val textColor = if (mine) T.accentText else T.text
+			b.box.background = rounded(if (mine) T.accent else T.received, dp(16).toFloat())
+			val textColor = if (mine) T.accentText else T.receivedText
 			b.text.setTextColor(textColor)
 			b.time.setTextColor(if (mine) (T.accentText and 0x00FFFFFF) or 0xAA000000.toInt() else T.muted)
 			b.text.maxWidth = (resources.displayMetrics.widthPixels * 0.72).toInt()

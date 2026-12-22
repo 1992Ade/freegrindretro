@@ -42,13 +42,22 @@
 + (UIImage *)noPhoto {
 	static NSMutableDictionary *made;
 	if (!made) made = [NSMutableDictionary dictionary];
-	NSString *key = [FGTheme light] ? @"light" : @"dark";
+	NSString *key = [NSString stringWithFormat:@"%@", [FGTheme surface2]];
 	if (made[key]) return made[key];
-	CGRect r = CGRectMake(0, 0, 120, 120);
-	UIGraphicsBeginImageContextWithOptions(r.size, YES, 0);
+	// Drawn as shapes (no small icon enlarged), big enough to stay sharp on
+	// the full-width profile photo.
+	CGFloat s = 400;
+	CGRect r = CGRectMake(0, 0, s, s);
+	UIGraphicsBeginImageContextWithOptions(r.size, YES, 2);
 	[[FGTheme surface2] setFill];
 	UIRectFill(r);
-	[[self named:@"tab-user" color:[FGTheme muted]] drawInRect:CGRectInset(r, 30, 30)];
+	[[[FGTheme muted] colorWithAlphaComponent:0.55] setFill];
+	[[UIBezierPath bezierPathWithOvalInRect:CGRectMake(s * 0.37, s * 0.22, s * 0.26, s * 0.26)] fill];
+	UIBezierPath *body = [UIBezierPath bezierPath];
+	[body moveToPoint:CGPointMake(s * 0.22, s * 0.80)];
+	[body addCurveToPoint:CGPointMake(s * 0.78, s * 0.80) controlPoint1:CGPointMake(s * 0.22, s * 0.50) controlPoint2:CGPointMake(s * 0.78, s * 0.50)];
+	[body closePath];
+	[body fill];
 	UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
 	UIGraphicsEndImageContext();
 	if (image) made[key] = image;
@@ -860,7 +869,7 @@ static UIView *FGLockCover;
 }
 
 // With "Custom": its two colours and a reset, under the palettes.
-- (NSArray<NSString *> *)customRows { return [[FGTheme mode] isEqualToString:@"custom"] ? @[@"background", @"accent", @"reset"] : @[]; }
+- (NSArray<NSString *> *)customRows { return [[FGTheme mode] isEqualToString:@"custom"] ? @[@"background", @"accent", @"received", @"reset"] : @[]; }
 
 // A round sample of the colour, on a checkerboard so that transparency shows.
 - (UIView *)swatch:(UIColor *)color {
@@ -892,7 +901,7 @@ static UIView *FGLockCover;
 	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
 	if (indexPath.section == 0 && indexPath.row >= (NSInteger)self.themes.count) {
 		NSString *row = self.customRows[indexPath.row - self.themes.count];
-		cell.textLabel.text = L((@{@"background": @"Background colour", @"accent": @"Button colour", @"reset": @"Reset the colours"}[row]));
+		cell.textLabel.text = L((@{@"background": @"Background colour", @"accent": @"Button colour", @"received": @"Received messages", @"reset": @"Reset the colours"}[row]));
 		cell.indentationLevel = 1;
 		if ([row isEqualToString:@"reset"]) cell.textLabel.textColor = [FGTheme accent];
 		else cell.accessoryView = [self swatch:[FGTheme customColor:row]];
@@ -939,10 +948,11 @@ static UIView *FGLockCover;
 		if ([row isEqualToString:@"reset"]) {
 			[FGTheme setCustomColor:nil for:@"background"];
 			[FGTheme setCustomColor:nil for:@"accent"];
+			[FGTheme setCustomColor:nil for:@"received"];
 			if ([FGTheme refresh]) [app themeChanged:YES];
 			return;
 		}
-		NSString *title = [row isEqualToString:@"background"] ? L(@"Background colour") : L(@"Button colour");
+		NSString *title = L((@{@"background": @"Background colour", @"accent": @"Button colour", @"received": @"Received messages"}[row]));
 		[self pickColor:title color:[FGTheme customColor:row] done:^(UIColor *color) {
 			[FGTheme setCustomColor:color for:row];
 			if ([FGTheme refresh]) [app themeChanged:YES];

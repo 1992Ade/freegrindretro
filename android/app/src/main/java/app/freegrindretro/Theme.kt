@@ -10,14 +10,14 @@ object T {
 	var light = false
 		private set
 	private var custom = false
-	private var bg = 0; private var bgSurface = 0; private var bgSurface2 = 0; private var bgBorder = 0; private var customAccent = 0
+	private var bg = 0; private var bgSurface = 0; private var bgSurface2 = 0; private var bgBorder = 0; private var customAccent = 0; private var customReceived = 0
 	private var signature = ""
 
 	/** Stored as "RRGGBBAA"; returned as an Android ARGB int. */
 	fun customColor(which: String): Int {
 		val hex = Prefs.p.getString("fg.theme.$which", "") ?: ""
 		val v = if (hex.length == 8) hex.toLongOrNull(16) else null
-		if (v == null) return if (which == "background") 0xFF0F131A.toInt() else 0xFFFFCC01.toInt()
+		if (v == null) return when (which) { "background" -> 0xFF0F131A.toInt(); "received" -> 0xFF24476E.toInt(); else -> 0xFFFFCC01.toInt() }
 		return (((v and 0xFF) shl 24) or (v ushr 8)).toInt()
 	}
 
@@ -46,6 +46,7 @@ object T {
 		bgSurface2 = if (light) mix(bg, 0, 0.06) else mix(bg, 255, 0.11)
 		bgBorder = if (light) mix(bg, 0, 0.15) else mix(bg, 255, 0.18)
 		customAccent = customColor("accent")
+		customReceived = mix(customColor("received"), 0, 0.0)
 	}
 
 	fun mode(): String = Prefs.p.getString("fg.theme", "dark") ?: "dark"
@@ -55,7 +56,7 @@ object T {
 		custom = mode() == "custom"
 		if (custom) {
 			workOutCustom()
-			val s = "custom ${Prefs.p.getString("fg.theme.background", "")} ${Prefs.p.getString("fg.theme.accent", "")}"
+			val s = "custom ${Prefs.p.getString("fg.theme.background", "")} ${Prefs.p.getString("fg.theme.accent", "")} ${Prefs.p.getString("fg.theme.received", "")}"
 			val changed = s != signature
 			signature = s
 			return changed
@@ -84,6 +85,9 @@ object T {
 	val accentFill get() = accent
 	val accentText get() = if (custom) (if (luma(customAccent) > 0.6) 0xFF1A1A1A.toInt() else 0xFFFFFFFF.toInt()) else c(0xFFFFFFFF, 0xFF1A1A1A)
 	val accentFillText get() = accentText
+	/** Bubbles of the other person: deep blue (dark), pale blue (light), or chosen. */
+	val received get() = if (custom) customReceived else c(0xFFDCEAFB, 0xFF24476E)
+	val receivedText get() = if (custom) (if (luma(customReceived) > 0.55) 0xFF14161B.toInt() else 0xFFF3F5F8.toInt()) else c(0xFF14161B, 0xFFF3F5F8)
 	val online get() = c(0xFF16A34A, 0xFF3DDC84)
 	val danger get() = c(0xFFDC2626, 0xFFFF5C5C)
 	val rightNow = 0xFF757DFF.toInt()
