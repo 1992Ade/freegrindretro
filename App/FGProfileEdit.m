@@ -13,7 +13,12 @@ static NSMutableDictionary<NSString *, NSArray *> *FGFetchedOptions;   // gender
 		NSMutableDictionary *d = [NSMutableDictionary dictionary];
 		NSDictionary *same = @{@"sexualPositions": @"sexualPosition", @"tribes": @"grindrTribes", @"bodyTypes": @"bodyType", @"lookingFor": @"lookingFor",
 			@"meetAt": @"meetAt", @"nsfwPics": @"nsfw", @"relationshipStatuses": @"relationshipStatus"};
-		for (NSArray *l in [FGFiltersViewController lists]) if (same[l[0]]) d[same[l[0]]] = l[2];
+		for (NSArray *l in [FGFiltersViewController lists]) {
+			if (!same[l[0]]) continue;
+			NSMutableArray *real = [NSMutableArray array];   // "not specified" is a filter, not an answer
+			for (NSArray *o in l[2]) if ([o[0] integerValue] >= 0) [real addObject:o];
+			d[same[l[0]]] = real;
+		}
 		d[@"tribesImInto"] = d[@"grindrTribes"];
 		d[@"ethnicity"] = @[@[@1, @"Asian"], @[@2, @"Black"], @[@3, @"Latino"], @[@4, @"Middle Eastern"], @[@5, @"Mixed"], @[@6, @"Native American"], @[@9, @"South Asian"], @[@7, @"White"], @[@8, @"Other"]];
 		d[@"hivStatus"] = @[@[@1, @"Negative"], @[@2, @"Negative, on PrEP"], @[@3, @"Positive"], @[@4, @"Positive, undetectable"], @[@5, @"Prefer to discuss"]];
@@ -341,7 +346,7 @@ static NSMutableDictionary<NSString *, NSArray *> *FGFetchedOptions;   // gender
 	text.tintColor = [FGTheme accent];
 	text.font = [UIFont systemFontOfSize:16];
 	text.layer.cornerRadius = 10;
-	text.keyboardAppearance = UIKeyboardAppearanceDark;
+	text.keyboardAppearance = [FGTheme keyboard];
 	text.text = [FGUtil str:self.form[key]];
 	UILabel *left = [FGTheme label:12 weight:UIFontWeightRegular color:[FGTheme muted]];
 	left.textAlignment = NSTextAlignmentRight;

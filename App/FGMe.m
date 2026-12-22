@@ -1,4 +1,5 @@
 #import "FG.h"
+#import <AVKit/AVKit.h>
 #import <Photos/Photos.h>
 
 static UITableViewCell *FGCell(UITableViewCellStyle style) {
@@ -55,7 +56,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		@[@"Home", @"Show that I travel"],
 		@[@"Account & privacy", @"Change password", @"Change email", @"Open on another device", @"Blocked profiles", @"Hidden profiles"],
 		@[@"Notifications", @"Real-time notifications", @"Notification sound", @"Sound in the app", @"Vibration in the app"],
-		@[@"Display", @"Language", @"Saved phrases", @"App icon", @"App lock", @"Clear image cache", @"Check for updates", @"Journal", @"About Free Grind Retro"],
+		@[@"Display", @"Language", @"Maps app", @"Saved phrases", @"App icon", @"App lock", @"Clear image cache", @"Check for updates", @"Journal", @"About Free Grind Retro"],
 		@[@"Sign out", @"Delete my account"],
 	];
 }
@@ -120,6 +121,8 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		cell.detailTextLabel.text = [FGAppIconViewController currentName];
 	} else if ([title isEqualToString:@"Language"]) {
 		cell.detailTextLabel.text = [FGLanguage currentName];
+	} else if ([title isEqualToString:@"Maps app"]) {
+		cell.detailTextLabel.text = [FGMaps choiceName];
 	} else if ([title isEqualToString:@"Sign out"] || [title isEqualToString:@"Delete my account"]) {
 		cell.textLabel.textColor = [FGTheme danger];
 		cell.accessoryType = UITableViewCellAccessoryNone;
@@ -127,6 +130,16 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		cell.accessoryType = UITableViewCellAccessoryNone;
 	}
 	return cell;
+}
+
+- (void)pickMaps {
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Maps app") message:L(@"Where places sent in a conversation open. Only the apps installed on this iPhone are listed.") preferredStyle:UIAlertControllerStyleActionSheet];
+	for (NSArray *c in [FGMaps choices]) {
+		BOOL on = [c[1] isEqualToString:@""] ? NO : [L(c[1]) isEqualToString:[FGMaps choiceName]];
+		[a addAction:[UIAlertAction actionWithTitle:on ? [@"✓ " stringByAppendingString:L(c[1])] : L(c[1]) style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [FGMaps choose:c[0]]; [self.tableView reloadData]; }]];
+	}
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+	[FGActions present:a from:self];
 }
 
 - (void)inAppToggled:(UISwitch *)s { [[NSUserDefaults standardUserDefaults] setBool:!s.on forKey:s.tag == 1 ? @"fg.inapp.sound.off" : @"fg.inapp.vibration.off"]; }
@@ -230,7 +243,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		}
 		dispatch_async(dispatch_get_main_queue(), ^{
 			if (!latest) { [FGUtil alert:self title:L(@"Could not check") message:e.localizedDescription]; return; }
-			if ([latest compare:current options:NSNumericSearch] != NSOrderedDescending) {
+			if ([latest isEqualToString:current]) {
 				[FGUtil alert:self title:L(@"Up to date") message:[NSString stringWithFormat:L(@"Version %@"), current]];
 				return;
 			}
@@ -282,6 +295,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	else if ([title isEqualToString:@"Clear image cache"]) { [self clearCache]; return; }
 	else if ([title isEqualToString:@"Check for updates"]) { [self checkUpdates]; return; }
 	else if ([title isEqualToString:@"Home"]) { [self pickHome]; return; }
+	else if ([title isEqualToString:@"Maps app"]) { [self pickMaps]; return; }
 	else if ([title isEqualToString:@"Show that I travel"]) { [self pickTravel]; return; }
 	else if ([title isEqualToString:@"Notification sound"]) { [self pickSound]; return; }
 	else if ([title isEqualToString:@"Language"]) { [self pickLanguage]; return; }
@@ -603,6 +617,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	layout.minimumLineSpacing = 4;
 	layout.sectionInset = UIEdgeInsetsMake(4, 4, 4, 4);
 	self.picked = [NSMutableSet set];
+	if (@available(iOS 14.0, *)) self.collectionView.allowsSelectionDuringEditing = YES;
 	[self refreshBar];
 	self.empty = [FGTheme label:15 weight:UIFontWeightRegular color:[FGTheme muted]];
 	self.empty.textAlignment = NSTextAlignmentCenter;
@@ -733,16 +748,13 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	if ([[FGUtil str:c[@"contentType"]] hasPrefix:@"video"]) {
 		NSString *url = [FGUtil str:c[@"url"]];
 		if (!url.length) return;
-		[[FGImageLoader shared] loadData:url completion:^(NSData *data) {
-			dispatch_async(dispatch_get_main_queue(), ^{
-				if (!data) return;
-				NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"fg-album.mp4"];
-				[data writeToFile:path atomically:YES];
-				self.doc = [UIDocumentInteractionController interactionControllerWithURL:[NSURL fileURLWithPath:path]];
-				self.doc.delegate = (id<UIDocumentInteractionControllerDelegate>)self;
-				[self.doc presentPreviewAnimated:YES];
-			});
-		}];
+		// Someone else's album stays in the app: no share button.
+		[self presentViewController:[[FGVideoViewer alloc] initWithLoader:^(void (^done)(NSURL *)) {
+			[[FGImageLoader shared] loadData:url completion:^(NSData *data) {
+				NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"fg-%@.mp4", [FGUtil uuid]]];
+				done(data && [data writeToFile:path atomically:YES] ? [NSURL fileURLWithPath:path] : nil);
+			}];
+		} allowShare:self.mine] animated:YES completion:nil];
 		return;
 	}
 	if (self.mine) {
@@ -796,7 +808,23 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 
 @end
 
-#pragma mark - Photo viewer
+#pragma mark - Photo and video viewers
+
+// White text on a dark rounded label: readable on any photo or video.
+static UIButton *FGPill(NSString *title, UIColor *color) {
+	UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+	b.translatesAutoresizingMaskIntoConstraints = NO;
+	[b setTitle:title forState:UIControlStateNormal];
+	[b setTitleColor:color forState:UIControlStateNormal];
+	[b setTitleColor:[UIColor colorWithWhite:0.6 alpha:1] forState:UIControlStateHighlighted];
+	b.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+	b.contentEdgeInsets = UIEdgeInsetsMake(0, 14, 0, 14);
+	b.backgroundColor = [UIColor colorWithWhite:0 alpha:0.6];
+	b.layer.cornerRadius = 16;
+	b.clipsToBounds = YES;
+	[b.heightAnchor constraintEqualToConstant:32].active = YES;
+	return b;
+}
 
 @interface FGPhotoViewer () <UIScrollViewDelegate>
 @property (nonatomic, strong) UIImage *image;
@@ -806,7 +834,9 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 @property (nonatomic) BOOL asking;
 @property (nonatomic) CGSize laidOut;
 @property (nonatomic, strong) UIScrollView *pages;
-@property (nonatomic, strong) UILabel *count;
+@property (nonatomic, strong) UIButton *count;
+@property (nonatomic, strong) NSMutableArray<UIView *> *chrome;
+@property (nonatomic) BOOL chromeHidden;
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, UIScrollView *> *zooms;   // only the photo shown and its neighbours
 @end
 
@@ -829,28 +859,12 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 
 - (BOOL)prefersStatusBarHidden { return YES; }
 
-// White with a black outline: readable on any photo.
-+ (NSAttributedString *)outlined:(NSString *)text {
-	return [[NSAttributedString alloc] initWithString:text attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:20 weight:UIFontWeightBold],
-		NSForegroundColorAttributeName: [UIColor whiteColor], NSStrokeColorAttributeName: [UIColor blackColor], NSStrokeWidthAttributeName: @(-4)}];
-}
-
-+ (void)shade:(UIView *)v {
-	v.layer.shadowColor = [UIColor blackColor].CGColor;
-	v.layer.shadowOpacity = 0.9;
-	v.layer.shadowRadius = 2;
-	v.layer.shadowOffset = CGSizeZero;
-}
-
-- (UIButton *)button:(NSString *)title action:(SEL)action {
-	UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
-	b.translatesAutoresizingMaskIntoConstraints = NO;
-	[b setAttributedTitle:[FGPhotoViewer outlined:title] forState:UIControlStateNormal];
-	[b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
-	[FGPhotoViewer shade:b];
+- (UIButton *)pill:(NSString *)title color:(UIColor *)color action:(SEL)action {
+	UIButton *b = FGPill(title, color);
+	if (action) [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+	else b.userInteractionEnabled = NO;
 	[self.view addSubview:b];
-	[b.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:14].active = YES;
-	[b.heightAnchor constraintEqualToConstant:44].active = YES;
+	[self.chrome addObject:b];
 	return b;
 }
 
@@ -858,6 +872,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	[super viewDidLoad];
 	self.view.backgroundColor = [UIColor blackColor];
 	self.zooms = [NSMutableDictionary dictionary];
+	self.chrome = [NSMutableArray array];
 	self.pages = [[UIScrollView alloc] initWithFrame:self.view.bounds];
 	self.pages.pagingEnabled = YES;
 	self.pages.showsHorizontalScrollIndicator = NO;
@@ -865,22 +880,26 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	self.pages.delegate = self;
 	[self.view addSubview:self.pages];
 
-	UIButton *close = [self button:L(@"Close") action:@selector(close)];
-	[close.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16].active = YES;
+	UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+	UIButton *close = [self pill:L(@"Close") color:[UIColor whiteColor] action:@selector(close)];
+	[NSLayoutConstraint activateConstraints:@[[close.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:14], [close.topAnchor constraintEqualToAnchor:safe.topAnchor constant:12]]];
 	if (self.allowSave) {
-		UIButton *save = [self button:L(@"Save") action:@selector(save)];
-		[save.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16].active = YES;
+		UIButton *save = [self pill:L(@"Save") color:[FGTheme accent] action:@selector(save)];
+		[NSLayoutConstraint activateConstraints:@[[save.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-14], [save.topAnchor constraintEqualToAnchor:safe.topAnchor constant:12]]];
 	}
-	self.count = [UILabel new];
-	self.count.translatesAutoresizingMaskIntoConstraints = NO;
-	[FGPhotoViewer shade:self.count];
-	[self.view addSubview:self.count];
-	[self.count.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor].active = YES;
-	[self.count.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-14].active = YES;
+	self.count = [self pill:@"" color:[UIColor whiteColor] action:nil];
+	[NSLayoutConstraint activateConstraints:@[[self.count.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor], [self.count.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-14]]];
 
+	// One tap hides the buttons, another one shows them again.
+	[self.view addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toggleChrome)]];
 	UISwipeGestureRecognizer *down = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(close)];
 	down.direction = UISwipeGestureRecognizerDirectionDown;
 	[self.view addGestureRecognizer:down];
+}
+
+- (void)toggleChrome {
+	self.chromeHidden = !self.chromeHidden;
+	[UIView animateWithDuration:0.2 animations:^{ for (UIView *v in self.chrome) v.alpha = self.chromeHidden ? 0 : 1; }];
 }
 
 - (void)viewDidLayoutSubviews {
@@ -927,7 +946,8 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		[self.pages addSubview:z];
 		self.zooms[@(i)] = z;
 	}
-	self.count.attributedText = self.urls.count > 1 ? [FGPhotoViewer outlined:[NSString stringWithFormat:@"%ld / %lu", (long)index + 1, (unsigned long)self.urls.count]] : nil;
+	[self.count setTitle:[NSString stringWithFormat:@"%ld / %lu", (long)index + 1, (unsigned long)self.urls.count] forState:UIControlStateNormal];
+	self.count.hidden = self.urls.count < 2;
 	if (index <= 1) [self askOlder];
 }
 
@@ -989,6 +1009,94 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 			}];
 		});
 	}];
+}
+
+@end
+
+#pragma mark - Video viewer
+
+@interface FGVideoViewer ()
+@property (nonatomic, copy) void (^loader)(void (^)(NSURL *));
+@property (nonatomic) BOOL allowShare;
+@property (nonatomic, strong) AVPlayerViewController *player;
+@property (nonatomic, strong) UIActivityIndicatorView *spinner;
+@property (nonatomic, strong) UILabel *note;
+@property (nonatomic, strong) UIButton *share;
+@property (nonatomic, strong) NSURL *file;
+@end
+
+@implementation FGVideoViewer
+
+- (instancetype)initWithLoader:(void (^)(void (^)(NSURL *)))loader allowShare:(BOOL)allowShare {
+	if ((self = [super init])) {
+		_loader = [loader copy];
+		_allowShare = allowShare;
+		self.modalPresentationStyle = UIModalPresentationFullScreen;
+	}
+	return self;
+}
+
+- (void)dealloc { if (self.file) [[NSFileManager defaultManager] removeItemAtURL:self.file error:nil]; }
+
+- (UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.view.backgroundColor = [UIColor blackColor];
+	UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+	// The buttons stay above the picture: nothing covers the player's own controls.
+	self.player = [AVPlayerViewController new];
+	[self addChildViewController:self.player];
+	self.player.view.translatesAutoresizingMaskIntoConstraints = NO;
+	self.player.view.backgroundColor = [UIColor blackColor];
+	[self.view addSubview:self.player.view];
+	[self.player didMoveToParentViewController:self];
+	UIButton *close = FGPill(L(@"Close"), [UIColor whiteColor]);
+	[close addTarget:self action:@selector(close) forControlEvents:UIControlEventTouchUpInside];
+	self.share = FGPill(L(@"Share"), [FGTheme accent]);
+	[self.share addTarget:self action:@selector(shareFile) forControlEvents:UIControlEventTouchUpInside];
+	self.share.hidden = YES;
+	self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhiteLarge];
+	self.spinner.translatesAutoresizingMaskIntoConstraints = NO;
+	[self.spinner startAnimating];
+	self.note = [FGTheme label:15 weight:UIFontWeightRegular color:[UIColor whiteColor]];
+	self.note.textAlignment = NSTextAlignmentCenter;
+	self.note.numberOfLines = 0;
+	self.note.text = L(@"Loading…");
+	for (UIView *v in @[close, self.share, self.spinner, self.note]) [self.view addSubview:v];
+	[NSLayoutConstraint activateConstraints:@[
+		[close.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:14], [close.topAnchor constraintEqualToAnchor:safe.topAnchor constant:10],
+		[self.share.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-14], [self.share.topAnchor constraintEqualToAnchor:safe.topAnchor constant:10],
+		[self.player.view.topAnchor constraintEqualToAnchor:close.bottomAnchor constant:10], [self.player.view.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+		[self.player.view.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor], [self.player.view.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+		[self.spinner.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor], [self.spinner.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
+		[self.note.topAnchor constraintEqualToAnchor:self.spinner.bottomAnchor constant:12],
+		[self.note.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:30], [self.note.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-30]]];
+	__weak typeof(self) weak = self;
+	self.loader(^(NSURL *file) { dispatch_async(dispatch_get_main_queue(), ^{ [weak loaded:file]; }); });
+}
+
+- (void)loaded:(NSURL *)file {
+	[self.spinner stopAnimating];
+	if (!file) { self.note.text = L(@"Could not load the media"); return; }
+	self.note.hidden = YES;
+	self.file = file;
+	self.player.player = [AVPlayer playerWithURL:file];
+	[self.player.player play];
+	self.share.hidden = !self.allowShare;
+}
+
+- (void)close {
+	[self.player.player pause];
+	[self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (void)shareFile {
+	if (!self.file) return;
+	UIActivityViewController *a = [[UIActivityViewController alloc] initWithActivityItems:@[self.file] applicationActivities:nil];
+	a.popoverPresentationController.sourceView = self.share;
+	a.popoverPresentationController.sourceRect = self.share.bounds;
+	[self presentViewController:a animated:YES completion:nil];
 }
 
 @end

@@ -8,6 +8,9 @@
 @property (nonatomic, strong) UISegmentedControl *segment;
 @property (nonatomic, strong) FGInboxViewController *inbox;
 @property (nonatomic, strong) FGSharedAlbumsViewController *albums;
+@property (nonatomic, strong) UILabel *countLabel;
+@property (nonatomic, copy) NSString *inboxCount;
+@property (nonatomic, copy) NSString *albumsCount;
 @end
 
 @implementation FGMessagesViewController
@@ -28,16 +31,29 @@
 	self.segment.selectedSegmentIndex = 0;
 	[self.segment addTarget:self action:@selector(switched) forControlEvents:UIControlEventValueChanged];
 	self.navigationItem.titleView = self.segment;
-	self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:L(@"Select") style:UIBarButtonItemStylePlain target:self action:@selector(select)];
+	UIBarButtonItem *select = [[UIBarButtonItem alloc] initWithTitle:L(@"Select") style:UIBarButtonItemStylePlain target:self action:@selector(select)];
+	self.countLabel = [FGTheme label:15 weight:UIFontWeightRegular color:[FGTheme muted]];
+	self.countLabel.translatesAutoresizingMaskIntoConstraints = YES;
+	self.navigationItem.leftBarButtonItems = @[select, [[UIBarButtonItem alloc] initWithCustomView:self.countLabel]];
+	__weak typeof(self) me = self;
+	self.inbox.onCount = ^(NSUInteger shown, BOOL more) { me.inboxCount = [NSString stringWithFormat:more ? @"%lu+" : @"%lu", (unsigned long)shown]; [me showCount]; };
+	self.albums.onCount = ^(NSUInteger shown, BOOL more) { me.albumsCount = [NSString stringWithFormat:@"%lu", (unsigned long)shown]; [me showCount]; };
 	[self switched];
 }
 
 - (BOOL)showsAlbums { return self.segment.selectedSegmentIndex == 1; }
 
+// How many conversations (or albums) the chosen filters show; "+" while more pages remain.
+- (void)showCount {
+	self.countLabel.text = (self.showsAlbums ? self.albumsCount : self.inboxCount) ?: @"";
+	[self.countLabel sizeToFit];
+}
+
 - (void)switched {
 	if (self.isEditing) [self select];
 	self.inbox.view.hidden = self.showsAlbums;
 	self.albums.view.hidden = !self.showsAlbums;
+	[self showCount];
 	if (self.showsAlbums) [[NSNotificationCenter defaultCenter] postNotificationName:FGAlbumsChangedNotification object:nil];
 }
 
@@ -50,7 +66,7 @@
 	self.navigationItem.leftBarButtonItem.title = on ? L(@"Done") : L(@"Select");
 	self.navigationItem.leftBarButtonItem.style = on ? UIBarButtonItemStyleDone : UIBarButtonItemStylePlain;
 	UIToolbar *bar = self.navigationController.toolbar;
-	bar.barStyle = UIBarStyleBlack;
+	bar.barStyle = [FGTheme barStyle];
 	bar.translucent = NO;
 	bar.barTintColor = [FGTheme surface];
 	bar.tintColor = [FGTheme accent];
@@ -322,6 +338,8 @@
 // value: a number or a list of numbers; an empty choice keeps everyone.
 static BOOL FGMatches(id value, NSArray *chosen) {
 	if (![chosen isKindOfClass:[NSArray class]] || !chosen.count) return YES;
+	BOOL empty = !value || [value isKindOfClass:[NSNull class]] || ([value isKindOfClass:[NSArray class]] && ![value count]);
+	if (empty) return [chosen containsObject:@(-1)];   // "not specified"
 	for (id v in [value isKindOfClass:[NSArray class]] ? value : value ? @[value] : @[]) if ([chosen containsObject:@(FGInt(v))]) return YES;
 	return NO;
 }
@@ -366,6 +384,7 @@ static BOOL FGWithin(id value, id low, id high) {
 	for (NSDictionary *d in self.all) if (!self.filtersHere || [self keeps:d filters:f]) [kept addObject:d];
 	self.entries = kept;
 	[self.tableView reloadData];
+	if (self.onCount) self.onCount(kept.count, self.nextPage > 0);
 }
 
 #pragma mark Loading
@@ -448,7 +467,7 @@ static BOOL FGWithin(id value, id low, id high) {
 	NSDictionary *d = self.entries[indexPath.row];
 	NSDictionary *other = FGDicts(d[@"participants"]).firstObject;
 	NSString *hash = [FGUtil str:other[@"primaryMediaHash"]];
-	[cell.picture fg_setURL:hash.length ? [FGUtil thumbURL:hash] : nil placeholder:nil];
+	[cell.picture fg_setURL:hash.length ? [FGUtil thumbURL:hash] : nil placeholder:hash.length ? nil : [FGIcons noPhoto]];
 	NSString *pid = [FGUtil str:other[@"profileId"]];
 	__weak typeof(self) me = self;
 	cell.onPicture = ^{ [FGActions openProfile:me.navigationController profile:pid]; };
@@ -692,6 +711,7 @@ static BOOL FGWithin(id value, id low, id high) {
 	[super viewDidLoad];
 	self.albums = @[];
 	self.picked = [NSMutableSet set];
+	if (@available(iOS 14.0, *)) self.collectionView.allowsSelectionDuringEditing = YES;   // else taps are ignored while selecting
 	self.collectionView.backgroundColor = [FGTheme background];
 	self.collectionView.alwaysBounceVertical = YES;
 	[self.collectionView registerClass:[FGAlbumTile class] forCellWithReuseIdentifier:@"t"];
@@ -753,6 +773,7 @@ static BOOL FGWithin(id value, id low, id high) {
 			[list addObject:a];
 		}
 		self.empty.text = list.count ? nil : L(@"Nobody has shared an album with you.");
+		if (self.onCount) self.onCount(list.count, NO);
 		if ([list isEqualToArray:self.albums]) { if (list.count) [self.collectionView reloadItemsAtIndexPaths:self.collectionView.indexPathsForVisibleItems]; return; }
 		self.albums = list;
 		[self.collectionView reloadData];
@@ -772,7 +793,7 @@ static BOOL FGWithin(id value, id low, id high) {
 	NSString *cover = [FGUtil str:[FGUtil value:a path:@"coverContent.location"]];
 	NSString *face = [FGUtil str:[FGUtil value:a path:@"profile.profileUrl"]];
 	[t.cover fg_setURL:cover.length ? cover : (face.length ? face : nil) placeholder:nil];
-	[t.owner fg_setURL:face.length ? face : nil placeholder:nil];
+	[t.owner fg_setURL:face.length ? face : nil placeholder:face.length ? nil : [FGIcons noPhoto]];
 	NSString *owner = [FGUtil str:[FGUtil value:a path:@"profile.name"]];
 	t.name.text = owner.length ? owner : L(@"Someone");
 	NSInteger photos = (NSInteger)FGInt(a[@"imageCount"]), videos = (NSInteger)FGInt(a[@"videoCount"]);

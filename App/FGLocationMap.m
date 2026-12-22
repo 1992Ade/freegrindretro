@@ -13,6 +13,141 @@
 @property (nonatomic, copy) NSString *pinName;
 @end
 
+#pragma mark - Opening a place
+
+@interface FGMaps ()
++ (void)open:(CLLocationCoordinate2D)p with:(NSString *)app name:(NSString *)name from:(UIViewController *)vc;
+@end
+
+@interface FGPlaceViewController : UIViewController
+@property (nonatomic) CLLocationCoordinate2D place;
+@property (nonatomic, copy) NSString *name;
+@end
+
+@implementation FGMaps
+
+// key, name, URL scheme (nil: always there). Links from each app's own documentation.
++ (NSArray<NSArray *> *)apps {
+	return @[@[@"google", @"Google Maps", @"comgooglemaps"], @[@"apple", @"Apple Maps", @"maps"], @[@"waze", @"Waze", @"waze"],
+		@[@"citymapper", @"Citymapper", @"citymapper"], @[@"here", @"HERE WeGo", @"here-location"], @[@"organic", @"Organic Maps", @"om"],
+		@[@"mapsme", @"MAPS.ME", @"mapsme"], @[@"osmand", @"OsmAnd", @"osmandmaps"], @[@"magicearth", @"Magic Earth", @"magicearth"],
+		@[@"yandex", @"Yandex Maps", @"yandexmaps"], @[@"2gis", @"2GIS", @"dgis"], @[@"sygic", @"Sygic", @"com.sygic.aura"],
+		@[@"web", @"Google Maps (website)", [NSNull null]], @[@"app", @"In the app", [NSNull null]]];
+}
+
++ (BOOL)installed:(NSArray *)app {
+	if (![app[2] isKindOfClass:[NSString class]]) return YES;
+	return [[UIApplication sharedApplication] canOpenURL:[NSURL URLWithString:[app[2] stringByAppendingString:@"://"]]];
+}
+
++ (NSArray<NSArray<NSString *> *> *)choices {
+	NSMutableArray *list = [NSMutableArray array];
+	for (NSArray *a in [self apps]) if ([self installed:a]) [list addObject:@[a[0], a[1]]];
+	return list;
+}
+
+// The app chosen in Me, if still installed; else Google Maps, else the app's own map.
++ (NSString *)choice {
+	NSString *saved = [[NSUserDefaults standardUserDefaults] stringForKey:@"fg.maps"];
+	NSArray *google = nil;
+	for (NSArray *a in [self apps]) {
+		if ([a[0] isEqualToString:saved] && [self installed:a]) return saved;
+		if ([a[0] isEqualToString:@"google"]) google = a;
+	}
+	return [self installed:google] ? @"google" : @"app";
+}
+
++ (void)choose:(NSString *)key { [[NSUserDefaults standardUserDefaults] setObject:key forKey:@"fg.maps"]; }
+
++ (NSString *)choiceName {
+	for (NSArray *a in [self apps]) if ([a[0] isEqualToString:[self choice]]) return L(a[1]);
+	return @"";
+}
+
+// Every link puts a pin on the exact point, not only the map around it.
++ (NSString *)link:(NSString *)app at:(CLLocationCoordinate2D)p name:(NSString *)name {
+	NSString *lat = [NSString stringWithFormat:@"%.6f", p.latitude], *lon = [NSString stringWithFormat:@"%.6f", p.longitude];
+	NSString *both = [NSString stringWithFormat:@"%@,%@", lat, lon];
+	NSString *label = [(name.length ? name : L(@"Location")) stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]] ?: @"";
+	NSDictionary *links = @{
+		@"google": [NSString stringWithFormat:@"comgooglemaps://?q=%@&center=%@&zoom=16", both, both],
+		@"apple": [NSString stringWithFormat:@"maps://?ll=%@&q=%@", both, label],
+		@"waze": [NSString stringWithFormat:@"waze://?ll=%@&navigate=no", both],
+		@"citymapper": [NSString stringWithFormat:@"citymapper://directions?endcoord=%@&endname=%@", both, label],
+		@"here": [NSString stringWithFormat:@"here-location://%@,%@", both, label],
+		@"organic": [NSString stringWithFormat:@"om://map?ll=%@&n=%@", both, label],
+		@"mapsme": [NSString stringWithFormat:@"mapsme://map?ll=%@&n=%@", both, label],
+		@"osmand": [NSString stringWithFormat:@"osmandmaps://?lat=%@&lon=%@&z=16&title=%@", lat, lon, label],
+		@"magicearth": [NSString stringWithFormat:@"magicearth://?show_on_map&lat=%@&lon=%@&name=%@", lat, lon, label],
+		@"yandex": [NSString stringWithFormat:@"yandexmaps://maps.yandex.ru/?pt=%@,%@&z=16", lon, lat],
+		@"2gis": [NSString stringWithFormat:@"dgis://2gis.ru/geo/%@,%@", lon, lat],
+		@"sygic": [NSString stringWithFormat:@"com.sygic.aura://coordinate%%7C%@%%7C%@%%7Cshow", lon, lat],
+		@"web": [@"https://www.google.com/maps/search/?api=1&query=" stringByAppendingString:both]};
+	return links[app];
+}
+
++ (void)open:(CLLocationCoordinate2D)p with:(NSString *)app name:(NSString *)name from:(UIViewController *)vc {
+	NSString *link = [self link:app at:p name:name];
+	__weak UIViewController *from = vc;
+	void (^inApp)(void) = ^{
+		UIViewController *at = from;
+		if (!at) return;
+		FGPlaceViewController *map = [FGPlaceViewController new];
+		map.place = p;
+		map.name = name;
+		if (at.navigationController) [at.navigationController pushViewController:map animated:YES];
+		else [at presentViewController:[[UINavigationController alloc] initWithRootViewController:map] animated:YES completion:nil];
+	};
+	NSURL *url = link ? [NSURL URLWithString:link] : nil;
+	if (!url) { inApp(); return; }
+	// The app refused the link (removed, or another format): the app's own map.
+	[[UIApplication sharedApplication] openURL:url options:@{} completionHandler:^(BOOL ok) { if (!ok) dispatch_async(dispatch_get_main_queue(), inApp); }];
+}
+
++ (void)open:(CLLocationCoordinate2D)place name:(NSString *)name from:(UIViewController *)vc {
+	if (!CLLocationCoordinate2DIsValid(place)) return;
+	[self open:place with:[self choice] name:name from:vc];
+}
+
+@end
+
+@implementation FGPlaceViewController
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.title = self.name.length ? self.name : L(@"Location");
+	self.view.backgroundColor = [FGTheme background];
+	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:L(@"Open in…") style:UIBarButtonItemStylePlain target:self action:@selector(openIn)];
+	MKMapView *map = [[MKMapView alloc] initWithFrame:self.view.bounds];
+	map.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+	map.showsUserLocation = YES;
+	[self.view addSubview:map];
+	MKPointAnnotation *pin = [MKPointAnnotation new];
+	pin.coordinate = self.place;
+	pin.title = self.title;
+	[map addAnnotation:pin];
+	[map setRegion:MKCoordinateRegionMakeWithDistance(self.place, 700, 700) animated:NO];
+	[map selectAnnotation:pin animated:NO];
+}
+
+- (void)openIn {
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:nil message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+	for (NSArray *c in [FGMaps choices]) {
+		if ([c[0] isEqualToString:@"app"]) continue;
+		[a addAction:[UIAlertAction actionWithTitle:L(c[1]) style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+			[FGMaps open:self.place with:c[0] name:self.name from:self];
+		}]];
+	}
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Copy the coordinates") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+		[UIPasteboard generalPasteboard].string = [NSString stringWithFormat:@"%.6f, %.6f", self.place.latitude, self.place.longitude];
+	}]];
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+	a.popoverPresentationController.barButtonItem = self.navigationItem.rightBarButtonItem;
+	[self presentViewController:a animated:YES completion:nil];
+}
+
+@end
+
 @implementation FGLocationViewController
 
 - (void)viewDidLoad {
@@ -36,9 +171,9 @@
 
 	self.search = [UISearchBar new];
 	self.search.translatesAutoresizingMaskIntoConstraints = NO;
-	self.search.barStyle = UIBarStyleBlack;
+	self.search.barStyle = [FGTheme barStyle];
 	self.search.placeholder = L(@"Search a city or place");
-	self.search.keyboardAppearance = UIKeyboardAppearanceDark;
+	self.search.keyboardAppearance = [FGTheme keyboard];
 	self.search.delegate = self;
 	[self.view addSubview:self.search];
 

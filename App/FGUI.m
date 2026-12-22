@@ -38,6 +38,23 @@
 	return [NSAttributedString attributedStringWithAttachment:a];
 }
 
+// Grey silhouette on the surface colour, drawn for the current palette.
++ (UIImage *)noPhoto {
+	static NSMutableDictionary *made;
+	if (!made) made = [NSMutableDictionary dictionary];
+	NSString *key = [FGTheme light] ? @"light" : @"dark";
+	if (made[key]) return made[key];
+	CGRect r = CGRectMake(0, 0, 120, 120);
+	UIGraphicsBeginImageContextWithOptions(r.size, YES, 0);
+	[[FGTheme surface2] setFill];
+	UIRectFill(r);
+	[[self named:@"tab-user" color:[FGTheme muted]] drawInRect:CGRectInset(r, 30, 30)];
+	UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+	UIGraphicsEndImageContext();
+	if (image) made[key] = image;
+	return image;
+}
+
 + (UIImage *)pin { return [self named:@"pin"]; }
 + (UIImage *)sliders { return [self named:@"sliders"]; }
 + (UIImage *)terminal { return [self named:@"terminal"]; }
@@ -143,8 +160,8 @@ static UIView *FGLockCover;
 	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:L(@"Clear") style:UIBarButtonItemStylePlain target:self action:@selector(clear)];
 	if (self.options.count > 25) {
 		UISearchBar *search = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 50)];
-		search.barStyle = UIBarStyleBlack;
-		search.keyboardAppearance = UIKeyboardAppearanceDark;
+		search.barStyle = [FGTheme barStyle];
+		search.keyboardAppearance = [FGTheme keyboard];
 		search.placeholder = L(@"Search");
 		search.delegate = self;
 		self.tableView.tableHeaderView = search;
@@ -613,6 +630,21 @@ static UIView *FGLockCover;
 	}
 	mark.hidden = rank == NSNotFound;
 	mark.text = rank == NSNotFound ? nil : [NSString stringWithFormat:@"%lu", (unsigned long)rank + 1];
+	UILabel *sent = [cell.contentView viewWithTag:10];
+	if (!sent) {
+		sent = [[UILabel alloc] initWithFrame:cell.contentView.bounds];
+		sent.tag = 10;
+		sent.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+		sent.backgroundColor = [UIColor colorWithWhite:0 alpha:0.5];
+		sent.textColor = [UIColor whiteColor];
+		sent.textAlignment = NSTextAlignmentCenter;
+		sent.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+		sent.text = L(@"Sent");
+		sent.layer.cornerRadius = 8;
+		sent.clipsToBounds = YES;
+		[cell.contentView insertSubview:sent belowSubview:mark];
+	}
+	sent.hidden = ip.item == 0 || !FGFlag(self.media[ip.item - 1][@"used"]);
 	return cell;
 }
 
@@ -787,12 +819,18 @@ static UIView *FGLockCover;
 	self.tableView.backgroundColor = [FGTheme background];
 }
 
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 3; }
+// Section 0: the palette; then units, grid columns, chat.
+- (NSArray<NSString *> *)themes {
+	if (@available(iOS 13.0, *)) return @[@"dark", @"light", @"auto"];
+	return @[@"dark", @"light"];
+}
 
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return section == 1 ? 3 : section == 0 ? 2 : 3; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 4; }
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return section == 0 ? self.themes.count : section == 1 ? 2 : 3; }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-	return L((@[@"Units", @"Grid columns", @"Chat"][section]));
+	return L((@[@"Theme", @"Units", @"Grid columns", @"Chat"][section]));
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -802,10 +840,14 @@ static UIView *FGLockCover;
 	cell.tintColor = [FGTheme accent];
 	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
 	if (indexPath.section == 0) {
+		NSString *mode = self.themes[indexPath.row];
+		cell.textLabel.text = L((@{@"dark": @"Dark", @"light": @"Light", @"auto": @"Automatic (like the iPhone)"}[mode]));
+		cell.accessoryType = [mode isEqualToString:[FGTheme mode]] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+	} else if (indexPath.section == 1) {
 		BOOL imperial = [d boolForKey:@"fg.imperial"];
 		cell.textLabel.text = indexPath.row == 0 ? L(@"Metric (km, cm, kg)") : L(@"Imperial (mi, ft, lb)");
 		cell.accessoryType = (indexPath.row == 1) == imperial ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
-	} else if (indexPath.section == 1) {
+	} else if (indexPath.section == 2) {
 		NSInteger c = MAX(3, [d integerForKey:@"fg.grid.columns"]);
 		cell.textLabel.text = [NSString stringWithFormat:L(@"%ld columns"), (long)indexPath.row + 3];
 		cell.accessoryType = c == indexPath.row + 3 ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
@@ -823,7 +865,7 @@ static UIView *FGLockCover;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-	return section == 2 ? L(@"GIF search off: the button is hidden and the app never contacts GIPHY.") : nil;
+	return section == 3 ? L(@"GIF search off: the button is hidden and the app never contacts GIPHY.") : nil;
 }
 
 - (NSArray<NSString *> *)chatKeys { return @[@"fg.giphy.off", @"fg.reads.off", @"fg.typing.off"]; }
@@ -833,8 +875,12 @@ static UIView *FGLockCover;
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
 	[tableView deselectRowAtIndexPath:indexPath animated:YES];
 	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
-	if (indexPath.section == 0) [d setBool:indexPath.row == 1 forKey:@"fg.imperial"];
-	else if (indexPath.section == 1) [d setInteger:indexPath.row + 3 forKey:@"fg.grid.columns"];
+	if (indexPath.section == 0) {
+		[FGTheme setMode:self.themes[indexPath.row]];
+		if ([FGTheme refresh]) { [(FGAppDelegate *)[UIApplication sharedApplication].delegate themeChanged:YES]; return; }
+	}
+	else if (indexPath.section == 1) [d setBool:indexPath.row == 1 forKey:@"fg.imperial"];
+	else if (indexPath.section == 2) [d setInteger:indexPath.row + 3 forKey:@"fg.grid.columns"];
 	[tableView reloadData];
 }
 

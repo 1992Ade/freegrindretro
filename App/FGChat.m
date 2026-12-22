@@ -222,7 +222,7 @@ static __weak FGChatViewController *FGOpenChat;
 	self.input.layer.cornerRadius = 18;
 	self.input.textContainerInset = UIEdgeInsetsMake(9, 10, 9, 10);
 	self.input.scrollEnabled = NO;
-	self.input.keyboardAppearance = UIKeyboardAppearanceDark;
+	self.input.keyboardAppearance = [FGTheme keyboard];
 	self.input.delegate = self;
 	[self.composer addSubview:self.input];
 
@@ -362,7 +362,7 @@ static __weak FGChatViewController *FGOpenChat;
 - (void)refreshHeader {
 	BOOL online = [FGUtil isOnline:self.person[@"onlineUntil"]];
 	NSString *hash = [FGUtil str:self.person[@"mediaHash"]];
-	if (hash.length) [self.headPicture fg_setURL:[FGUtil thumbURL:hash] placeholder:nil];
+	[self.headPicture fg_setURL:hash.length ? [FGUtil thumbURL:hash] : nil placeholder:hash.length ? nil : [FGIcons noPhoto]];
 	BOOL visiting = [FGPeople visiting:self.profileId];
 	self.headDot.hidden = !online || visiting;
 	self.headPlane.hidden = !visiting;
@@ -1084,8 +1084,8 @@ static __weak FGChatViewController *FGOpenChat;
 		if (!mine) { vc.ownerId = self.profileId; vc.ownerName = self.name; }
 		[self.navigationController pushViewController:vc animated:YES];
 	} else if ([type isEqualToString:@"Location"]) {
-		NSString *url = [NSString stringWithFormat:@"https://maps.apple.com/?ll=%@,%@", b[@"lat"], b[@"lon"]];
-		[[UIApplication sharedApplication] openURL:[NSURL URLWithString:url] options:@{} completionHandler:nil];
+		if (!b[@"lat"] || !b[@"lon"]) return;
+		[FGMaps open:CLLocationCoordinate2DMake(FGDbl(b[@"lat"]), FGDbl(b[@"lon"])) name:self.name from:self];
 	} else if ([type isEqualToString:@"Audio"]) {
 		[self toggleVoice:m];
 	} else if ([type isEqualToString:@"Video"] || [type isEqualToString:@"NonExpiringVideo"]) {
@@ -1242,38 +1242,35 @@ static __weak FGChatViewController *FGOpenChat;
 		[FGUtil alert:self title:L(@"No views left for this video") message:nil];
 		return;
 	}
-	self.busy = L(@"Loading…");
-	[FGAPI message:[FGUtil str:m[@"messageId"]] in:self.conversationId completion:^(id json, NSInteger status, NSError *error) {
-		self.busy = nil;
-		NSString *url = [FGUtil str:[FGUtil value:json path:@"message.body.url"]];
-		if (!url.length) { [FGUtil alert:self title:L(@"Could not load the media") message:error.localizedDescription]; return; }
-		[self playMedia:url limited:[b[@"maxViews"] isKindOfClass:[NSNumber class]]];
-	}];
+	BOOL limited = [b[@"maxViews"] isKindOfClass:[NSNumber class]];
+	NSString *mid = [FGUtil str:m[@"messageId"]], *cid = self.conversationId;
+	[self showVideo:^(void (^done)(NSURL *)) {
+		[FGAPI message:mid in:cid completion:^(id json, NSInteger status, NSError *error) {
+			NSString *url = [FGUtil str:[FGUtil value:json path:@"message.body.url"]];
+			if (!url.length) { done(nil); return; }
+			[FGChatViewController fetchVideo:url limited:limited done:done];
+		}];
+	} share:!limited];
 }
 
-// limited: a video with a number of views is only played, without the share sheet.
+// The player opens at once and shows its own loading.
+// limited: a video with a number of views is only played, never shared.
 - (void)playMedia:(NSString *)url limited:(BOOL)limited {
-	self.busy = L(@"Loading…");
-	void (^play)(NSData *) = ^(NSData *data) {
-		dispatch_async(dispatch_get_main_queue(), ^{
-			self.busy = nil;
-			if (!data) { [FGUtil alert:self title:L(@"Could not load the media") message:nil]; return; }
-			NSString *ext = [url containsString:@".mp4"] || [url containsString:@"video"] ? @"mp4" : @"m4a";
-			NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"fg-play.%@", ext]];
-			[data writeToFile:path atomically:YES];
-			if (limited) {
-				AVPlayerViewController *player = [AVPlayerViewController new];
-				player.player = [AVPlayer playerWithURL:[NSURL fileURLWithPath:path]];
-				[self presentViewController:player animated:YES completion:^{ [player.player play]; }];
-				return;
-			}
-			self.doc = [UIDocumentInteractionController interactionControllerWithURL:[NSURL fileURLWithPath:path]];
-			self.doc.delegate = (id<UIDocumentInteractionControllerDelegate>)self;
-			[self.doc presentPreviewAnimated:YES];
-		});
+	[self showVideo:^(void (^done)(NSURL *)) { [FGChatViewController fetchVideo:url limited:limited done:done]; } share:!limited];
+}
+
+- (void)showVideo:(void (^)(void (^)(NSURL *)))loader share:(BOOL)share {
+	[self presentViewController:[[FGVideoViewer alloc] initWithLoader:loader allowShare:share] animated:YES completion:nil];
+}
+
++ (void)fetchVideo:(NSString *)url limited:(BOOL)limited done:(void (^)(NSURL *))done {
+	void (^keep)(NSData *) = ^(NSData *data) {
+		NSString *ext = [url containsString:@".mp4"] || [url containsString:@"video"] ? @"mp4" : @"m4a";
+		NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"fg-%@.%@", [FGUtil uuid], ext]];
+		done(data && [data writeToFile:path atomically:YES] ? [NSURL fileURLWithPath:path] : nil);
 	};
-	if (limited) [[FGCore shared] fetchMedia:url video:YES completion:play];
-	else [[FGImageLoader shared] loadData:url completion:play];
+	if (limited) [[FGCore shared] fetchMedia:url video:YES completion:keep];
+	else [[FGImageLoader shared] loadData:url completion:keep];
 }
 
 - (UIViewController *)documentInteractionControllerViewControllerForPreview:(UIDocumentInteractionController *)controller { return self; }

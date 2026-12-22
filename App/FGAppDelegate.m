@@ -60,10 +60,10 @@
 	NSString *report = [self recoverIfNeeded];
 	// Woken by iOS in the background: not a launch the user saw fail.
 	if (application.applicationState == UIApplicationStateBackground) [self launchSurvived];
+	[FGTheme refresh];
 	[FGTheme apply];
 	self.window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
-	self.window.backgroundColor = [FGTheme background];
-	self.window.tintColor = [FGTheme accent];
+	[self paintWindow];
 	[UNUserNotificationCenter currentNotificationCenter].delegate = self;
 	[application setMinimumBackgroundFetchInterval:[FGNotifier shared].enabled
 		? UIApplicationBackgroundFetchIntervalMinimum : UIApplicationBackgroundFetchIntervalNever];
@@ -81,6 +81,26 @@
 		});
 	}
 	return YES;
+}
+
+- (void)paintWindow {
+	self.window.backgroundColor = [FGTheme background];
+	self.window.tintColor = [FGTheme accent];
+	// Keyboards, alerts and pickers follow the app's palette, not the iPhone's.
+	if (@available(iOS 13.0, *)) self.window.overrideUserInterfaceStyle = [FGTheme light] ? UIUserInterfaceStyleLight : UIUserInterfaceStyleDark;
+}
+
+// The screens are built again in the new palette (colours are read when a screen is made).
+- (void)themeChanged:(BOOL)backToDisplay {
+	[FGTheme apply];
+	[self paintWindow];
+	if (![FGCore shared].hasSession) { [self showSignIn]; return; }
+	UITabBarController *old = (UITabBarController *)self.window.rootViewController;
+	NSUInteger tab = [old isKindOfClass:[UITabBarController class]] ? old.selectedIndex : 0;
+	[self showMain];
+	UITabBarController *tabs = (UITabBarController *)self.window.rootViewController;
+	tabs.selectedIndex = backToDisplay ? 4 : tab;
+	if (backToDisplay) [(UINavigationController *)tabs.selectedViewController pushViewController:[[FGDisplaySettingsViewController alloc] initWithStyle:UITableViewStyleGrouped] animated:NO];
 }
 
 - (void)showMain {
@@ -147,6 +167,9 @@
 	[[FGNotifier shared] enterForeground];
 	[[FGCore shared] setActive:YES];
 	[[FGNotifier shared] resetBadge];
+	// Auto: iOS may have switched between light and dark meanwhile. Not over a
+	// call or a photo, which would close.
+	if ([[FGTheme mode] isEqualToString:@"auto"] && !self.window.rootViewController.presentedViewController && [FGTheme refresh]) [self themeChanged:NO];
 }
 
 - (void)applicationWillTerminate:(UIApplication *)application { [self launchSurvived]; }

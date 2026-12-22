@@ -67,7 +67,7 @@
 	FGRowCell *cell = [FGRowCell dequeue:tableView];
 	NSDictionary *p = self.list[indexPath.row];
 	NSString *hash = [FGUtil str:p[@"profileImageMediaHash"]];
-	[cell.picture fg_setURL:hash.length ? [FGUtil thumbURL:hash] : nil placeholder:nil];
+	[cell.picture fg_setURL:hash.length ? [FGUtil thumbURL:hash] : nil placeholder:hash.length ? nil : [FGIcons noPhoto]];
 	NSString *pid = [FGUtil str:p[@"profileId"]];
 	__weak typeof(self) me = self;
 	cell.onPicture = ^{ [FGActions openProfile:me.navigationController profile:pid]; };
@@ -320,7 +320,7 @@
 	FGRowCell *cell = [FGRowCell dequeue:tableView];
 	NSDictionary *post = self.posts[indexPath.row], *profile = [self profileOf:post];
 	NSString *hash = [FGUtil str:profile[@"mediaHash"]];
-	[cell.picture fg_setURL:hash.length ? [FGUtil thumbURL:hash] : nil placeholder:nil];
+	[cell.picture fg_setURL:hash.length ? [FGUtil thumbURL:hash] : nil placeholder:hash.length ? nil : [FGIcons noPhoto]];
 	NSString *pid = [FGUtil str:profile[@"profileId"]];
 	__weak typeof(self) me = self;
 	cell.onPicture = ^{ [FGActions openProfile:me.navigationController profile:pid]; };
@@ -402,7 +402,7 @@
 	NSString *name = [FGUtil str:p[@"displayName"]];
 	cell.title.text = name.length && ![name isEqualToString:@"4"] ? name : L(@"Blocked profile");
 	NSString *hash = [FGUtil str:FGDicts(p[@"medias"]).firstObject[@"mediaHash"]];
-	[cell.picture fg_setURL:hash.length ? [FGUtil thumbURL:hash] : nil placeholder:nil];
+	[cell.picture fg_setURL:hash.length ? [FGUtil thumbURL:hash] : nil placeholder:hash.length ? nil : [FGIcons noPhoto]];
 	cell.detail.text = [NSString stringWithFormat:L(@"ID %@ · blocked %@ ago"), pid, [FGUtil agoText:b[@"blockedTime"]]];
 	return cell;
 }

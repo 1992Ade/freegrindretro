@@ -287,9 +287,9 @@ static NSString *const FGGiphyKey = @"zf7gBZ531pHaTJN3ne0jDdAepsNreB2X";
 	self.view.backgroundColor = [FGTheme background];
 	self.search = [UISearchBar new];
 	self.search.translatesAutoresizingMaskIntoConstraints = NO;
-	self.search.barStyle = UIBarStyleBlack;
+	self.search.barStyle = [FGTheme barStyle];
 	self.search.placeholder = L(@"Search GIPHY");
-	self.search.keyboardAppearance = UIKeyboardAppearanceDark;
+	self.search.keyboardAppearance = [FGTheme keyboard];
 	self.search.delegate = self;
 	[self.view addSubview:self.search];
 	UICollectionViewFlowLayout *layout = [UICollectionViewFlowLayout new];
@@ -470,6 +470,7 @@ static NSString *const FGGiphyKey = @"zf7gBZ531pHaTJN3ne0jDdAepsNreB2X";
 @property (nonatomic, strong) UIButton *record;
 @property (nonatomic, strong) NSTimer *timer;
 @property (nonatomic, copy) NSString *path;
+@property (nonatomic) CFTimeInterval started;
 @end
 
 @implementation FGVoiceRecorder
@@ -524,14 +525,18 @@ static NSString *const FGGiphyKey = @"zf7gBZ531pHaTJN3ne0jDdAepsNreB2X";
 			self.recorder = [[AVAudioRecorder alloc] initWithURL:[NSURL fileURLWithPath:self.path] settings:settings error:nil];
 			if (![self.recorder recordForDuration:120]) { [FGUtil alert:self title:L(@"Could not record") message:nil]; return; }
 			[self.record setTitle:L(@"Stop and send") forState:UIControlStateNormal];
-			self.timer = [NSTimer scheduledTimerWithTimeInterval:0.25 target:self selector:@selector(tick) userInfo:nil repeats:YES];
+			self.started = CACurrentMediaTime();
+			self.timeLabel.text = @"0:00";
+			self.timer = [NSTimer timerWithTimeInterval:0.25 target:self selector:@selector(tick) userInfo:nil repeats:YES];
+			[[NSRunLoop mainRunLoop] addTimer:self.timer forMode:NSRunLoopCommonModes];
 		});
 	}];
 }
 
+// The recorder's own clock stays at 0 with this file type: our own clock is used.
 - (void)tick {
-	NSTimeInterval t = self.recorder.currentTime;
-	if (t > self.length) self.length = t;   // back to 0 once stopped
+	NSTimeInterval t = MAX(self.recorder.currentTime, CACurrentMediaTime() - self.started);
+	if (t > self.length) self.length = t;
 	self.timeLabel.text = [NSString stringWithFormat:@"%d:%02d", (int)t / 60, (int)t % 60];
 	if (!self.recorder.recording) [self finish];
 }
@@ -578,7 +583,7 @@ static NSString *const FGGiphyKey = @"zf7gBZ531pHaTJN3ne0jDdAepsNreB2X";
 	self.text.font = [UIFont systemFontOfSize:16];
 	self.text.layer.cornerRadius = 10;
 	self.text.textContainerInset = UIEdgeInsetsMake(10, 8, 10, 8);
-	self.text.keyboardAppearance = UIKeyboardAppearanceDark;
+	self.text.keyboardAppearance = [FGTheme keyboard];
 	[self.text.heightAnchor constraintEqualToConstant:150].active = YES;
 	self.phone = [FGTheme field:L(@"Phone number")];
 	self.phone.keyboardType = UIKeyboardTypePhonePad;

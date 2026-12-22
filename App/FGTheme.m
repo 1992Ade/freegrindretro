@@ -6,20 +6,45 @@ static UIColor *FGHex(uint32_t rgb) {
 
 @implementation FGTheme
 
-+ (UIColor *)background { return FGHex(0x0f131a); }
-+ (UIColor *)surface { return FGHex(0x161d27); }
-+ (UIColor *)surface2 { return FGHex(0x1f2835); }
-+ (UIColor *)border { return FGHex(0x2b3646); }
-+ (UIColor *)text { return FGHex(0xf3f5f8); }
-+ (UIColor *)muted { return FGHex(0x96a2b6); }
-+ (UIColor *)accent { return FGHex(0xffcc01); }
-+ (UIColor *)accentText { return FGHex(0x1a1a1a); }
-+ (UIColor *)online { return FGHex(0x3ddc84); }
-+ (UIColor *)danger { return FGHex(0xff5c5c); }
+static BOOL FGLight;
+
++ (NSString *)mode {
+	NSString *m = [[NSUserDefaults standardUserDefaults] stringForKey:@"fg.theme"];
+	return [@[@"light", @"auto"] containsObject:m] ? m : @"dark";
+}
+
++ (void)setMode:(NSString *)mode { [[NSUserDefaults standardUserDefaults] setObject:mode forKey:@"fg.theme"]; }
+
+// iOS 12 has no dark mode setting: "auto" stays dark there.
++ (BOOL)refresh {
+	BOOL light = [[self mode] isEqualToString:@"light"];
+	if ([[self mode] isEqualToString:@"auto"]) {
+		if (@available(iOS 13.0, *)) light = [UIScreen mainScreen].traitCollection.userInterfaceStyle == UIUserInterfaceStyleLight;
+	}
+	BOOL changed = light != FGLight;
+	FGLight = light;
+	return changed;
+}
+
++ (BOOL)light { return FGLight; }
++ (UIBarStyle)barStyle { return FGLight ? UIBarStyleDefault : UIBarStyleBlack; }
++ (UIKeyboardAppearance)keyboard { return FGLight ? UIKeyboardAppearanceLight : UIKeyboardAppearanceDark; }
+
+// Light: orange rather than yellow, which is hard to see on white.
++ (UIColor *)background { return FGHex(FGLight ? 0xf2f2f6 : 0x0f131a); }
++ (UIColor *)surface { return FGHex(FGLight ? 0xffffff : 0x161d27); }
++ (UIColor *)surface2 { return FGHex(FGLight ? 0xe8e8ee : 0x1f2835); }
++ (UIColor *)border { return FGHex(FGLight ? 0xd2d2db : 0x2b3646); }
++ (UIColor *)text { return FGHex(FGLight ? 0x14161b : 0xf3f5f8); }
++ (UIColor *)muted { return FGHex(FGLight ? 0x666e7c : 0x96a2b6); }
++ (UIColor *)accent { return FGHex(FGLight ? 0xe86f00 : 0xffcc01); }
++ (UIColor *)accentText { return FGHex(FGLight ? 0xffffff : 0x1a1a1a); }
++ (UIColor *)online { return FGHex(FGLight ? 0x16a34a : 0x3ddc84); }
++ (UIColor *)danger { return FGHex(FGLight ? 0xdc2626 : 0xff5c5c); }
 
 + (void)apply {
 	UINavigationBar *nav = [UINavigationBar appearance];
-	nav.barStyle = UIBarStyleBlack;
+	nav.barStyle = [self barStyle];
 	nav.translucent = NO;
 	nav.barTintColor = [self surface];
 	nav.tintColor = [self accent];
@@ -28,7 +53,7 @@ static UIColor *FGHex(uint32_t rgb) {
 		nav.largeTitleTextAttributes = @{NSForegroundColorAttributeName: [self text]};
 	}
 	UITabBar *tab = [UITabBar appearance];
-	tab.barStyle = UIBarStyleBlack;
+	tab.barStyle = [self barStyle];
 	tab.translucent = NO;
 	tab.barTintColor = [self surface];
 	tab.tintColor = [self accent];
@@ -41,7 +66,7 @@ static UIColor *FGHex(uint32_t rgb) {
 	// keyboardAppearance is set on each field: through UIAppearance it makes
 	// UIKit throw on iOS 12 when a UITextView is created.
 	[UIRefreshControl appearance].tintColor = [self muted];
-	// Alerts and action sheets are white: keep iOS's blue there.
+	// Alerts and action sheets keep iOS's blue, readable in both palettes.
 	[UIView appearanceWhenContainedInInstancesOfClasses:@[[UIAlertController class]]].tintColor =
 		[UIColor colorWithRed:0 green:122 / 255.0 blue:1 alpha:1];
 }
@@ -86,7 +111,7 @@ static UIColor *FGHex(uint32_t rgb) {
 	f.leftViewMode = UITextFieldViewModeAlways;
 	f.autocorrectionType = UITextAutocorrectionTypeNo;
 	f.autocapitalizationType = UITextAutocapitalizationTypeNone;
-	f.keyboardAppearance = UIKeyboardAppearanceDark;
+	f.keyboardAppearance = [self keyboard];
 	[f.heightAnchor constraintEqualToConstant:48].active = YES;
 	return f;
 }

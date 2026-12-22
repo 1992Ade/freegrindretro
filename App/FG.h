@@ -26,14 +26,21 @@ extern NSString *const FGAlbumsChangedNotification;   // a shared album expired,
 #pragma mark - Theme
 
 @interface FGTheme : NSObject
-+ (UIColor *)background;   // #0f131a
-+ (UIColor *)surface;      // #161d27
-+ (UIColor *)surface2;     // #1f2835
-+ (UIColor *)border;       // #2b3646
-+ (UIColor *)text;         // #f3f5f8
-+ (UIColor *)muted;        // #96a2b6
-+ (UIColor *)accent;       // #ffcc01
-+ (UIColor *)accentText;   // #1a1a1a
+// Two palettes: dark (yellow) and light (orange). "auto" follows iOS 13+.
++ (NSString *)mode;                   // dark, light, auto
++ (void)setMode:(NSString *)mode;
++ (BOOL)refresh;                      // works out the palette again; YES if it changed
++ (BOOL)light;
++ (UIBarStyle)barStyle;
++ (UIKeyboardAppearance)keyboard;
++ (UIColor *)background;
++ (UIColor *)surface;
++ (UIColor *)surface2;
++ (UIColor *)border;
++ (UIColor *)text;
++ (UIColor *)muted;
++ (UIColor *)accent;
++ (UIColor *)accentText;
 + (UIColor *)online;
 + (UIColor *)danger;
 + (void)apply;
@@ -346,6 +353,7 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 @property (nonatomic, strong) UIWindow *window;
 - (void)showMain;
 - (void)showSignIn;
+- (void)themeChanged:(BOOL)backToDisplay;
 @end
 
 @interface FGSignInViewController : UIViewController
@@ -367,11 +375,13 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 @end
 
 @interface FGInboxViewController : UITableViewController
+@property (nonatomic, copy, nullable) void (^onCount)(NSUInteger shown, BOOL more);   // after each filter
 @property (nonatomic, readonly) BOOL selecting;
 - (void)toggleSelect;
 @end
 
 @interface FGSharedAlbumsViewController : UICollectionViewController
+@property (nonatomic, copy, nullable) void (^onCount)(NSUInteger shown, BOOL more);
 - (void)toggleSelect;
 @end
 
@@ -481,6 +491,7 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 + (UIImage *)star:(BOOL)filled;
 + (UIImage *)dot:(UIColor *)color;
 + (UIImage *)hiddenPhoto;
++ (UIImage *)noPhoto;   // a silhouette for profiles without a photo
 + (UIImage *)jet:(nullable UIColor *)color;   // Right Now
 + (UIImage *)envelope:(UIColor *)color;   // unread
 + (UIImage *)checks:(UIColor *)color;     // read by the other person
@@ -535,6 +546,19 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 // Photos received in a conversation, and the albums that person shares.
 @interface FGReceivedPhotosViewController : UICollectionViewController
 - (instancetype)initWithConversationId:(NSString *)conversationId profileId:(NSString *)profileId name:(nullable NSString *)name;
+@end
+
+// Opens at once with a spinner, then plays the file that load gives (nil: failed).
+@interface FGVideoViewer : UIViewController
+- (instancetype)initWithLoader:(void (^)(void (^done)(NSURL *_Nullable file)))loader allowShare:(BOOL)allowShare;
+@end
+
+// Places: opened in the maps app chosen in Me, Google Maps first.
+@interface FGMaps : NSObject
++ (NSArray<NSArray<NSString *> *> *)choices;   // key, name
++ (NSString *)choiceName;
++ (void)choose:(NSString *)key;
++ (void)open:(CLLocationCoordinate2D)place name:(nullable NSString *)name from:(UIViewController *)vc;
 @end
 
 @interface FGPhotoViewer : UIViewController

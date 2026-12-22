@@ -92,7 +92,7 @@
 	NSString *hash = [FGUtil str:p[@"primaryMediaHash"]];
 	NSString *url = [FGUtil str:p[@"primaryImageUrl"]];
 	if (!url.length && hash.length) url = [FGUtil thumbURL:hash];
-	[self.photo fg_setURL:url placeholder:nil];
+	[self.photo fg_setURL:url placeholder:url.length ? nil : [FGIcons noPhoto]];
 	self.name.text = [FGUtil str:p[@"displayName"]];
 	BOOL online = [FGUtil isOnline:p[@"onlineUntil"]];
 	BOOL visiting = FGFlag(p[@"isVisiting"]);
@@ -385,7 +385,7 @@
 // key, title, options (@[value, label])
 + (NSArray *)lists {
 	return @[
-		@[@"sexualPositions", @"Position", @[@[@1, @"Top"], @[@2, @"Bottom"], @[@3, @"Versatile"], @[@4, @"Vers bottom"], @[@5, @"Vers top"], @[@6, @"Side"]]],
+		@[@"sexualPositions", @"Position", @[@[@1, @"Top"], @[@5, @"Vers top"], @[@3, @"Versatile"], @[@4, @"Vers bottom"], @[@2, @"Bottom"], @[@6, @"Side"], @[@-1, @"Not specified"]]],
 		@[@"tribes", @"Tribes", @[@[@1, @"Bear"], @[@2, @"Clean-cut"], @[@3, @"Daddy"], @[@4, @"Discreet"], @[@5, @"Geek"], @[@6, @"Jock"], @[@7, @"Leather"], @[@8, @"Otter"], @[@9, @"Poz"], @[@10, @"Rugged"], @[@11, @"Trans"], @[@12, @"Twink"], @[@13, @"Sober"]]],
 		@[@"bodyTypes", @"Body type", @[@[@1, @"Toned"], @[@2, @"Average"], @[@3, @"Large"], @[@4, @"Muscular"], @[@5, @"Slim"], @[@6, @"Stocky"]]],
 		@[@"lookingFor", @"Looking for", @[@[@2, @"Chat"], @[@3, @"Dates"], @[@4, @"Friends"], @[@5, @"Networking"], @[@6, @"Relationship"], @[@7, @"Hookups"]]],
@@ -684,6 +684,12 @@
 		iv.clipsToBounds = YES;
 		[iv fg_setURL:[FGUtil fullURL:hashes[i]] placeholder:nil];
 		[self.photos addSubview:iv];
+	}
+	if (!hashes.count) {
+		UIImageView *none = [[UIImageView alloc] initWithFrame:CGRectMake(0, 0, w, w)];
+		none.contentMode = UIViewContentModeScaleAspectFill;
+		none.image = [FGIcons noPhoto];
+		[self.photos addSubview:none];
 	}
 	self.photos.contentSize = CGSizeMake(MAX(1, hashes.count) * w, w);
 	self.pager.numberOfPages = hashes.count;
