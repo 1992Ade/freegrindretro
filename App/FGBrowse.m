@@ -792,20 +792,67 @@
 		[actions addArrangedSubview:photos];
 		[photos.widthAnchor constraintEqualToAnchor:edit.widthAnchor].active = YES;
 	}
-	UIButton *chat = [FGTheme primaryButton:L(@"Message")];
-	[chat addTarget:self action:@selector(chat) forControlEvents:UIControlEventTouchUpInside];
-	UIButton *tap = [FGTheme secondaryButton:L(@"Tap")];
-	[tap addTarget:self action:@selector(tap) forControlEvents:UIControlEventTouchUpInside];
-	UIButton *fav = [FGTheme secondaryButton:@""];
-	[fav setImage:[FGIcons star:self.favorite] forState:UIControlStateNormal];
-	fav.accessibilityLabel = L(@"Favorite");
-	[fav.widthAnchor constraintEqualToConstant:56].active = YES;
-	[fav addTarget:self action:@selector(toggleFavorite:) forControlEvents:UIControlEventTouchUpInside];
+	// Favourite (round) on the left, the three taps in one pill with thin
+	// separators, Message on the right with the send arrow of the chat.
 	if (!self.isMe) {
-		[actions addArrangedSubview:chat];
-		[actions addArrangedSubview:tap];
+		UIButton *fav = [FGTheme secondaryButton:@""];
+		[fav setImage:[FGIcons star:self.favorite] forState:UIControlStateNormal];
+		fav.accessibilityLabel = L(@"Favorite");
+		fav.layer.cornerRadius = 24;
+		[fav.widthAnchor constraintEqualToConstant:48].active = YES;
+		[fav addTarget:self action:@selector(toggleFavorite:) forControlEvents:UIControlEventTouchUpInside];
+
+		UIStackView *taps = [UIStackView new];
+		taps.translatesAutoresizingMaskIntoConstraints = NO;
+		taps.backgroundColor = [FGTheme surface2];
+		taps.alignment = UIStackViewAlignmentCenter;
+		UIView *pill = [UIView new];
+		pill.translatesAutoresizingMaskIntoConstraints = NO;
+		pill.backgroundColor = [FGTheme surface2];
+		pill.layer.cornerRadius = 24;
+		pill.layer.borderWidth = 1;
+		pill.layer.borderColor = [FGTheme border].CGColor;
+		pill.clipsToBounds = YES;
+		[pill addSubview:taps];
+		NSArray *emoji = @[@"👋", @"🔥", @"😈"], *kinds = @[L(@"Friendly"), L(@"Hot"), L(@"Looking")];
+		NSMutableArray *buttons = [NSMutableArray array];
+		for (NSUInteger i = 0; i < emoji.count; i++) {
+			if (i) {
+				UIView *line = [UIView new];
+				line.translatesAutoresizingMaskIntoConstraints = NO;
+				line.backgroundColor = [FGTheme border];
+				[line.widthAnchor constraintEqualToConstant:1].active = YES;
+				[line.heightAnchor constraintEqualToConstant:24].active = YES;
+				[taps addArrangedSubview:line];
+			}
+			UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+			b.translatesAutoresizingMaskIntoConstraints = NO;
+			[b setTitle:emoji[i] forState:UIControlStateNormal];
+			b.titleLabel.font = [UIFont systemFontOfSize:22];
+			b.accessibilityLabel = [NSString stringWithFormat:@"%@ : %@", L(@"Tap"), kinds[i]];
+			b.tag = i;
+			[b addTarget:self action:@selector(sendTap:) forControlEvents:UIControlEventTouchUpInside];
+			[b.heightAnchor constraintEqualToConstant:48].active = YES;
+			if (buttons.count) [b.widthAnchor constraintEqualToAnchor:[buttons[0] widthAnchor]].active = YES;
+			[buttons addObject:b];
+			[taps addArrangedSubview:b];
+		}
+		[NSLayoutConstraint activateConstraints:@[[taps.topAnchor constraintEqualToAnchor:pill.topAnchor], [taps.bottomAnchor constraintEqualToAnchor:pill.bottomAnchor],
+			[taps.leadingAnchor constraintEqualToAnchor:pill.leadingAnchor], [taps.trailingAnchor constraintEqualToAnchor:pill.trailingAnchor],
+			[pill.heightAnchor constraintEqualToConstant:48]]];
+
+		UIButton *chat = [FGTheme primaryButton:@""];
+		[chat setImage:[FGIcons named:@"send"] forState:UIControlStateNormal];
+		chat.tintColor = [FGTheme accentFillText];
+		chat.accessibilityLabel = L(@"Message");
+		chat.layer.cornerRadius = 24;
+		[chat.widthAnchor constraintEqualToConstant:84].active = YES;
+		[chat addTarget:self action:@selector(chat) forControlEvents:UIControlEventTouchUpInside];
+
+		actions.spacing = 10;
 		[actions addArrangedSubview:fav];
-		[tap.widthAnchor constraintEqualToAnchor:chat.widthAnchor].active = YES;
+		[actions addArrangedSubview:pill];
+		[actions addArrangedSubview:chat];
 	}
 	[self.stack addArrangedSubview:actions];
 
@@ -927,6 +974,16 @@
 }
 
 - (void)chat { [FGActions openChat:self.navigationController profile:self.profileId name:[FGUtil str:self.profile[@"displayName"]]]; }
+
+// One of the three taps, sent at once as in Grindr.
+- (void)sendTap:(UIButton *)b {
+	b.enabled = NO;
+	[FGAPI sendTap:self.profileId type:b.tag completion:^(id json, NSInteger s, NSError *e) {
+		b.enabled = YES;
+		if (e) [FGUtil alert:self title:L(@"Tap failed") message:e.localizedDescription];
+		else [FGUtil alert:self title:FGFlag(json[@"isMutual"]) ? L(@"It's mutual!") : L(@"Tap sent") message:nil];
+	}];
+}
 
 - (void)tap {
 	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Send a tap") message:nil preferredStyle:UIAlertControllerStyleActionSheet];

@@ -464,6 +464,7 @@ static __weak FGChatViewController *FGOpenChat;
 - (void)reportRead:(NSString *)messageId {
 	if ([[NSUserDefaults standardUserDefaults] boolForKey:@"fg.reads.off"]) return;
 	[FGAPI markRead:self.conversationId messageId:messageId];
+	[[NSNotificationCenter defaultCenter] postNotificationName:FGUnreadMayHaveChangedNotification object:nil];
 }
 
 // "Read" goes under my newest message only.
@@ -814,15 +815,18 @@ static __weak FGChatViewController *FGOpenChat;
 }
 
 - (void)attachPhrase {
-	FGPhrasesViewController *phrases = [[FGPhrasesViewController alloc] initWithStyle:UITableViewStyleGrouped];
+	// A sheet rising from the bottom, only as tall as the phrases need.
 	__weak typeof(self) me = self;
-	phrases.onPick = ^(NSString *phrase) {
+	FGPhraseSheet *sheet = [FGPhraseSheet new];
+	sheet.onPick = ^(NSString *phrase) {
 		UITextView *input = me.input;
 		input.text = input.text.length ? [NSString stringWithFormat:@"%@ %@", input.text, phrase] : phrase;
 		[me textViewDidChange:input];
-		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [input becomeFirstResponder]; });
+		[input becomeFirstResponder];
 	};
-	[self.navigationController pushViewController:phrases animated:YES];
+	sheet.onManage = ^{ [me.navigationController pushViewController:[[FGPhrasesViewController alloc] initWithStyle:UITableViewStyleGrouped] animated:YES]; };
+	[self.view endEditing:YES];
+	[self presentViewController:sheet animated:NO completion:nil];
 }
 
 - (void)attachVoice {
@@ -908,6 +912,8 @@ static __weak FGChatViewController *FGOpenChat;
 	if ([type isEqualToString:@"Audio"]) return L(@"🎤 Voice message — tap to play");
 	if ([type isEqualToString:@"Video"] || [type isEqualToString:@"NonExpiringVideo"]) return L(@"🎬 Video — tap to play");
 	if ([type isEqualToString:@"Giphy"]) return @"GIF";
+	if ([type isEqualToString:@"Image"]) return L(@"📷 Photo");
+	if ([type isEqualToString:@"Gaymoji"]) return @"Gaymoji";
 	if ([type isEqualToString:@"ProfilePhotoReply"]) return [FGUtil str:b[@"photoContentReply"]];
 	if ([type isEqualToString:@"RightNowRequest"]) return L(@"💦 Right Now request");
 	if ([type isEqualToString:@"VideoCall"]) {
@@ -1031,6 +1037,10 @@ static __weak FGChatViewController *FGOpenChat;
 	cell.quote.hidden = cell.quoteBar.hidden = !quoted;
 	if (quoted) {
 		cell.quote.text = [self quoteFor:m];
+		// Tapping the quote goes to the message it answers.
+		cell.quote.userInteractionEnabled = YES;
+		cell.quote.accessibilityIdentifier = [FGUtil str:m[@"replyToMessage"][@"messageId"]];
+		if (!cell.quote.gestureRecognizers.count) [cell.quote addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(quoteTapped:)]];
 		cell.quote.textColor = [ink colorWithAlphaComponent:0.7];
 		cell.quoteBar.backgroundColor = [ink colorWithAlphaComponent:0.5];
 		cell.quoteBar.frame = CGRectMake(12, 10, 3, quote.height);
@@ -1326,6 +1336,30 @@ static __weak FGChatViewController *FGOpenChat;
 		self.translations[mid] = text;
 		[self.table reloadData];
 	}];
+}
+
+#pragma mark Going to a quoted message
+
+- (void)quoteTapped:(UITapGestureRecognizer *)g {
+	NSString *mid = g.view.accessibilityIdentifier;
+	if (!mid.length) return;
+	NSUInteger row = [self.messages indexOfObjectPassingTest:^BOOL(NSDictionary *m, NSUInteger i, BOOL *stop) { return [[FGUtil str:m[@"messageId"]] isEqualToString:mid]; }];
+	if (row == NSNotFound) {
+		[FGUtil alert:self title:L(@"Message not found") message:L(@"It is further back in the conversation, or it was deleted. Scroll up to load older messages.")];
+		return;
+	}
+	NSIndexPath *ip = [NSIndexPath indexPathForRow:row inSection:0];
+	[self.table scrollToRowAtIndexPath:ip atScrollPosition:UITableViewScrollPositionMiddle animated:YES];
+	// A short flash, so the eye finds it.
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+		UITableViewCell *cell = [self.table cellForRowAtIndexPath:ip];
+		if (!cell) return;
+		UIView *flash = [[UIView alloc] initWithFrame:cell.bounds];
+		flash.backgroundColor = [[FGTheme accent] colorWithAlphaComponent:0.25];
+		flash.userInteractionEnabled = NO;
+		[cell addSubview:flash];
+		[UIView animateWithDuration:0.9 delay:0.3 options:0 animations:^{ flash.alpha = 0; } completion:^(BOOL f) { [flash removeFromSuperview]; }];
+	});
 }
 
 #pragma mark Swipe to reply

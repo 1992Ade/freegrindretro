@@ -410,6 +410,16 @@ static NSMutableDictionary<NSString *, NSMutableDictionary *> *FGKnownPeople;
 + (NSArray<NSString *> *)all { return [[NSUserDefaults standardUserDefaults] stringArrayForKey:@"fg.phrases"] ?: @[]; }
 + (void)save:(NSArray<NSString *> *)list { [[NSUserDefaults standardUserDefaults] setObject:list forKey:@"fg.phrases"]; }
 
+// How often each phrase was used, for the "Most used" order.
++ (void)used:(NSString *)phrase {
+	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+	NSMutableDictionary *uses = [[d dictionaryForKey:@"fg.phrases.uses"] mutableCopy] ?: [NSMutableDictionary dictionary];
+	uses[phrase] = @([uses[phrase] integerValue] + 1);
+	[d setObject:uses forKey:@"fg.phrases.uses"];
+}
+
++ (NSInteger)uses:(NSString *)phrase { return [[[NSUserDefaults standardUserDefaults] dictionaryForKey:@"fg.phrases.uses"][phrase] integerValue]; }
+
 + (void)add:(NSString *)phrase {
 	NSString *t = [phrase stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 	if (!t.length || [[self all] containsObject:t]) return;
@@ -489,6 +499,171 @@ static NSMutableDictionary<NSString *, NSMutableDictionary *> *FGKnownPeople;
 	[list removeObjectAtIndex:from.row];
 	[list insertObject:p atIndex:to.row];
 	[FGPhrases save:list];
+}
+
+@end
+
+#pragma mark - Saved phrases, as a sheet from the bottom
+
+@interface FGPhraseSheet () <UITableViewDataSource, UITableViewDelegate>
+@property (nonatomic, strong) UIView *dim;
+@property (nonatomic, strong) UIView *card;
+@property (nonatomic, strong) UITableView *table;
+@property (nonatomic, strong) UISegmentedControl *order;
+@property (nonatomic, strong) NSLayoutConstraint *tableHeight;
+@property (nonatomic, strong) NSLayoutConstraint *cardBottom;
+@property (nonatomic, strong) NSArray<NSString *> *phrases;
+@end
+
+@implementation FGPhraseSheet
+
+- (instancetype)init {
+	if ((self = [super init])) self.modalPresentationStyle = UIModalPresentationOverFullScreen;
+	return self;
+}
+
+- (NSArray<NSString *> *)sorted {
+	NSArray *all = [FGPhrases all];
+	NSInteger o = [[NSUserDefaults standardUserDefaults] integerForKey:@"fg.phrases.order"];
+	if (o == 1) return [all sortedArrayUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
+		NSInteger ua = [FGPhrases uses:a], ub = [FGPhrases uses:b];
+		return ua == ub ? NSOrderedSame : ua > ub ? NSOrderedAscending : NSOrderedDescending;
+	}];
+	if (o == 2) return [all sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
+	return all;
+}
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.view.backgroundColor = [UIColor clearColor];
+	self.dim = [[UIView alloc] initWithFrame:self.view.bounds];
+	self.dim.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+	self.dim.backgroundColor = [UIColor colorWithWhite:0 alpha:0.35];
+	self.dim.alpha = 0;
+	[self.dim addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(close)]];
+	[self.view addSubview:self.dim];
+
+	self.card = [UIView new];
+	self.card.translatesAutoresizingMaskIntoConstraints = NO;
+	self.card.backgroundColor = [FGTheme surface];
+	self.card.layer.cornerRadius = 16;
+	if (@available(iOS 11.0, *)) self.card.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
+	[self.view addSubview:self.card];
+
+	UIView *grab = [UIView new];
+	grab.translatesAutoresizingMaskIntoConstraints = NO;
+	grab.backgroundColor = [FGTheme border];
+	grab.layer.cornerRadius = 2.5;
+	UILabel *title = [FGTheme label:17 weight:UIFontWeightSemibold color:[FGTheme text]];
+	title.text = L(@"Saved phrases");
+	UIButton *manage = [UIButton buttonWithType:UIButtonTypeSystem];
+	manage.translatesAutoresizingMaskIntoConstraints = NO;
+	[manage setTitle:L(@"Edit") forState:UIControlStateNormal];
+	manage.tintColor = [FGTheme accent];
+	[manage addTarget:self action:@selector(manage) forControlEvents:UIControlEventTouchUpInside];
+	UILabel *help = [FGTheme label:13 weight:UIFontWeightRegular color:[FGTheme muted]];
+	help.numberOfLines = 0;
+	help.text = [FGPhrases all].count ? L(@"Tap a phrase to put it in your message. They stay on this iPhone, as many as you like.")
+		: L(@"No saved phrases. Add one with +, or press and hold a message in a chat.");
+	self.order = [[UISegmentedControl alloc] initWithItems:@[L(@"My order"), L(@"Most used"), L(@"A → Z")]];
+	self.order.translatesAutoresizingMaskIntoConstraints = NO;
+	self.order.selectedSegmentIndex = MIN(2, MAX(0, [[NSUserDefaults standardUserDefaults] integerForKey:@"fg.phrases.order"]));
+	self.order.tintColor = [FGTheme accent];
+	[self.order addTarget:self action:@selector(reorder) forControlEvents:UIControlEventValueChanged];
+	self.order.hidden = [FGPhrases all].count < 2;
+
+	self.table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
+	self.table.translatesAutoresizingMaskIntoConstraints = NO;
+	self.table.backgroundColor = [FGTheme surface];
+	self.table.separatorColor = [FGTheme border];
+	self.table.dataSource = self;
+	self.table.delegate = self;
+	self.table.rowHeight = UITableViewAutomaticDimension;
+	self.table.estimatedRowHeight = 48;
+	self.table.tableFooterView = [UIView new];
+	for (UIView *v in @[grab, title, help, self.table]) { v.translatesAutoresizingMaskIntoConstraints = NO; [self.card addSubview:v]; }
+	[self.card addSubview:manage];
+	[self.card addSubview:self.order];
+
+	UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+	self.tableHeight = [self.table.heightAnchor constraintEqualToConstant:0];
+	self.cardBottom = [self.card.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor constant:600];
+	UIView *orderOrHelp = self.order.hidden ? help : self.order;
+	[NSLayoutConstraint activateConstraints:@[
+		[self.card.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor], [self.card.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+		self.cardBottom,
+		[self.card.topAnchor constraintGreaterThanOrEqualToAnchor:safe.topAnchor constant:60],
+		[grab.topAnchor constraintEqualToAnchor:self.card.topAnchor constant:8], [grab.centerXAnchor constraintEqualToAnchor:self.card.centerXAnchor],
+		[grab.widthAnchor constraintEqualToConstant:36], [grab.heightAnchor constraintEqualToConstant:5],
+		[title.topAnchor constraintEqualToAnchor:grab.bottomAnchor constant:10], [title.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
+		[manage.centerYAnchor constraintEqualToAnchor:title.centerYAnchor], [manage.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
+		[help.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:6], [help.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
+		[help.trailingAnchor constraintEqualToAnchor:manage.trailingAnchor],
+		[self.order.topAnchor constraintEqualToAnchor:help.bottomAnchor constant:10], [self.order.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
+		[self.order.trailingAnchor constraintEqualToAnchor:manage.trailingAnchor],
+		[self.table.topAnchor constraintEqualToAnchor:orderOrHelp.bottomAnchor constant:8],
+		[self.table.leadingAnchor constraintEqualToAnchor:self.card.leadingAnchor], [self.table.trailingAnchor constraintEqualToAnchor:self.card.trailingAnchor],
+		[self.table.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
+	]];
+	NSLayoutConstraint *fit = self.tableHeight;
+	fit.priority = UILayoutPriorityDefaultHigh;   // gives way when the phrases need more than the screen
+	fit.active = YES;
+	[self reorder];
+}
+
+- (void)reorder {
+	[[NSUserDefaults standardUserDefaults] setInteger:self.order.selectedSegmentIndex forKey:@"fg.phrases.order"];
+	self.phrases = [self sorted];
+	[self.table reloadData];
+	[self.table layoutIfNeeded];
+	self.tableHeight.constant = self.table.contentSize.height;
+	[self.view layoutIfNeeded];
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+	[super viewDidAppear:animated];
+	[self.view layoutIfNeeded];
+	self.tableHeight.constant = self.table.contentSize.height;
+	self.cardBottom.constant = 0;
+	[UIView animateWithDuration:0.25 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
+		self.dim.alpha = 1;
+		[self.view layoutIfNeeded];
+	} completion:nil];
+}
+
+- (void)close { [self closeThen:nil]; }
+
+- (void)closeThen:(void (^)(void))then {
+	self.cardBottom.constant = self.card.bounds.size.height;
+	[UIView animateWithDuration:0.2 animations:^{
+		self.dim.alpha = 0;
+		[self.view layoutIfNeeded];
+	} completion:^(BOOL f) {
+		[self dismissViewControllerAnimated:NO completion:then];
+	}];
+}
+
+- (void)manage { [self closeThen:self.onManage]; }
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return self.phrases.count; }
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)ip {
+	UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"p"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"p"];
+	cell.backgroundColor = [FGTheme surface];
+	cell.textLabel.textColor = [FGTheme text];
+	cell.textLabel.numberOfLines = 0;
+	cell.textLabel.text = self.phrases[ip.row];
+	UIView *sel = [UIView new];
+	sel.backgroundColor = [FGTheme surface2];
+	cell.selectedBackgroundView = sel;
+	return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)ip {
+	NSString *phrase = self.phrases[ip.row];
+	[FGPhrases used:phrase];
+	void (^pick)(NSString *) = self.onPick;
+	[self closeThen:^{ if (pick) pick(phrase); }];
 }
 
 @end

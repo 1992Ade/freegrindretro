@@ -110,12 +110,18 @@
 	[FGAPI taps:^(id json, NSInteger s, NSError *e) {
 		if (!e) [[FGNotifier shared] updateTaps:[FGUtil value:json path:@"profiles"]];
 	}];
-	[FGAPI inboxPage:1 completion:^(id json, NSInteger s, NSError *e) {
-		if (e) return;
-		NSInteger unread = 0;
-		for (NSDictionary *entry in FGDicts([FGUtil value:json path:@"entries"])) unread += FGInt([FGUtil value:entry path:@"data.unreadCount"]);
-		[[FGNotifier shared] setUnreadMessages:unread];
-	}];
+	[self countUnread];
+	static BOOL observing;
+	if (!observing) {
+		observing = YES;
+		NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+		[nc addObserver:self selector:@selector(unreadChanged) name:FGUnreadChangedNotification object:nil];
+		[nc addObserver:self selector:@selector(countUnreadSoon) name:FGUnreadMayHaveChangedNotification object:nil];
+		[nc addObserver:self selector:@selector(liveEvent:) name:FGWSEventNotification object:nil];
+		// Also every minute while the app is open: a message read on another
+		// device, or missed by the real-time connection, is caught up.
+		[NSTimer scheduledTimerWithTimeInterval:60 target:self selector:@selector(countUnread) userInfo:nil repeats:YES];
+	}
 	[[FGLocation shared] refresh:nil];
 
 	UITabBarController *tabs = [UITabBarController new];
@@ -143,6 +149,39 @@
 	self.window.rootViewController = tabs;
 }
 
+#pragma mark Unread messages
+
+// From the first page of the inbox, as Grindr counts them.
+- (void)countUnread {
+	if (![FGCore shared].hasSession || [UIApplication sharedApplication].applicationState == UIApplicationStateBackground) return;
+	[FGAPI inboxPage:1 completion:^(id json, NSInteger s, NSError *e) {
+		if (e) return;
+		NSInteger unread = 0;
+		for (NSDictionary *entry in FGDicts([FGUtil value:json path:@"entries"])) unread += FGInt([FGUtil value:entry path:@"data.unreadCount"]);
+		[[FGNotifier shared] setUnreadMessages:unread];
+	}];
+}
+
+// Several events close together give one count.
+- (void)countUnreadSoon {
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(countUnread) object:nil];
+	[self performSelector:@selector(countUnread) withObject:nil afterDelay:1.5];
+}
+
+- (void)liveEvent:(NSNotification *)note {
+	if ([note.userInfo[@"type"] hasPrefix:@"chat."]) dispatch_async(dispatch_get_main_queue(), ^{ [self countUnreadSoon]; });
+}
+
+// The Chats tab shows the same number as the app icon.
+- (void)unreadChanged {
+	dispatch_async(dispatch_get_main_queue(), ^{
+		UITabBarController *tabs = (UITabBarController *)self.window.rootViewController;
+		if (![tabs isKindOfClass:[UITabBarController class]] || tabs.viewControllers.count < 4) return;
+		NSInteger n = [[NSUserDefaults standardUserDefaults] integerForKey:@"fg.badge.messages"];
+		tabs.viewControllers[3].tabBarItem.badgeValue = n > 0 ? [NSString stringWithFormat:@"%ld", (long)n] : nil;
+	});
+}
+
 - (UIImage *)tabIcon:(NSInteger)index { return [FGIcons named:@[@"tab-grid", @"tab-splash", @"tab-fire", @"tab-chat", @"tab-user"][index]]; }
 
 - (void)showSignIn {
@@ -167,6 +206,7 @@
 	[[FGNotifier shared] enterForeground];
 	[[FGCore shared] setActive:YES];
 	[[FGNotifier shared] resetBadge];
+	[self countUnread];
 	// Auto: iOS may have switched between light and dark meanwhile. Not over a
 	// call or a photo, which would close.
 	if ([[FGTheme mode] isEqualToString:@"auto"] && !self.window.rootViewController.presentedViewController && [FGTheme refresh]) [self themeChanged:NO];

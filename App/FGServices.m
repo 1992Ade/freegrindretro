@@ -837,6 +837,7 @@ static NSString *FGQuery(NSDictionary *params) {
 - (void)setUnreadMessages:(NSInteger)count {
 	[[NSUserDefaults standardUserDefaults] setInteger:MAX(0, count) forKey:@"fg.badge.messages"];
 	[self refreshBadge];
+	[[NSNotificationCenter defaultCenter] postNotificationName:FGUnreadChangedNotification object:nil];
 }
 
 - (void)updateTaps:(NSArray *)taps {

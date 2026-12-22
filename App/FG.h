@@ -21,6 +21,8 @@ static const NSUInteger FGMaxPhotos = 10;           // photos sent at once
 extern NSString *const FGWSEventNotification;      // userInfo: type, payload
 extern NSString *const FGSignedOutNotification;
 extern NSString *const FGInboxChangedNotification;
+extern NSString *const FGUnreadMayHaveChangedNotification;
+extern NSString *const FGUnreadChangedNotification;           // the number of unread messages was updated   // a chat was read: count again
 extern NSString *const FGAlbumsChangedNotification;   // a shared album expired, was revoked or removed
 
 #pragma mark - Theme
@@ -180,10 +182,19 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 + (NSArray<NSString *> *)all;
 + (void)save:(NSArray<NSString *> *)list;
 + (void)add:(NSString *)phrase;
++ (void)used:(NSString *)phrase;
++ (NSInteger)uses:(NSString *)phrase;
 @end
 
 @interface FGPhrasesViewController : UITableViewController
 @property (nonatomic, copy, nullable) void (^onPick)(NSString *phrase);
+@end
+
+// From a chat: the phrases at the bottom of the screen, the explanation and
+// the order above them; the chat stays visible over the rest.
+@interface FGPhraseSheet : UIViewController
+@property (nonatomic, copy, nullable) void (^onPick)(NSString *phrase);
+@property (nonatomic, copy, nullable) void (^onManage)(void);
 @end
 
 @interface FGLibraryPicker : UICollectionViewController

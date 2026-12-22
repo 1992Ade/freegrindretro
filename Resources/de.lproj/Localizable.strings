@@ -711,3 +711,9 @@
 "Brightness" = "Helligkeit";
 "Opacity" = "Deckkraft";
 "Code (hex)" = "Code (Hex)";
+"A → Z" = "A → Z";
+"Edit" = "Bearbeiten";
+"It is further back in the conversation, or it was deleted. Scroll up to load older messages." = "Sie liegt weiter oben im Chat oder wurde gelöscht. Scrolle nach oben, um ältere Nachrichten zu laden.";
+"Message not found" = "Nachricht nicht gefunden";
+"Most used" = "Am häufigsten";
+"My order" = "Meine Reihenfolge";

@@ -4,6 +4,8 @@
 NSString *const FGWSEventNotification = @"FGWSEventNotification";
 NSString *const FGSignedOutNotification = @"FGSignedOutNotification";
 NSString *const FGInboxChangedNotification = @"FGInboxChangedNotification";
+NSString *const FGUnreadMayHaveChangedNotification = @"FGUnreadMayHaveChangedNotification";
+NSString *const FGUnreadChangedNotification = @"FGUnreadChangedNotification";
 NSString *const FGAlbumsChangedNotification = @"FGAlbumsChangedNotification";
 
 static NSString *FGTake(char *raw) {

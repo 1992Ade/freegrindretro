@@ -711,3 +711,9 @@
 "Brightness" = "Яркость";
 "Opacity" = "Непрозрачность";
 "Code (hex)" = "Код (hex)";
+"A → Z" = "А → Я";
+"Edit" = "Изменить";
+"It is further back in the conversation, or it was deleted. Scroll up to load older messages." = "Оно выше в переписке или было удалено. Прокрутите вверх, чтобы загрузить старые сообщения.";
+"Message not found" = "Сообщение не найдено";
+"Most used" = "Частые";
+"My order" = "Мой порядок";

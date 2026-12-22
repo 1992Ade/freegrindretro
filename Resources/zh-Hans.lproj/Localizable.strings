@@ -711,3 +711,9 @@
 "Brightness" = "亮度";
 "Opacity" = "不透明度";
 "Code (hex)" = "代码（十六进制）";
+"A → Z" = "A → Z";
+"Edit" = "编辑";
+"It is further back in the conversation, or it was deleted. Scroll up to load older messages." = "它在对话更早的位置，或已被删除。向上滚动以加载更早的消息。";
+"Message not found" = "找不到消息";
+"Most used" = "最常用";
+"My order" = "我的顺序";
