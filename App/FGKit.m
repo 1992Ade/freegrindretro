@@ -637,7 +637,11 @@ static NSMutableDictionary<NSString *, NSMutableDictionary *> *FGKnownPeople;
 	return nil;
 }
 
-+ (void)setFavorite:(BOOL)favorite of:(NSString *)profileId { [self learn:@[@{@"profileId": profileId, @"isFavorite": @(favorite)}]]; }
+// Every screen showing this person's star is told at once.
++ (void)setFavorite:(BOOL)favorite of:(NSString *)profileId {
+	[self learn:@[@{@"profileId": profileId, @"isFavorite": @(favorite)}]];
+	[[NSNotificationCenter defaultCenter] postNotificationName:FGFavoriteChangedNotification object:nil userInfo:@{@"profileId": profileId ?: @"", @"on": @(favorite)}];
+}
 + (UIImage *)planeOnline:(BOOL)online { return [FGIcons named:@"plane" color:online ? [FGTheme online] : [UIColor colorWithWhite:0.65 alpha:1]]; }
 
 @end

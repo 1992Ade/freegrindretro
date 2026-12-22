@@ -76,10 +76,10 @@ The sound is iOS's, Free Grind's or none (**Me → Notification sound**). Muted 
 | | Email and password | Google | Facebook | Apple | From another Free Grind Retro app |
 |---|---|---|---|---|---|
 | **iOS 15** | ✅ | ✅ | ✅ | ✅ (Touch ID) | Shows or reads the code |
-| **iOS 12** | ✅ | ✅ | ❌ Blocked by its security checks: use the QR code | ❌ | Use this if the others fail |
+| **iOS 12** | ✅ | ✅ | 🧪 To try: *Browser version* (see below), or the QR code | ❌ | Use this if the others fail |
 
 - **Google** on iOS 12 to 13.3 uses iOS's own sign-in window, like the official app.
-- **Facebook** on iOS 12: we tried, and it stays blocked. The bar at the bottom gets past the cookie notice, but Facebook then stops the sign-in, probably on a reCAPTCHA that iOS 12's WebKit can't run. Making the page look like a newer browser only set off Facebook's security checks, so the app no longer does it. Don't insist (too many attempts trigger more checks): **use the QR code** below.
+- **Facebook** on iOS 12: with the default browser, Facebook stops the sign-in after the password, probably on a reCAPTCHA that iOS 12's WebKit can't run. To try: in the bar at the bottom of the Facebook page, **Browser version** lets you present the page as a recent Safari, Chrome or Firefox; it seems to get further. **Careful:** Meta can see this as unusual and flag the account (security check, confirmation by email or SMS, temporary lock). Try one version at a time, don't insist after a refusal, and go back to *This iPhone (default)* if Facebook asks for a check. If it doesn't work, **use the QR code** below.
 - **Apple** on iOS 12: not possible. Signing in with Touch ID came with iOS 13, and Apple's web page no longer works in iOS 12's WebKit.
 
 ### If your account can't sign in on the old phone

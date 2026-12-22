@@ -763,3 +763,4 @@
 "Spectrum" = "色谱";
 "Intensity goes from black to the full colour. Opacity is how much the colour covers what is behind it: for a background, black; lower, it gets darker." = "强度从黑色到完整颜色。不透明度表示颜色覆盖其后方内容的程度：对背景而言是黑色；越低越暗。";
 "More" = "更多";
+"This person is offline. Try again when they are online." = "对方不在线。请在对方上线后再试。";

@@ -763,3 +763,4 @@
 "Spectrum" = "Spektrum";
 "Intensity goes from black to the full colour. Opacity is how much the colour covers what is behind it: for a background, black; lower, it gets darker." = "Die Intensität reicht von Schwarz bis zur vollen Farbe. Die Deckkraft bestimmt, wie stark die Farbe den Hintergrund verdeckt: bei einem Hintergrund Schwarz; niedriger wird sie dunkler.";
 "More" = "Mehr";
+"This person is offline. Try again when they are online." = "Diese Person ist offline. Versuche es, wenn sie online ist.";

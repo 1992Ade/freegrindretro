@@ -307,6 +307,12 @@ static __weak FGCallViewController *FGCurrentCall;
 
 - (void)place {
 	[[FGCore shared] request:@"POST" path:@"/v1/video-call" body:@{@"targetProfileId": @(self.profileId.longLongValue)} completion:^(id json, NSInteger status, NSError *e) {
+		// Grindr answers 400 when the person can't be called: offline.
+		if (status == 400 && self.state != FGCallOver) {
+			[FGJournal record:@"call.refused" payload:@{@"status": @400, @"message": [FGUtil str:[FGUtil value:json path:@"message"]]}];
+			[self endWith:L(@"This person is offline. Try again when they are online.")];
+			return;
+		}
 		[self received:json error:e];
 	}];
 }

@@ -175,6 +175,8 @@ static __weak FGChatViewController *FGOpenChat;
 		if (i == 0) self.star = b;
 	}
 	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:buttons];
+	// Changed on the profile (or anywhere else): the star follows at once.
+	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(favoriteChanged:) name:FGFavoriteChangedNotification object:nil];
 	[self refreshHeader];
 
 	self.table = [UITableView new];
@@ -444,6 +446,14 @@ static __weak FGChatViewController *FGOpenChat;
 	item(L(@"Report"), UIAlertActionStyleDestructive, ^{ [FGActions report:self.profileId name:self.name from:self inChat:YES]; });
 	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
 	[FGActions present:a from:self];
+}
+
+- (void)favoriteChanged:(NSNotification *)note {
+	if (![[FGUtil str:note.userInfo[@"profileId"]] isEqualToString:self.profileId]) return;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		self.favorite = FGFlag(note.userInfo[@"on"]);
+		[self.star setImage:[[FGIcons star:self.favorite] imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal] forState:UIControlStateNormal];
+	});
 }
 
 // Filled star: a favourite. Tapping switches it.

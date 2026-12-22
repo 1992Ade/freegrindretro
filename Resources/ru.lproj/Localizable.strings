@@ -763,3 +763,4 @@
 "Spectrum" = "Спектр";
 "Intensity goes from black to the full colour. Opacity is how much the colour covers what is behind it: for a background, black; lower, it gets darker." = "Интенсивность — от чёрного до полного цвета. Непрозрачность — насколько цвет закрывает то, что под ним: для фона это чёрный; ниже — темнее.";
 "More" = "Ещё";
+"This person is offline. Try again when they are online." = "Этот человек не в сети. Попробуйте, когда он будет онлайн.";

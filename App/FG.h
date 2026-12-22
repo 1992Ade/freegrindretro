@@ -22,7 +22,8 @@ extern NSString *const FGWSEventNotification;      // userInfo: type, payload
 extern NSString *const FGSignedOutNotification;
 extern NSString *const FGInboxChangedNotification;
 extern NSString *const FGUnreadMayHaveChangedNotification;
-extern NSString *const FGUnreadChangedNotification;           // the number of unread messages was updated   // a chat was read: count again
+extern NSString *const FGUnreadChangedNotification;
+extern NSString *const FGFavoriteChangedNotification;   // userInfo: profileId, on           // the number of unread messages was updated   // a chat was read: count again
 extern NSString *const FGAlbumsChangedNotification;   // a shared album expired, was revoked or removed
 
 #pragma mark - Theme
