@@ -833,3 +833,29 @@
 "Unlock to open the app" = "Разблокируйте, чтобы открыть приложение";
 "Phone's fingerprint or screen lock" = "Отпечаток или блокировка экрана телефона";
 "Set a screen lock on the phone first." = "Сначала настройте блокировку экрана на телефоне.";
+
+/* 1.3.6: Honduras entitlement bypass (unsend + view-once photo) */
+"Unsend for everyone (Honduras)" = "Отозвать для всех (Гондурас)";
+"Bypasses Grindr's paywall" = "Обходит платный барьер Grindr";
+"This briefly sends a Honduras geohash to Grindr at the moment of each unsend (and view-once photo sent while turned on), to bypass the paid-tier check. It violates Grindr's Terms of Service. If you currently pay a Grindr subscription tied to a different country, your account may be flagged. Turn on anyway?" = "Кратковременно отправляет в Grindr геохеш Гондураса при каждом отзыве сообщения (и при отправке одноразовых фото, когда включено), чтобы обойти проверку платного уровня. Нарушает условия использования Grindr. Если у тебя оплаченная подписка Grindr, привязанная к другой стране, твой аккаунт может быть помечен. Всё равно включить?";
+"Unsend for everyone?" = "Отозвать для всех?";
+"The message is removed from the other person's conversation too. This can't be undone." = "Сообщение также удаляется из диалога у другого человека. Это нельзя отменить.";
+"Grindr keeps this for its subscribers. You can still delete the message for yourself, or turn on \"Unsend for everyone (Honduras)\" in Me → Privacy." = "Grindr оставляет эту функцию для подписчиков. Ты всё ещё можешь удалить сообщение только для себя или включить «Отозвать для всех (Гондурас)» в разделе Я → Конфиденциальность.";
+"View-once limited" = "Одноразовое фото ограничено";
+"Grindr returned 402 even with Honduras on. Retry?" = "Grindr вернул 402 даже с включённым Гондурасом. Повторить?";
+"Grindr limits view-once photos on free accounts. Turn on \"Unsend for everyone (Honduras)\" for this send and retry? It violates Grindr's Terms of Service; the switch warns about it in Me → Privacy." = "Grindr ограничивает одноразовые фото для бесплатных аккаунтов. Включить «Отозвать для всех (Гондурас)» для этой отправки и повторить? Это нарушает условия использования Grindr; переключатель предупреждает об этом в разделе Я → Конфиденциальность.";
+"Retry" = "Повторить";
+"Turn on and retry" = "Включить и повторить";
+"View-once refused by Grindr (free limit)." = "Одноразовое фото отклонено Grindr (бесплатный лимит).";
+
+/* 1.3.6: Me → Location (Android) and view-once/unsend labels */
+"(moved)" = "(перемещено)";
+"Back to your GPS position" = "Вернуться к твоей GPS-позиции";
+"GPS" = "GPS";
+"Moved to " = "Перемещено в ";
+"Now: " = "Сейчас: ";
+"Pin: " = "Метка: ";
+"Saved places cleared" = "Сохранённые места очищены";
+"Tap or long-press the map to drop a pin." = "Коснись или удерживай карту, чтобы поставить метку.";
+"Unsend" = "Отозвать";
+"moved" = "перемещено";

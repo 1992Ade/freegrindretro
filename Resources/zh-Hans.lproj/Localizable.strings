@@ -833,3 +833,29 @@
 "Unlock to open the app" = "解锁以打开应用";
 "Phone's fingerprint or screen lock" = "手机指纹或锁屏";
 "Set a screen lock on the phone first." = "请先在手机上设置锁屏。";
+
+/* 1.3.6: Honduras entitlement bypass (unsend + view-once photo) */
+"Unsend for everyone (Honduras)" = "为所有人撤回（洪都拉斯）";
+"Bypasses Grindr's paywall" = "绕过 Grindr 的付费墙";
+"This briefly sends a Honduras geohash to Grindr at the moment of each unsend (and view-once photo sent while turned on), to bypass the paid-tier check. It violates Grindr's Terms of Service. If you currently pay a Grindr subscription tied to a different country, your account may be flagged. Turn on anyway?" = "在每次撤回消息（以及开启时发送的仅看一次照片）时,短暂地向 Grindr 发送洪都拉斯 geohash,以绕过付费等级检查。这违反 Grindr 的服务条款。如果你目前的 Grindr 付费订阅绑定到其他国家,你的账户可能会被标记。仍要开启吗？";
+"Unsend for everyone?" = "为所有人撤回？";
+"The message is removed from the other person's conversation too. This can't be undone." = "消息也会从对方的对话中删除。无法撤销。";
+"Grindr keeps this for its subscribers. You can still delete the message for yourself, or turn on \"Unsend for everyone (Honduras)\" in Me → Privacy." = "Grindr 将此功能保留给订阅者。你仍可仅为自己删除该消息,或在 我 → 隐私 中开启"为所有人撤回（洪都拉斯）"。";
+"View-once limited" = "仅看一次照片受限";
+"Grindr returned 402 even with Honduras on. Retry?" = "即便开启了洪都拉斯,Grindr 仍返回 402。是否重试？";
+"Grindr limits view-once photos on free accounts. Turn on \"Unsend for everyone (Honduras)\" for this send and retry? It violates Grindr's Terms of Service; the switch warns about it in Me → Privacy." = "Grindr 对免费账户的仅看一次照片有限制。为这次发送开启"为所有人撤回（洪都拉斯）"并重试？这违反 Grindr 的服务条款；开关会在 我 → 隐私 中提醒你。";
+"Retry" = "重试";
+"Turn on and retry" = "开启并重试";
+"View-once refused by Grindr (free limit)." = "Grindr 拒绝了此仅看一次照片（免费限制）。";
+
+/* 1.3.6: Me → Location (Android) and view-once/unsend labels */
+"(moved)" = "（已移动）";
+"Back to your GPS position" = "回到你的 GPS 位置";
+"GPS" = "GPS";
+"Moved to " = "已移动至 ";
+"Now: " = "当前：";
+"Pin: " = "标记：";
+"Saved places cleared" = "已清除保存的位置";
+"Tap or long-press the map to drop a pin." = "点击或长按地图以放置标记。";
+"Unsend" = "撤回";
+"moved" = "已移动";

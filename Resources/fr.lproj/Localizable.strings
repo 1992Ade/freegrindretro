@@ -833,3 +833,29 @@
 "Unlock to open the app" = "Déverrouille pour ouvrir l'app";
 "Phone's fingerprint or screen lock" = "Empreinte ou verrouillage du téléphone";
 "Set a screen lock on the phone first." = "Définis d'abord un verrouillage d'écran sur le téléphone.";
+
+/* 1.3.6: Honduras entitlement bypass (unsend + view-once photo) */
+"Unsend for everyone (Honduras)" = "Retirer pour tout le monde (Honduras)";
+"Bypasses Grindr's paywall" = "Contourne le paywall de Grindr";
+"This briefly sends a Honduras geohash to Grindr at the moment of each unsend (and view-once photo sent while turned on), to bypass the paid-tier check. It violates Grindr's Terms of Service. If you currently pay a Grindr subscription tied to a different country, your account may be flagged. Turn on anyway?" = "Envoie brièvement un geohash du Honduras à Grindr au moment de chaque retrait de message (et des photos à vue unique envoyées quand activé), pour contourner la vérification de l'abonnement payant. Ceci viole les Conditions d'utilisation de Grindr. Si tu as actuellement un abonnement Grindr lié à un autre pays, ton compte risque d'être signalé. Activer quand même ?";
+"Unsend for everyone?" = "Retirer pour tout le monde ?";
+"The message is removed from the other person's conversation too. This can't be undone." = "Le message est aussi retiré de la conversation de l'autre personne. Irréversible.";
+"Grindr keeps this for its subscribers. You can still delete the message for yourself, or turn on \"Unsend for everyone (Honduras)\" in Me → Privacy." = "Grindr garde cette fonction pour ses abonnés. Tu peux encore supprimer le message juste pour toi, ou activer « Retirer pour tout le monde (Honduras) » dans Moi → Confidentialité.";
+"View-once limited" = "Photo à vue unique limitée";
+"Grindr returned 402 even with Honduras on. Retry?" = "Grindr a renvoyé 402 même avec Honduras activé. Réessayer ?";
+"Grindr limits view-once photos on free accounts. Turn on \"Unsend for everyone (Honduras)\" for this send and retry? It violates Grindr's Terms of Service; the switch warns about it in Me → Privacy." = "Grindr limite les photos à vue unique sur les comptes gratuits. Activer « Retirer pour tout le monde (Honduras) » pour cet envoi et réessayer ? Ceci viole les CGU de Grindr ; l'option affiche l'avertissement dans Moi → Confidentialité.";
+"Retry" = "Réessayer";
+"Turn on and retry" = "Activer et réessayer";
+"View-once refused by Grindr (free limit)." = "Photo à vue unique refusée par Grindr (limite gratuite).";
+
+/* 1.3.6: Me → Location (Android) and view-once/unsend labels */
+"(moved)" = "(déplacé)";
+"Back to your GPS position" = "Retour à ta position GPS";
+"GPS" = "GPS";
+"Moved to " = "Déplacé à ";
+"Now: " = "Actuellement : ";
+"Pin: " = "Épingle : ";
+"Saved places cleared" = "Lieux enregistrés effacés";
+"Tap or long-press the map to drop a pin." = "Touche ou maintiens la carte pour poser une épingle.";
+"Unsend" = "Retirer";
+"moved" = "déplacé";

@@ -833,3 +833,29 @@
 "Unlock to open the app" = "Desbloqueie para abrir o app";
 "Phone's fingerprint or screen lock" = "Digital ou bloqueio de tela do telefone";
 "Set a screen lock on the phone first." = "Defina primeiro um bloqueio de tela no telefone.";
+
+/* 1.3.6: Honduras entitlement bypass (unsend + view-once photo) */
+"Unsend for everyone (Honduras)" = "Desfazer envio para todos (Honduras)";
+"Bypasses Grindr's paywall" = "Contorna o paywall do Grindr";
+"This briefly sends a Honduras geohash to Grindr at the moment of each unsend (and view-once photo sent while turned on), to bypass the paid-tier check. It violates Grindr's Terms of Service. If you currently pay a Grindr subscription tied to a different country, your account may be flagged. Turn on anyway?" = "Envia brevemente um geohash do Honduras ao Grindr no momento de cada desfazer envio (e das fotos de visualização única enviadas enquanto ativado), para contornar a verificação do nível pago. Viola os Termos de Serviço do Grindr. Se pagas uma subscrição Grindr associada a outro país, a tua conta pode ser sinalizada. Ativar mesmo assim?";
+"Unsend for everyone?" = "Desfazer envio para todos?";
+"The message is removed from the other person's conversation too. This can't be undone." = "A mensagem também é removida da conversa da outra pessoa. Não pode ser desfeito.";
+"Grindr keeps this for its subscribers. You can still delete the message for yourself, or turn on \"Unsend for everyone (Honduras)\" in Me → Privacy." = "O Grindr reserva esta função aos assinantes. Podes eliminar a mensagem apenas para ti ou ativar «Desfazer envio para todos (Honduras)» em Eu → Privacidade.";
+"View-once limited" = "Foto de visualização única limitada";
+"Grindr returned 402 even with Honduras on. Retry?" = "O Grindr devolveu 402 mesmo com o Honduras ativado. Tentar de novo?";
+"Grindr limits view-once photos on free accounts. Turn on \"Unsend for everyone (Honduras)\" for this send and retry? It violates Grindr's Terms of Service; the switch warns about it in Me → Privacy." = "O Grindr limita as fotos de visualização única nas contas gratuitas. Ativar «Desfazer envio para todos (Honduras)» para este envio e tentar de novo? Viola os Termos de Serviço do Grindr; a opção avisa em Eu → Privacidade.";
+"Retry" = "Tentar de novo";
+"Turn on and retry" = "Ativar e tentar de novo";
+"View-once refused by Grindr (free limit)." = "Foto de visualização única recusada pelo Grindr (limite gratuito).";
+
+/* 1.3.6: Me → Location (Android) and view-once/unsend labels */
+"(moved)" = "(movido)";
+"Back to your GPS position" = "Voltar à tua posição GPS";
+"GPS" = "GPS";
+"Moved to " = "Movido para ";
+"Now: " = "Agora: ";
+"Pin: " = "Pino: ";
+"Saved places cleared" = "Lugares guardados apagados";
+"Tap or long-press the map to drop a pin." = "Toca ou mantém pressionado o mapa para colocar um pino.";
+"Unsend" = "Desfazer envio";
+"moved" = "movido";

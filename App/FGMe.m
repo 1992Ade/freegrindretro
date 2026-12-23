@@ -152,7 +152,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 			// Enabling: confirm first, warn about Grindr ToS and payment-region
 			// mismatch. If the user cancels, flip the switch back.
 			UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Unsend for everyone (Honduras)")
-				message:L(@"This bypasses Grindr's paywall by sending a Honduras geohash on every session refresh. It violates Grindr's Terms of Service. If you currently pay a Grindr subscription tied to a different country, your account may be flagged. Turn on anyway?")
+				message:L(@"This briefly sends a Honduras geohash to Grindr at the moment of each unsend (and view-once photo sent while turned on), to bypass the paid-tier check. It violates Grindr's Terms of Service. If you currently pay a Grindr subscription tied to a different country, your account may be flagged. Turn on anyway?")
 				preferredStyle:UIAlertControllerStyleAlert];
 			[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:^(UIAlertAction *x) { sw.on = NO; }]];
 			[a addAction:[UIAlertAction actionWithTitle:L(@"Turn on") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) { [FGHonduras shared].enabled = YES; }]];

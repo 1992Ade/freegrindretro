@@ -179,7 +179,7 @@ class MeTab(act: MainActivity) : Tab(act) {
 			if (on) {
 				act.dialog()
 					.setTitle(L("Unsend for everyone (Honduras)"))
-					.setMessage(L("This bypasses Grindr's paywall by sending a Honduras geohash on every session refresh. It violates Grindr's Terms of Service. If you currently pay a Grindr subscription tied to a different country, your account may be flagged. Turn on anyway?"))
+					.setMessage(L("This briefly sends a Honduras geohash to Grindr at the moment of each unsend (and view-once photo sent while turned on), to bypass the paid-tier check. It violates Grindr's Terms of Service. If you currently pay a Grindr subscription tied to a different country, your account may be flagged. Turn on anyway?"))
 					.setPositiveButton(L("Turn on")) { _, _ -> Honduras.enabled = true; rebuild() }
 					.setNegativeButton(L("Cancel")) { _, _ -> rebuild() }
 					.setOnCancelListener { rebuild() }
