@@ -983,8 +983,10 @@ static __weak FGChatViewController *FGOpenChat;
 	if (FGFlag(m[@"unsent"]) || [type isEqualToString:@"Retract"]) return L(@"Message unsent");
 	if ([type isEqualToString:@"Text"]) return [FGUtil str:b[@"text"]];
 	if ([type isEqualToString:@"ExpiringImage"]) {
-		if ([[FGUtil str:m[@"senderId"]] isEqualToString:self.myId]) return L(@"📷 View-once photo");
+		// Own view-once photos can always be reopened (no viewsRemaining server-side
+		// limit for the sender), same as Grindr's official app lets you.
 		if (self.opened[[FGUtil str:m[@"messageId"]]]) return L(@"📷 View-once photo — tap to view again");
+		if ([[FGUtil str:m[@"senderId"]] isEqualToString:self.myId]) return L(@"📷 View-once photo — tap to view");
 		return [self canOpen:m] ? L(@"📷 View-once photo — tap to view") : L(@"📷 View-once photo (opened)");
 	}
 	if ([type isEqualToString:@"AlbumContentReply"]) return [@"🗂 " stringByAppendingString:[FGUtil str:b[@"albumContentReply"]]];
@@ -1335,9 +1337,11 @@ static __weak FGChatViewController *FGOpenChat;
 // memory so it can be seen again until this conversation is closed.
 - (void)openOnce:(NSDictionary *)m {
 	NSString *mid = [FGUtil str:m[@"messageId"]];
-	if ([[FGUtil str:m[@"senderId"]] isEqualToString:self.myId] || [self.opening containsObject:mid]) return;
+	if ([self.opening containsObject:mid]) return;
 	if (self.opened[mid]) { [self showOnce:self.opened[mid]]; return; }
-	if (![self canOpen:m]) return;
+	// Own messages always open (no server-side view-count for the sender).
+	BOOL mine = [[FGUtil str:m[@"senderId"]] isEqualToString:self.myId];
+	if (!mine && ![self canOpen:m]) return;
 	[self.opening addObject:mid];
 	self.busy = L(@"Loading…");
 	void (^failed)(NSString *) = ^(NSString *why) {
