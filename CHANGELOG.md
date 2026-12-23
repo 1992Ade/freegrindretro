@@ -23,7 +23,12 @@
 **Signing in with the QR code**
 - The theme (mode and colours) comes along: the device that scans takes the one of the device that shows the code.
 
+**Me**
+- Three blocks: my profile; the settings (Account, Notifications and sounds, Display); the QR code (icon at the right), updates and about on their own.
+- Sign out and Delete my account are in Account. Display: App lock, GIF, read receipts and typing switches with the other display settings; cache and journal alone at the bottom.
+
 **Android**
+- Me laid out like the iPhone, with the same submenus (Back closes them); change password or e-mail, delete the account.
 - Sign in with Apple (Apple's page inside the app).
 - Message menu: "Delete for me", and "Unsend for everyone" (Grindr keeps it for subscribers; the app says so).
 - Edit profile and My photos, video calls, Google and Facebook sign-in in the phone's browser.

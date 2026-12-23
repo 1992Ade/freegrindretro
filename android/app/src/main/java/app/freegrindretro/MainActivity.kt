@@ -14,6 +14,8 @@ abstract class Tab(val act: MainActivity) {
 	abstract val view: View
 	open fun shown() {}
 	open fun again() {}
+	/** true when the tab used Back itself (a submenu closed). */
+	open fun back() = false
 }
 
 class SoonTab(act: MainActivity) : Tab(act) {
@@ -125,5 +127,11 @@ class MainActivity : Screen() {
 	override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
 		super.onRequestPermissionsResult(requestCode, permissions, grantResults)
 		if (requestCode == 7) (tabs[0] as? ExplorerTab)?.reload()
+	}
+
+	@Deprecated("Still the one called before Android 13")
+	override fun onBackPressed() {
+		if (current >= 0 && tabs[current]?.back() == true) return
+		@Suppress("DEPRECATION") super.onBackPressed()
 	}
 }

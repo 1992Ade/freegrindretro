@@ -32,20 +32,108 @@ class MeTab(act: MainActivity) : Tab(act) {
 		build()
 	}
 
+	/** The submenu shown: null (Me), "account", "notifications", "display", "theme". */
+	private var menu: String? = null
+
+	private fun open(m: String?) { menu = m; rebuild(); (view as ScrollView).scrollTo(0, 0) }
+
+	/** Back closes the submenu first (Theme and display goes back to Display). */
+	override fun back(): Boolean {
+		if (menu == null) return false
+		open(if (menu == "theme") "display" else null)
+		return true
+	}
+
+	/** Like the iPhone: my profile; the settings (three submenus); the QR code, updates and about on their own.
+	 *  Signing out and deleting the account are in Account. */
 	private fun build() {
+		column.getChildAt(0).visibility = if (menu == null) View.VISIBLE else View.GONE
+		when (menu) {
+			"account" -> account()
+			"notifications" -> notifications()
+			"display" -> display()
+			"theme" -> theme()
+			else -> main()
+		}
+	}
+
+	/** Title of a submenu, with the way back. */
+	private fun heading(title: String) {
+		val r = LinearLayout(act).apply {
+			gravity = Gravity.CENTER_VERTICAL
+			setPadding(act.dp(8), act.dp(14), act.dp(16), act.dp(6))
+			setOnClickListener { back() }
+		}
+		r.addView(act.label("‹", 26f, T.accent).apply { setPadding(act.dp(8), 0, act.dp(10), 0) })
+		r.addView(act.label(title, 20f, T.text, true))
+		column.addView(r)
+	}
+
+	private fun gap() = column.addView(View(act), LinearLayout.LayoutParams(MATCH, act.dp(20)))
+
+	private fun main() {
 		section(L("My profile"))
+		row(L("View my profile"), "") { act.startActivity(Intent(act, ProfileActivity::class.java).putExtra("id", App.me)) }
 		row(L("Edit profile"), "") { act.startActivity(Intent(act, ProfileEditActivity::class.java)) }
 		row(L("My photos"), "") { act.startActivity(Intent(act, MyPhotosActivity::class.java)) }
 		row(L("My albums"), "") { act.startActivity(Intent(act, MyAlbumsActivity::class.java)) }
-		section(L("Notifications"))
+		row(L("Blocked profiles"), "") { act.startActivity(Intent(act, PeopleListActivity::class.java)) }
+		row(L("Hidden profiles"), "") { act.startActivity(Intent(act, PeopleListActivity::class.java).putExtra("hidden", true)) }
+		row(L("Saved phrases"), Phrases.all().size.toString()) { act.startActivity(Intent(act, PhrasesActivity::class.java)) }
+		section(L("Settings"))
+		row(L("Account"), "›") { open("account") }
+		row(L("Notifications and sounds"), "›") { open("notifications") }
+		row(L("Display"), "›") { open("display") }
+		gap()
+		row(L("Open on another device"), "", icon = "qr") { act.startActivity(Intent(act, TransferActivity::class.java)) }
+		row(L("Check for updates"), "") { Updates.check(act) }
+		val versions = try { Json.parse(Core.version()) as? JSONObject } catch (e: Throwable) { null }
+		row(L("About Free Grind Retro"), Lf("Version %@", act.packageManager.getPackageInfo(act.packageName, 0).versionName)) {
+			act.dialog().setTitle("Free Grind Retro")
+				.setMessage("Android ${Build.VERSION.RELEASE} · core ${versions.str("core")} · Grindr ${versions.str("grindrApp")}\n\nhttps://github.com/1992Ade/freegrindretro")
+				.setPositiveButton(L("OK"), null).show()
+		}
+	}
+
+	private fun account() {
+		heading(L("Account"))
+		row(L("Change password"), "") { changePassword() }
+		row(L("Change email"), "") { changeEmail() }
+		gap()
+		row(L("Sign out"), "", T.danger) { signOut() }
+		row(L("Delete my account"), "", T.danger) { deleteAccount() }
+	}
+
+	private fun notifications() {
+		heading(L("Notifications and sounds"))
 		toggle(L("Notifications"), "fg.notify.off")
+		gap()
 		toggle(L("Sound in the app"), "fg.inapp.sound.off")
 		row(L("Sound when sending"), Sounds.name(act, "sent")) { Sounds.pick(act, "sent", 21) }
 		row(L("Sound when receiving"), Sounds.name(act, "received")) { Sounds.pick(act, "received", 22) }
-		section(L("Account & privacy"))
-		row(L("Open on another device"), "") { act.startActivity(Intent(act, TransferActivity::class.java)) }
-		row(L("Blocked profiles"), "") { act.startActivity(Intent(act, PeopleListActivity::class.java)) }
-		row(L("Hidden profiles"), "") { act.startActivity(Intent(act, PeopleListActivity::class.java).putExtra("hidden", true)) }
+	}
+
+	private fun display() {
+		heading(L("Display"))
+		row(L("Theme and display"), "›") { open("theme") }
+		row(L("Language"), Strings.all.firstOrNull { it.first == Prefs.p.getString("fg.lang", "") }?.second ?: L("System")) { pickLanguage() }
+		row(L("Maps app"), Maps.name(act)) {
+			val choices = Maps.choices(act)
+			act.dialog().setTitle(L("Maps app")).setSingleChoiceItems(choices.map { it.second }.toTypedArray(),
+				choices.indexOfFirst { it.first == (Prefs.p.getString("fg.maps", "ask") ?: "ask") }) { d, i ->
+				d.dismiss(); Prefs.p.edit().putString("fg.maps", choices[i].first).apply(); rebuild()
+			}.show()
+		}
+		gap()
+		row(L("Clear image cache"), "") {
+			Net.bg { Img.clear() }
+			act.toast(L("Done"))
+		}
+	}
+
+	/** Theme and display: the theme, each palette's colours, units, grid columns (FGDisplayViewController). */
+	private fun theme() {
+		heading(L("Theme and display"))
 		section(L("Theme"))
 		row(L("Theme"), themeName()) { pickTheme() }
 		// Each palette's colours; "Automatic" goes from one to the other.
@@ -54,60 +142,95 @@ class MeTab(act: MainActivity) : Tab(act) {
 			for ((k, title) in listOf("background" to L("Background colour"), "accent" to L("Button colour"), "received" to L("Received messages"))) {
 				val which = "$side.$k"
 				val c = T.customColor(which)
-				row("    $title", "#%06X · %d %%".format(c and 0xFFFFFF, ((c ushr 24) and 0xFF) * 100 / 255), c or (0xFF shl 24)) {
+				row(title, "#%06X · %d %%".format(c and 0xFFFFFF, ((c ushr 24) and 0xFF) * 100 / 255), c or (0xFF shl 24)) {
 					ColorPicker.show(act, title, T.customColor(which)) { picked ->
 						T.setCustomColor(which, picked)
 						if (T.refresh(act)) act.recreate() else rebuild()
 					}
 				}
 			}
-			if (T.isCustom(side)) row("    " + L("Reset the colours"), "", T.accent) {
+			if (T.isCustom(side)) row(L("Reset the colours"), "", T.accent) {
 				for (k in listOf("background", "accent", "received")) T.setCustomColor("$side.$k", null)
 				if (T.refresh(act)) act.recreate() else rebuild()
 			}
 		}
-		section(L("Display"))
-		row(L("Language"), Strings.all.firstOrNull { it.first == Prefs.p.getString("fg.lang", "") }?.second ?: L("System")) { pickLanguage() }
-		row(L("Grid columns"), Lf("%ld columns", maxOf(3, Prefs.p.getInt("fg.grid.columns", 3)))) { pickColumns() }
+		section(L("Units"))
 		row(L("Units"), if (Prefs.p.getBoolean("fg.imperial", false)) L("Imperial (mi, ft, lb)") else L("Metric (km, cm, kg)")) {
 			Prefs.p.edit().putBoolean("fg.imperial", !Prefs.p.getBoolean("fg.imperial", false)).apply()
 			rebuild()
 		}
-		row(L("Maps app"), Maps.name(act)) {
-			val choices = Maps.choices(act)
-			act.dialog().setTitle(L("Maps app")).setSingleChoiceItems(choices.map { it.second }.toTypedArray(),
-				choices.indexOfFirst { it.first == (Prefs.p.getString("fg.maps", "ask") ?: "ask") }) { d, i ->
-				d.dismiss(); Prefs.p.edit().putString("fg.maps", choices[i].first).apply(); rebuild()
-			}.show()
-		}
-		row(L("Saved phrases"), Phrases.all().size.toString()) { act.startActivity(Intent(act, PhrasesActivity::class.java)) }
-		row(L("Clear image cache"), "") {
-			Net.bg { Img.clear() }
-			act.toast(L("Done"))
-		}
-		section(L("App"))
-		row(L("Check for updates"), "") { Updates.check(act) }
-		val versions = try { Json.parse(Core.version()) as? JSONObject } catch (e: Throwable) { null }
-		row(L("About Free Grind Retro"), Lf("Version %@", act.packageManager.getPackageInfo(act.packageName, 0).versionName)) {
-			act.dialog().setTitle("Free Grind Retro")
-				.setMessage("Android ${Build.VERSION.RELEASE} · core ${versions.str("core")} · Grindr ${versions.str("grindrApp")}\n\nhttps://github.com/1992Ade/freegrindretro")
-				.setPositiveButton(L("OK"), null).show()
-		}
-		row(L("Sign out"), "", T.danger) {
-			act.confirm(L("Sign out?"), L("Sign out")) {
-				Net.bg {
-					try { Core.signOut() } catch (e: Throwable) {}
-					Net.ui {
-						// Nothing of the account stays in the notification shade.
-						Notify.clearAll(act)
-						Prefs.p.edit().remove("fg.notify.seen").apply()
-						App.hasSession = false
-						act.startActivity(Intent(act, SignInActivity::class.java))
-						act.finishAffinity()
-					}
+		section(L("Grid columns"))
+		row(L("Grid columns"), Lf("%ld columns", maxOf(3, Prefs.p.getInt("fg.grid.columns", 3)))) { pickColumns() }
+	}
+
+	private fun signOut() {
+		act.confirm(L("Sign out?"), L("Sign out")) {
+			Net.bg {
+				try { Core.signOut() } catch (e: Throwable) {}
+				SentTaps.forget()
+				Net.ui {
+					// Nothing of the account stays in the notification shade.
+					Notify.clearAll(act)
+					Prefs.p.edit().remove("fg.notify.seen").apply()
+					App.hasSession = false
+					act.startActivity(Intent(act, SignInActivity::class.java))
+					act.finishAffinity()
 				}
 			}
 		}
+	}
+
+	private fun field(hint: String, password: Boolean) = android.widget.EditText(act).apply {
+		this.hint = hint
+		inputType = android.text.InputType.TYPE_CLASS_TEXT or if (password) android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD else android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+		setSingleLine()
+	}
+
+	private fun form(title: String, fields: List<android.widget.EditText>, note: String? = null, done: (List<String>) -> Unit) {
+		val box = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(act.dp(20), act.dp(8), act.dp(20), 0) }
+		if (note != null) box.addView(act.label(note, 14f, T.muted).apply { setPadding(0, 0, 0, act.dp(8)) })
+		for (f in fields) box.addView(f)
+		act.dialog().setTitle(title).setView(box)
+			.setPositiveButton(L("OK")) { _, _ -> done(fields.map { it.text.toString() }) }
+			.setNegativeButton(L("Cancel"), null).show()
+	}
+
+	/** POST /v3/users/update-password {newPassword, oldPassword}, as on the iPhone. */
+	private fun changePassword() {
+		form(L("Change password"), listOf(field(L("Current password"), true), field(L("New password"), true)),
+			L("For accounts that sign in with an email and a password. An account opened with Google, Apple or Facebook has no Grindr password.")) { (old, new) ->
+			if (old.isEmpty() || new.isEmpty()) return@form
+			Net.req("POST", "/v3/users/update-password", mapOf("oldPassword" to old, "newPassword" to new)) { r ->
+				act.toast(if (r.error != null) L("Failed") + " (${r.error})" else L("Done"))
+			}
+		}
+	}
+
+	/** /v3/users/email {newEmail, password}. */
+	private fun changeEmail() {
+		form(L("Change email"), listOf(field(L("New email"), false), field(L("Password"), true))) { (email, password) ->
+			if (email.isEmpty() || password.isEmpty()) return@form
+			Net.req("POST", "/v3/users/email", mapOf("newEmail" to email, "password" to password)) { r ->
+				act.toast(if (r.error != null) L("Failed") + " (${r.error})" else L("Done"))
+			}
+		}
+	}
+
+	/** DELETE /v3/me/profile, after a warning and the word to type, as on the iPhone. */
+	private fun deleteAccount() {
+		act.dialog().setTitle(L("Delete your Grindr account?"))
+			.setMessage(L("Your profile, photos, albums and conversations are deleted from Grindr, not only from this app. This can't be undone. A subscription bought in the App Store is not cancelled: do it in the App Store."))
+			.setNegativeButton(L("Cancel"), null)
+			.setPositiveButton(L("Continue")) { _, _ ->
+				val word = L("DELETE")
+				form(L("Last step"), listOf(field(word, false)), Lf("Type %@ to delete the account for good.", word)) { (typed) ->
+					if (typed.trim() != word) { act.toast(L("Nothing was deleted")); return@form }
+					Net.req("DELETE", "/v3/me/profile") { r ->
+						if (r.error != null) { act.toast(L("Failed") + " (${r.error})"); return@req }
+						Net.bg { try { Core.signOut() } catch (e: Throwable) {}; Net.ui { App.hasSession = false; act.startActivity(Intent(act, SignInActivity::class.java)); act.finishAffinity() } }
+					}
+				}
+			}.show()
 	}
 
 	/** A switch; the setting stored is the "off" one, as on the iPhone. */
@@ -145,7 +268,7 @@ class MeTab(act: MainActivity) : Tab(act) {
 		column.addView(act.label(title.uppercase(), 13f, T.muted).apply { setPadding(act.dp(16), act.dp(20), act.dp(16), act.dp(6)) })
 	}
 
-	private fun row(title: String, detail: String, color: Int = T.text, onClick: () -> Unit) {
+	private fun row(title: String, detail: String, color: Int = T.text, icon: String? = null, onClick: () -> Unit) {
 		val r = LinearLayout(act).apply {
 			gravity = Gravity.CENTER_VERTICAL
 			setBackgroundColor(T.surface)
@@ -154,6 +277,8 @@ class MeTab(act: MainActivity) : Tab(act) {
 		}
 		r.addView(act.label(title, 16f, color), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 		r.addView(act.label(detail, 15f, T.muted))
+		// The QR icon at the far right of its row, as on the iPhone.
+		if (icon != null) r.addView(ImageView(act).apply { setImageDrawable(act.icon(icon, T.accent)) }, LinearLayout.LayoutParams(act.dp(22), act.dp(22)))
 		column.addView(r, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = 1 })
 	}
 
