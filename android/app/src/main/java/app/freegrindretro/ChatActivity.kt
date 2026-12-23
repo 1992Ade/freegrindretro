@@ -368,14 +368,23 @@ class ChatActivity : Screen() {
 		if (mid.isNotEmpty() && !m.optBoolean("fgSending")) {
 			val body = mapOf("conversationId" to conversation, "messageId" to mid)
 			if (m.str("senderId") == me && !m.optBoolean("unsent") && m.str("type") != "Retract") items.add(L("Unsend for everyone") to {
-				Net.req("POST", "/v4/chat/message/unsend", body) { r ->
-					// 402: Grindr keeps "unsend" for its subscribers (same call as Free Grind and Open Grind).
-					when {
-						r.status == 402 -> dialog().setTitle(L("Unsend for everyone")).setMessage(L("Grindr keeps this for its subscribers. You can still delete the message for yourself.")).setPositiveButton(L("OK"), null).show()
-						r.error != null -> toast(L("Failed") + " (${r.error})")
-						else -> load()
+				// Confirmation (mirrors Open Grind), sent once the user confirms.
+				dialog()
+					.setTitle(L("Unsend for everyone?"))
+					.setMessage(L("The message is removed from the other person's conversation too. This can't be undone."))
+					.setNegativeButton(L("Cancel"), null)
+					.setPositiveButton(L("Unsend")) { _, _ ->
+						Net.req("POST", "/v4/chat/message/unsend", body) { r ->
+							// 402: Grindr keeps "unsend" for its subscribers (same call as Free Grind and Open Grind).
+							// The Honduras toggle in Me > Privacy clears this for the session's lifetime.
+							when {
+								r.status == 402 -> dialog().setTitle(L("Unsend for everyone")).setMessage(L("Grindr keeps this for its subscribers. You can still delete the message for yourself, or turn on \"Unsend for everyone (Honduras)\" in Me → Privacy.")).setPositiveButton(L("OK"), null).show()
+								r.error != null -> toast(L("Failed") + " (${r.error})")
+								else -> load()
+							}
+						}
 					}
-				}
+					.show()
 			})
 			items.add(L("Delete for me") to {
 				Net.req("POST", "/v4/chat/message/delete", body) { r ->

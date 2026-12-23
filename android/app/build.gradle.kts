@@ -84,4 +84,7 @@ dependencies {
 	implementation("com.google.zxing:core:3.3.0")
 	// Video calls: Agora, the same 4.5.2 as the iPhone app and the official one.
 	implementation("io.agora.rtc:full-rtc-basic:4.5.2")
+	// Me > Location: OpenStreetMap tiles, no Google Play Services needed.
+	// Keeps the app dégooglisable for F-Droid / microG users.
+	implementation("org.osmdroid:osmdroid-android:6.1.18")
 }

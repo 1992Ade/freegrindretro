@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.6
+
+**Messages**
+- New "Unsend for everyone (Honduras)" switch in Me → Privacy. Off by default. Turning it on lets you unsend any message you sent, without a Grindr subscription, by sending a Honduras geohash on the session's refresh — Grindr maps the account to a region where the feature is free. Account flagging is possible and the switch warns about it.
+- The "Unsend for everyone" menu item on a message now asks for confirmation before sending the request.
+
 ## 1.3.5
 
 **Messages**

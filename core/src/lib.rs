@@ -338,6 +338,30 @@ pub extern "C" fn fg_sign_out() {
 	}
 }
 
+/// Refreshes the session, tagging the request with the given `geohash`.
+///
+/// The crate's own automatic refreshes carry no geohash. Grindr re-reads the
+/// account's tiered entitlements at each refresh, so the caller can shift
+/// them by calling this ahead of the automatic refresh with a geohash that
+/// maps the account to a different pricing region.
+///
+/// Pass an empty or null `geohash` to behave like a normal refresh.
+///
+/// Returns `{ok, profileId, restricted, deviceKey}` on success or
+/// `{ok:false, error, ...}` on failure, same shape as sign-in.
+#[no_mangle]
+pub extern "C" fn fg_refresh_at_geohash(geohash: *const c_char) -> *mut c_char {
+	let Some(core) = core() else {
+		return out(json!({ "ok": false, "error": "not initialised" }));
+	};
+	let geohash = cstr(geohash).filter(|s| !s.is_empty());
+	let client = core.client.clone();
+	let result = RUNTIME.block_on(async move {
+		client.refresh_session_at_geohash(geohash.as_deref()).await
+	});
+	signed_in_result(result)
+}
+
 /// Current account profile id, or an empty string.
 #[no_mangle]
 pub extern "C" fn fg_profile_id() -> *mut c_char {

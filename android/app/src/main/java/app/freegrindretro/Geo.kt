@@ -65,7 +65,42 @@ object Geo {
 	}
 
 	fun manual(): String? = Prefs.p.getString("fg.manual.geohash", null)
+	fun manualName(): String? = Prefs.p.getString("fg.manual.name", null)
 	fun hash(): String? = manual() ?: current ?: Prefs.p.getString("fg.last.geohash", null)
+
+	fun setManual(lat: Double, lon: Double, name: String?) {
+		Prefs.p.edit()
+			.putString("fg.manual.geohash", encode(lat, lon))
+			.putString("fg.manual.name", name ?: "Pin")
+			.apply()
+	}
+
+	fun clearManual() {
+		Prefs.p.edit().remove("fg.manual.geohash").remove("fg.manual.name").apply()
+	}
+
+	fun savedPlaces(): List<Triple<String, Double, Double>> {
+		val raw = Prefs.p.getString("fg.loc.places", "[]") ?: "[]"
+		return try {
+			val arr = org.json.JSONArray(raw)
+			(0 until arr.length()).mapNotNull {
+				val o = arr.optJSONObject(it) ?: return@mapNotNull null
+				Triple(o.optString("name", "Pin"), o.optDouble("lat", 0.0), o.optDouble("lon", 0.0))
+			}
+		} catch (e: Throwable) { emptyList() }
+	}
+
+	fun rememberPlace(name: String, lat: Double, lon: Double) {
+		val current = savedPlaces().filter { it.first != name }
+		val next = (listOf(Triple(name, lat, lon)) + current).take(12)
+		val arr = org.json.JSONArray()
+		for ((n, la, lo) in next) arr.put(org.json.JSONObject().put("name", n).put("lat", la).put("lon", lo))
+		Prefs.p.edit().putString("fg.loc.places", arr.toString()).apply()
+	}
+
+	fun clearSavedPlaces() {
+		Prefs.p.edit().remove("fg.loc.places").apply()
+	}
 
 	private fun keep(l: Location) {
 		current = encode(l.latitude, l.longitude)

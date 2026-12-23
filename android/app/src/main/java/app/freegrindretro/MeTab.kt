@@ -79,6 +79,9 @@ class MeTab(act: MainActivity) : Tab(act) {
 		row(L("My photos"), "") { act.startActivity(Intent(act, MyPhotosActivity::class.java)) }
 		row(L("My albums"), "") { act.startActivity(Intent(act, MyAlbumsActivity::class.java)) }
 		row(L("Saved phrases"), Phrases.all().size.toString()) { act.startActivity(Intent(act, PhrasesActivity::class.java)) }
+		row(L("Location"), if (Geo.manual() != null) Geo.manualName() ?: L("moved") else L("GPS")) {
+			act.startActivity(Intent(act, LocationActivity::class.java))
+		}
 		section(L("Settings"))
 		// A-Z in French: Application, Compte, Confidentialité, Notifications.
 		row(L("App"), "›") { open("display") }   // the app's settings
@@ -171,6 +174,20 @@ class MeTab(act: MainActivity) : Tab(act) {
 				}
 			}
 		}
+		section(L("Messages"))
+		switchRow(L("Unsend for everyone (Honduras)"), L("Bypasses Grindr's paywall"), Honduras.enabled) { on ->
+			if (on) {
+				act.dialog()
+					.setTitle(L("Unsend for everyone (Honduras)"))
+					.setMessage(L("This bypasses Grindr's paywall by sending a Honduras geohash on every session refresh. It violates Grindr's Terms of Service. If you currently pay a Grindr subscription tied to a different country, your account may be flagged. Turn on anyway?"))
+					.setPositiveButton(L("Turn on")) { _, _ -> Honduras.enabled = true; rebuild() }
+					.setNegativeButton(L("Cancel")) { _, _ -> rebuild() }
+					.setOnCancelListener { rebuild() }
+					.show()
+			} else {
+				Honduras.enabled = false
+			}
+		}
 		gap()
 		row(L("Blocked profiles"), "") { act.startActivity(Intent(act, PeopleListActivity::class.java)) }
 		row(L("Hidden profiles"), "") { act.startActivity(Intent(act, PeopleListActivity::class.java).putExtra("hidden", true)) }
@@ -248,6 +265,7 @@ class MeTab(act: MainActivity) : Tab(act) {
 
 	private fun signOut() {
 		act.confirm(L("Sign out?"), L("Sign out")) {
+			Honduras.stopTimer()
 			Net.bg {
 				try { Core.signOut() } catch (e: Throwable) {}
 				SentTaps.forget()

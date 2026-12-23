@@ -118,9 +118,20 @@ static void FGEventTrampoline(const char *type, const char *json, void *ctx) {
 	if (email.length) [d setObject:email forKey:@"fg.account.email"]; else [d removeObjectForKey:@"fg.account.email"];
 }
 
+- (void)refreshAtGeohash:(NSString *)geohash completion:(void (^)(NSDictionary *))completion {
+	if (!self.hasSession) { if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(@{@"ok": @NO, @"error": @"no session"}); }); return; }
+	const char *g = geohash.length ? geohash.UTF8String : NULL;
+	dispatch_async(self.queue, ^{
+		NSString *text = FGTake(fg_refresh_at_geohash(g));
+		NSDictionary *result = [FGUtil parseJSON:text] ?: @{@"ok": @NO, @"error": @"invalid response"};
+		if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(result); });
+	});
+}
+
 - (void)signOut {
 	self.hasSession = NO;
 	for (NSString *k in @[@"fg.account.method", @"fg.account.email"]) [[NSUserDefaults standardUserDefaults] removeObjectForKey:k];
+	[[FGHonduras shared] stopTimer];
 	dispatch_async(self.queue, ^{ fg_sign_out(); });
 	[[NSFileManager defaultManager] removeItemAtPath:[NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject
 		stringByAppendingPathComponent:@"fg-profiles.json"] error:nil];

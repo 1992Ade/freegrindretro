@@ -1498,12 +1498,21 @@ static __weak FGChatViewController *FGOpenChat;
 	}
 	if (mine && !FGFlag(m[@"unsent"])) {
 		[a addAction:[UIAlertAction actionWithTitle:L(@"Unsend for everyone") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
-			[FGAPI unsendMessage:self.conversationId messageId:mid completion:^(id j, NSInteger s, NSError *e) {
-				// 402: Grindr keeps "unsend" for its subscribers.
-				if (s == 402) [FGUtil alert:self title:L(@"Unsend for everyone") message:L(@"Grindr keeps this for its subscribers. You can still delete the message for yourself.")];
-				else if (e) [FGUtil alert:self title:L(@"Failed") message:e.localizedDescription];
-				[self loadLatest];
-			}];
+			// Confirmation (mirrors Open Grind). Sent once the user confirms.
+			UIAlertController *ask = [UIAlertController alertControllerWithTitle:L(@"Unsend for everyone?")
+				message:L(@"The message is removed from the other person's conversation too. This can't be undone.")
+				preferredStyle:UIAlertControllerStyleAlert];
+			[ask addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+			[ask addAction:[UIAlertAction actionWithTitle:L(@"Unsend") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *y) {
+				[FGAPI unsendMessage:self.conversationId messageId:mid completion:^(id j, NSInteger s, NSError *e) {
+					// 402: Grindr keeps "unsend" for its subscribers. The Honduras
+					// toggle in Me > Privacy clears this for the session's lifetime.
+					if (s == 402) [FGUtil alert:self title:L(@"Unsend for everyone") message:L(@"Grindr keeps this for its subscribers. You can still delete the message for yourself, or turn on \"Unsend for everyone (Honduras)\" in Me → Privacy.")];
+					else if (e) [FGUtil alert:self title:L(@"Failed") message:e.localizedDescription];
+					[self loadLatest];
+				}];
+			}]];
+			[self presentViewController:ask animated:YES completion:nil];
 		}]];
 	}
 	[a addAction:[UIAlertAction actionWithTitle:L(@"Delete for me") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {

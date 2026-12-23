@@ -14,6 +14,7 @@ int32_t fg_init(const char *dir);
 char *fg_sign_in_email(const char *email, const char *password, const char *geohash);
 char *fg_sign_in_third_party(const char *provider, const char *token, const char *geohash);
 void fg_sign_out(void);
+char *fg_refresh_at_geohash(const char *geohash);       // null/empty = no geohash
 char *fg_export_session(void);                          // for another iPhone: a secret
 char *fg_import_session(const char *sessionJson);
 char *fg_profile_id(void);

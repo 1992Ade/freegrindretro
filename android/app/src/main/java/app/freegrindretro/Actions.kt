@@ -33,16 +33,23 @@ object Actions {
 		act.startActivity(Intent(act, ReportActivity::class.java).putExtra("id", id).putExtra("name", name).putExtra("chat", inChat))
 	}
 
-	/** Profile menu "•••": hide, block, report. */
-	fun menu(act: Activity, id: String, name: String, inChat: Boolean, gone: () -> Unit) {
-		val items = listOf(L("Hide from my grid"), L("Block"), L("Report"))
-		act.dialog().setItems(items.toTypedArray()) { _, i ->
-			when (i) {
-				0 -> hide(act, id, name)
-				1 -> block(act, id, name) { gone() }
-				else -> report(act, id, name, inChat)
-			}
-		}.show()
+	/** Profile menu "•••": copy ID, private note (only when onNote is supplied),
+	 *  hide, block, report. The note is only shown for favorite profiles (where
+	 *  Grindr keeps one): the caller decides whether to pass onNote. */
+	fun menu(act: Activity, id: String, name: String, inChat: Boolean, onNote: (() -> Unit)? = null, gone: () -> Unit) {
+		// A list of (label, action) pairs so the clicked index always maps to the
+		// right one, even when some entries are omitted.
+		val entries = ArrayList<Pair<String, () -> Unit>>()
+		entries.add(Lf("Copy ID %@", id) to {
+			val clip = act.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+			clip.setPrimaryClip(android.content.ClipData.newPlainText("profileId", id))
+			if (act is Screen) act.toast(L("Copied"))
+		})
+		if (onNote != null) entries.add(L("Private note") to onNote)
+		entries.add(L("Hide from my grid") to { hide(act, id, name) })
+		entries.add(L("Block") to { block(act, id, name) { gone() } })
+		entries.add(L("Report") to { report(act, id, name, inChat) })
+		act.dialog().setItems(entries.map { it.first }.toTypedArray()) { _, i -> entries[i].second() }.show()
 	}
 }
 

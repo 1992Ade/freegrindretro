@@ -81,6 +81,15 @@ pub extern "system" fn Java_app_freegrindretro_Core_signOut(_: JNIEnv, _: JClass
 }
 
 #[no_mangle]
+pub extern "system" fn Java_app_freegrindretro_Core_refreshAtGeohash(
+	mut env: JNIEnv, _: JClass, geohash: JString,
+) -> jstring {
+	let geohash = text(&mut env, &geohash);
+	let r = crate::fg_refresh_at_geohash(ptr(&geohash));
+	give(&mut env, r)
+}
+
+#[no_mangle]
 pub extern "system" fn Java_app_freegrindretro_Core_profileId(mut env: JNIEnv, _: JClass) -> jstring {
 	let r = crate::fg_profile_id();
 	give(&mut env, r)

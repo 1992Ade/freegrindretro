@@ -24,13 +24,18 @@ class ProfileActivity : Screen() {
 	private val tapViews = ArrayList<View>()
 	private var rightNowPost: JSONObject? = null
 	private var lastProfile: JSONObject? = null
+	// Grindr keeps a private note (free text + a phone-number field) per favorite.
+	// null = not loaded, empty JSONObject = loaded but nothing to show.
+	private var note: JSONObject? = null
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		id = intent.getStringExtra("id") ?: ""
 		val bar = bar("")
-		// Hide, block, report (not on my own profile).
-		if (id != App.me) barButton(bar, "more") { Actions.menu(this, id, name, false) { finish() } }
+		// Hide, block, report (not on my own profile); plus Private note when the profile is favorited.
+		if (id != App.me) barButton(bar, "more") {
+			Actions.menu(this, id, name, false, onNote = if (favorite) { -> editNote() } else null) { finish() }
+		}
 		column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 		root.addView(ScrollView(this).apply { addView(column) }, LinearLayout.LayoutParams(MATCH, 0, 1f))
 		star = ImageView(this)
@@ -169,6 +174,8 @@ class ProfileActivity : Screen() {
 		(root.getChildAt(0) as LinearLayout).getChildAt(1).let { (it as android.widget.TextView).text = name }
 		favorite = People.favorite(id) ?: p.flag("isFavorite")
 		paintStar()
+		// Private note: Grindr keeps one per favorite. Fetch on first show if still unknown.
+		if (favorite && note == null && id != App.me) loadNote()
 		photos.clear()
 		for (m in p.objects("medias")) m.str("mediaHash").takeIf { it.isNotEmpty() }?.let { photos.add(Img.full(it)) }
 		val pager = RecyclerView(this)
@@ -183,7 +190,26 @@ class ProfileActivity : Screen() {
 			setPadding(dp(16), dp(12), dp(16), dp(16))
 		}
 		val age = p.num("age").toInt()
-		info.addView(label(if (age > 0 && p.flag("showAge")) "$name, $age" else name, 22f, T.text, true))
+		val nameAndAge = if (age > 0 && p.flag("showAge")) "$name, $age" else name
+		val nameRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+		nameRow.addView(label(nameAndAge, 22f, T.text, true), LinearLayout.LayoutParams(0, WRAP, 1f))
+		// Private note: shown next to the name for favorites, like iOS. Tap to edit.
+		if (favorite && id != App.me) {
+			val n = note
+			val text = n?.optString("notes")?.takeIf { it.isNotEmpty() }
+				?: n?.optString("phoneNumber")?.takeIf { it.isNotEmpty() }
+				?: L("Note")
+			val noteBtn = label("✎ $text", 13f, T.accent).apply {
+				setSingleLine()
+				ellipsize = android.text.TextUtils.TruncateAt.END
+				setPadding(dp(8), dp(4), dp(8), dp(4))
+				background = rounded(T.surface2, dp(10).toFloat(), dp(1), T.border)
+				contentDescription = L("Private note")
+				setOnClickListener { editNote() }
+			}
+			nameRow.addView(noteBtn, LinearLayout.LayoutParams(WRAP, WRAP).apply { leftMargin = dp(8) })
+		}
+		info.addView(nameRow, LinearLayout.LayoutParams(MATCH, WRAP))
 		val facts = ArrayList<String>()
 		val seen = maxOf(p.num("seen"), p.num("lastOnline"))
 		if (People.isOnline(p)) facts.add(L("Online")) else if (seen > 0) facts.add(Lf("Seen %@ ago", People.ago(seen)))
@@ -236,7 +262,66 @@ class ProfileActivity : Screen() {
 			favorite = on
 			People.setFavorite(id, on)
 			paintStar()
+			if (on) loadNote() else { note = null; lastProfile?.let { show(it) } }
 		}
+	}
+
+	/** Grindr withdrew the single-note endpoint; the whole list is read, like iOS does. */
+	private fun loadNote() {
+		if (!favorite || id == App.me) return
+		Net.req("GET", "/v1/favorites/notes") { r ->
+			val list = (r.json as? JSONObject)?.optJSONArray("notes") ?: (r.json as? org.json.JSONArray)
+			if (list == null) return@req
+			var found: JSONObject? = null
+			for (i in 0 until list.length()) {
+				val n = list.optJSONObject(i) ?: continue
+				if (n.optString("counterpartyId") == id) { found = n; break }
+			}
+			note = found ?: JSONObject()
+			lastProfile?.let { show(it) }
+		}
+	}
+
+	/** Edit dialog with a note field and a phone-number field, mirroring iOS. */
+	private fun editNote() {
+		val current = note
+		val notes = EditText(this).apply {
+			hint = L("Note")
+			setText(current?.optString("notes").orEmpty())
+			setSingleLine(false)
+			minLines = 3
+			inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+			setTextColor(T.text); setHintTextColor(T.muted)
+		}
+		val phone = EditText(this).apply {
+			hint = L("Phone number")
+			setText(current?.optString("phoneNumber").orEmpty())
+			setSingleLine()
+			inputType = android.text.InputType.TYPE_CLASS_PHONE
+			setTextColor(T.text); setHintTextColor(T.muted)
+		}
+		val wrap = LinearLayout(this).apply {
+			orientation = LinearLayout.VERTICAL
+			setPadding(dp(20), dp(8), dp(20), 0)
+			addView(notes, LinearLayout.LayoutParams(MATCH, WRAP))
+			addView(phone, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
+		}
+		dialog()
+			.setTitle(L("Private note"))
+			.setView(wrap)
+			.setPositiveButton(L("Save")) { _, _ ->
+				val t = notes.text.toString()
+				val p = phone.text.toString()
+				val path = "/v1/favorites/notes/$id"
+				val body: Map<String, Any>? = if (t.isEmpty() && p.isEmpty()) null else mapOf("notes" to t, "phoneNumber" to p)
+				Net.req(if (body == null) "DELETE" else "PUT", path, body) { r ->
+					if (r.error != null) { toast(L("Not saved") + " (${r.error})"); return@req }
+					note = if (body == null) JSONObject() else JSONObject().put("notes", t).put("phoneNumber", p).put("counterpartyId", id)
+					lastProfile?.let { show(it) }
+				}
+			}
+			.setNegativeButton(L("Cancel"), null)
+			.show()
 	}
 
 	private class Holder(v: ImageView) : RecyclerView.ViewHolder(v)

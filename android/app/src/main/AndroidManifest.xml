@@ -57,6 +57,8 @@
 		<activity android:name=".AlbumActivity" />
 		<activity android:name=".MyAlbumsActivity" />
 		<activity android:name=".ProfileEditActivity" />
+		<!-- Me → Location: drop a pin or search a place (osmdroid). -->
+		<activity android:name=".LocationActivity" />
 		<activity
 			android:name=".CallActivity"
 			android:theme="@android:style/Theme.Black.NoTitleBar"

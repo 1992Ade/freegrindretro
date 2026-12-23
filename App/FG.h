@@ -113,6 +113,9 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 - (void)signInEmail:(NSString *)email password:(NSString *)password completion:(void (^)(NSDictionary *result))completion;
 - (void)signInProvider:(NSString *)provider token:(NSString *)token completion:(void (^)(NSDictionary *result))completion;
 - (void)signOut;
+// Refreshes the session with an optional geohash. Called by FGHonduras when
+// the Honduras entitlement toggle is on; noop-safe otherwise.
+- (void)refreshAtGeohash:(nullable NSString *)geohash completion:(nullable void (^)(NSDictionary *result))completion;
 // Opening the same account on another iPhone.
 - (nullable NSDictionary *)exportSession;
 - (void)importSession:(NSDictionary *)session completion:(void (^)(NSDictionary *result))completion;
@@ -408,6 +411,24 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 - (void)requestPermission;
 - (void)backgroundFetch:(void (^)(UIBackgroundFetchResult result))completion;
 - (void)resetBadge;
+@end
+
+#pragma mark - Honduras entitlement (optional, off by default)
+
+// Opt-in toggle that keeps a Honduras geohash on the session's refresh, which
+// Grindr treats as a different pricing region and so grants paid-tier
+// features (notably Unsend) at no cost. Violates Grindr's Terms of Service;
+// never on without an explicit switch flip in Me > Privacy. Also, the account
+// is at risk of being flagged if it currently pays a Grindr subscription
+// tied to a different region (mismatch between payment region and session
+// geohash).
+@interface FGHonduras : NSObject
++ (instancetype)shared;
+@property (nonatomic) BOOL enabled;                   // persisted in NSUserDefaults
++ (NSString *)geohash;                                // the Honduras geohash used
+- (void)refreshNowIfEnabled;                          // called at sign-in, foreground, and on a timer
+- (void)startTimer;                                   // every 15 min while the app runs
+- (void)stopTimer;
 @end
 
 #pragma mark - Screens

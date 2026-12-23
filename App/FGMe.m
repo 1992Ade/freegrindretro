@@ -104,6 +104,9 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		@[@"hideViewedMe", @"Hide my views", @"Others don't see you in Viewed Me", @"Profile and views", @"grindr"],
 		@[@"fg.reads.off", @"Send read receipts", @"", @"Messages", @"device"],
 		@[@"fg.typing.off", @"Show when I'm typing", @"", @"Messages", @"device"],
+		// Keeps a Honduras geohash on the session's refresh, which Grindr maps
+		// to a region where Unsend for everyone is free of charge.
+		@[@"fg.honduras.enabled", @"Unsend for everyone (Honduras)", @"Bypasses Grindr's paywall", @"Messages", @"honduras"],
 		@[@"viewRightNowNsfw", @"Show NSFW in Right Now", @"", @"Content", @"grindr"],
 		@[@"showNudity", @"Show nudity", @"", @"Content", @"grindr"],
 	];
@@ -112,6 +115,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 // The switch's value, nil while not known.
 - (NSNumber *)privacyValue:(NSArray *)r {
 	if ([r[4] isEqualToString:@"device"]) return @(![[NSUserDefaults standardUserDefaults] boolForKey:r[0]]);   // the key says "off"
+	if ([r[4] isEqualToString:@"honduras"]) return @([FGHonduras shared].enabled);
 	id v = [r[4] isEqualToString:@"profile"] ? self.myProfile[r[0]] : self.grindrSettings[r[0]];
 	return [v isKindOfClass:[NSNumber class]] ? v : nil;
 }
@@ -143,6 +147,21 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	NSArray *r = [self privacyRow:sw.accessibilityIdentifier];
 	NSString *key = r[0];
 	if ([r[4] isEqualToString:@"device"]) { [[NSUserDefaults standardUserDefaults] setBool:!sw.on forKey:key]; return; }
+	if ([r[4] isEqualToString:@"honduras"]) {
+		if (sw.on) {
+			// Enabling: confirm first, warn about Grindr ToS and payment-region
+			// mismatch. If the user cancels, flip the switch back.
+			UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Unsend for everyone (Honduras)")
+				message:L(@"This bypasses Grindr's paywall by sending a Honduras geohash on every session refresh. It violates Grindr's Terms of Service. If you currently pay a Grindr subscription tied to a different country, your account may be flagged. Turn on anyway?")
+				preferredStyle:UIAlertControllerStyleAlert];
+			[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:^(UIAlertAction *x) { sw.on = NO; }]];
+			[a addAction:[UIAlertAction actionWithTitle:L(@"Turn on") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) { [FGHonduras shared].enabled = YES; }]];
+			[self presentViewController:a animated:YES completion:nil];
+		} else {
+			[FGHonduras shared].enabled = NO;
+		}
+		return;
+	}
 	FGJSONBlock done = ^(id j, NSInteger s, NSError *e) {
 		if (e) { sw.on = !sw.on; [FGUtil alert:self title:L(@"Not saved") message:e.localizedDescription]; return; }
 		if ([r[4] isEqualToString:@"profile"]) self.myProfile[key] = @(sw.on); else self.grindrSettings[key] = @(sw.on);
