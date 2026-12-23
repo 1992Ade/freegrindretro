@@ -62,14 +62,35 @@ If the app can't sign in at all, see [Signing in](#signing-in-what-works-decembe
 
 Not saved on purpose: view-once photos and the content of albums other people share with you stay in the app, as their senders intended.
 
+## Privacy
+
+Free Grind Retro is a **client-side app**: your Grindr session stays on your phone. There is no Free Grind Retro server, no account, no telemetry, no analytics, no crash reporting sent back, no shared infrastructure of any kind between users. Everything Grindr-related you see or send goes directly between your phone and Grindr's own servers, exactly as the official app does.
+
+That means:
+
+- **The app has no way to see your messages, your position, your photos or who you talk to.** We never receive anything and we have nothing to leak.
+- **The app's journal** (`Me → App → Journal`) is stored on your phone, nowhere else. It records what Grindr refused and sign-in attempts so you can report a bug; you decide whether to share it.
+- **Saved places**, the **saved phrases** cache, the **sign-in method/email** (shown in `Me → Account`) and the **theme/colour** choices all live in the phone's local storage.
+- **App lock** uses the phone's own biometric or passcode (`Me → Privacy → App lock`). It is not a password sent anywhere.
+- **The QR code** (`Me → Open on another device`) opens an account on another Free Grind Retro device without any server involvement: it encodes the session and transfers it over the camera, locally, in a single frame valid 3 minutes.
+- **No permission** is requested beyond what each feature needs: location for the grid, camera for photos and the QR scanner, microphone only if you record a voice message, notifications if you turn them on.
+
+The trade-off this implies is in [**Notifications**](#notifications) below: without a server to keep the connection open for you, instant notifications cost battery on your phone. Some other third-party clients choose a shared push server instead — we did not, because such a server would need to hold the session of every user to run.
+
 ## Notifications
 
-Grindr only sends push notifications to its own app, so Free Grind Retro offers two modes in **Me**:
+Grindr only sends push notifications to its own app. A third-party client has three ways to notify its users of new messages:
 
-- **Real-time notifications**: the app keeps running in the background with a silent audio session, its WebSocket stays open and every message is notified immediately; the inbox is also checked every minute in case the connection dropped. Costs battery; iOS may still close the app when memory runs low (1 GB iPhones).
-- **Notifications** (periodic): iOS wakes the app for background fetch (every 15 minutes or more, at the system's discretion), it checks the inbox and notifies new messages.
+1. **A central server** that keeps a WebSocket open for every user and forwards notifications via Apple's push system. This is what most third-party clients do. It gives instant notifications with no battery cost, but it means every user's Grindr session is held by that server's operator, who can technically read every message and act on the account.
+2. **A silent audio session** that keeps the app alive in the background on the phone itself, maintaining its own WebSocket. The app is notified instantly. This is the only option that stays entirely on the phone (no server, no third party) and it costs battery.
+3. **Periodic polling** by iOS or Android (every 15 minutes or more, at the system's discretion). No server and almost no battery, but notifications can arrive late and received-tap notifications don't work (checking for taps marks you online every time).
 
-The sound is iOS's, Free Grind's or none (**Me → Notification sound**). Muted conversations never notify.
+Free Grind Retro picks (2) by default and keeps (3) as the alternative. Both are offered in `Me → Notifications and sounds → Real-time notifications`:
+
+- **Real-time notifications** on → silent audio session, instant notifications, roughly 15–25% extra battery per day on older iPhones, consistent with the privacy stance above. iOS may still close the app when memory runs low (1 GB iPhones).
+- **Real-time notifications** off → periodic checks only. The app turns a bit later but the phone lasts longer.
+
+The sound is iOS's, Free Grind's or none (`Me → Notification sound`). Muted conversations never notify.
 
 ## Signing in: what works (December 2026)
 

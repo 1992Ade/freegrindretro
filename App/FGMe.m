@@ -413,7 +413,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		return;
 	}
 	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Real-time notifications")
-		message:L(@"The app keeps running in the background with a silent audio session, so messages arrive at once and the inbox is checked every minute.\n\nThis uses noticeably more battery, which matters on older iPhones. Without it, iOS checks for new messages on its own schedule (every 15 minutes or more).")
+		message:L(@"The app keeps running in the background with a silent audio session, so messages arrive at once and the inbox is checked every minute.\n\nThis is the only way to get instant notifications without sending your Grindr session to a third-party server. It uses noticeably more battery, which matters on older iPhones. Without it, iOS checks for new messages on its own schedule (every 15 minutes or more).")
 		preferredStyle:UIAlertControllerStyleAlert];
 	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:^(UIAlertAction *x) {
 		[s setOn:NO animated:YES];
