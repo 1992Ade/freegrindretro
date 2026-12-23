@@ -40,6 +40,7 @@
 		<activity android:name=".TransferActivity" />
 		<!-- Google and Facebook come back to the app's addresses. -->
 		<activity android:name=".AppleSignInActivity" android:exported="false" />
+		<activity android:name=".LockActivity" android:exported="false" android:excludeFromRecents="true" />
 		<activity android:name=".AuthReturnActivity" android:exported="true" android:launchMode="singleTask" android:theme="@android:style/Theme.Translucent.NoTitleBar">
 			<intent-filter>
 				<action android:name="android.intent.action.VIEW" />

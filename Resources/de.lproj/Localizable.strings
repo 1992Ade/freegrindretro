@@ -830,3 +830,6 @@
 "Content" = "Inhalte";
 "This device" = "Dieses Gerät";
 "Kept on this device." = "Auf diesem Gerät gespeichert.";
+"Unlock to open the app" = "Entsperren, um die App zu öffnen";
+"Phone's fingerprint or screen lock" = "Fingerabdruck oder Bildschirmsperre des Telefons";
+"Set a screen lock on the phone first." = "Richte zuerst eine Bildschirmsperre auf dem Telefon ein.";

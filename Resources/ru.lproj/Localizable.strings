@@ -830,3 +830,6 @@
 "Content" = "Содержимое";
 "This device" = "Это устройство";
 "Kept on this device." = "Хранится на этом устройстве.";
+"Unlock to open the app" = "Разблокируйте, чтобы открыть приложение";
+"Phone's fingerprint or screen lock" = "Отпечаток или блокировка экрана телефона";
+"Set a screen lock on the phone first." = "Сначала настройте блокировку экрана на телефоне.";

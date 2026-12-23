@@ -830,3 +830,6 @@
 "Content" = "内容";
 "This device" = "本设备";
 "Kept on this device." = "保存在本设备上。";
+"Unlock to open the app" = "解锁以打开应用";
+"Phone's fingerprint or screen lock" = "手机指纹或锁屏";
+"Set a screen lock on the phone first." = "请先在手机上设置锁屏。";

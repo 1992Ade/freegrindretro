@@ -146,6 +146,11 @@ class MeTab(act: MainActivity) : Tab(act) {
 	/** Privacy: Grindr's own privacy settings, then blocked and hidden profiles (like the iPhone). */
 	private fun privacy() {
 		heading(L("Privacy"))
+		section(L("This device"))
+		switchRow(L("App lock"), L("Phone's fingerprint or screen lock"), AppLock.enabled()) { on ->
+			if (on && !AppLock.canLock(act)) { act.toast(L("Set a screen lock on the phone first.")); rebuild(); return@switchRow }
+			AppLock.setEnabled(on)
+		}
 		val s = privacy
 		val me = myProfile
 		if (s == null || me == null) { loadPrivacy(); row(L("Loading…"), "") {} }

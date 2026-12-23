@@ -21,6 +21,7 @@ class App : Application() {
 		} catch (e: Throwable) {
 			false
 		}
+		AppLock.watch(this)
 	}
 
 	companion object {
