@@ -23,7 +23,26 @@ object Transfer {
 	fun code(): String? {
 		val r = Json.parse(try { Core.exportSession() } catch (e: Throwable) { "" }) as? JSONObject ?: return null
 		val session = r.optJSONObject("session") ?: return null
-		return MARK + JSONObject().put("s", session).put("t", System.currentTimeMillis() / 1000).toString()
+		// The theme goes with the account: the device that scans takes it (same keys as the iPhone).
+		val theme = JSONObject()
+		for (k in THEME_KEYS) Prefs.p.getString(k, null)?.let { theme.put(k, it) }
+		return MARK + JSONObject().put("s", session).put("t", System.currentTimeMillis() / 1000).put("th", theme).toString()
+	}
+
+	val THEME_KEYS = listOf("fg.theme", "fg.theme.dark.background", "fg.theme.dark.accent", "fg.theme.dark.received",
+		"fg.theme.light.background", "fg.theme.light.accent", "fg.theme.light.received")
+
+	/** The theme of the code last read, applied once the account is open. */
+	var theme: JSONObject? = null
+
+	fun applyTheme(ctx: android.content.Context) {
+		val th = theme ?: return
+		theme = null
+		if (th.length() == 0) return
+		val e = Prefs.p.edit()
+		for (k in THEME_KEYS) { val v = th.optString(k); if (v.isNotEmpty()) e.putString(k, v) else e.remove(k) }
+		e.commit()
+		T.refresh(ctx)
 	}
 
 	fun bitmap(text: String, size: Int): Bitmap {
@@ -37,6 +56,7 @@ object Transfer {
 		if (text == null || !text.startsWith(MARK)) return null to L("This is not a Free Grind Retro code.")
 		val d = Json.parse(text.removePrefix(MARK)) as? JSONObject ?: return null to L("This is not a Free Grind Retro code.")
 		val session = d.optJSONObject("s") ?: return null to L("This is not a Free Grind Retro code.")
+		theme = d.optJSONObject("th")
 		if (Math.abs(System.currentTimeMillis() / 1000.0 - d.optDouble("t", 0.0)) > 180) return null to L("This code is too old. Close it and open it again on the other device.")
 		return session to null
 	}

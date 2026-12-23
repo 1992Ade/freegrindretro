@@ -193,7 +193,10 @@ static NSString *const FGTransferMark = @"FGR1:";
 	NSDictionary *session = [[FGCore shared] exportSession];
 	if (!session) { self.note.text = L(@"Not signed in."); return; }
 	[FGPhrases sync];   // my phrases on the account, for the device that scans
-	NSString *text = [FGTransferMark stringByAppendingString:[FGUtil jsonString:@{@"s": session, @"t": @((long long)[[NSDate date] timeIntervalSince1970])}]];
+	// The theme goes with the account: the device that scans takes it (same keys on Android).
+	NSMutableDictionary *theme = [NSMutableDictionary dictionary];
+	for (NSString *k in @[@"fg.theme", @"fg.theme.dark.background", @"fg.theme.dark.accent", @"fg.theme.dark.received", @"fg.theme.light.background", @"fg.theme.light.accent", @"fg.theme.light.received"]) { NSString *v = [[NSUserDefaults standardUserDefaults] stringForKey:k]; if (v) theme[k] = v; }
+	NSString *text = [FGTransferMark stringByAppendingString:[FGUtil jsonString:@{@"s": session, @"t": @((long long)[[NSDate date] timeIntervalSince1970]), @"th": theme}]];
 	CIFilter *f = [CIFilter filterWithName:@"CIQRCodeGenerator"];
 	[f setValue:[text dataUsingEncoding:NSUTF8StringEncoding] forKey:@"inputMessage"];
 	[f setValue:@"L" forKey:@"inputCorrectionLevel"];
@@ -276,8 +279,17 @@ static NSString *const FGTransferMark = @"FGR1:";
 		if (fabs([[NSDate date] timeIntervalSince1970] - FGDbl(d[@"t"])) > 180) { self.note.text = L(@"This code is too old. Close it and open it again on the other device."); continue; }
 		self.found = YES;
 		self.note.text = L(@"Opening your account…");
+		NSDictionary *theme = [d[@"th"] isKindOfClass:[NSDictionary class]] ? d[@"th"] : nil;
 		[[FGCore shared] importSession:session completion:^(NSDictionary *result) {
 			[FGPhrases sync];   // the other device's phrases, joined with mine
+			if (theme.count && FGFlag(result[@"ok"])) {
+				// The other device's theme: mode and its colours (those it did not change are reset).
+				NSUserDefaults *u = [NSUserDefaults standardUserDefaults];
+				for (NSString *k in @[@"fg.theme", @"fg.theme.dark.background", @"fg.theme.dark.accent", @"fg.theme.dark.received", @"fg.theme.light.background", @"fg.theme.light.accent", @"fg.theme.light.received"]) {
+					if ([theme[k] isKindOfClass:[NSString class]]) [u setObject:theme[k] forKey:k]; else [u removeObjectForKey:k];
+				}
+				[FGTheme refresh];
+			}
 			[self dismissViewControllerAnimated:YES completion:^{ if (self.onResult) self.onResult(result); }];
 		}];
 		return;
