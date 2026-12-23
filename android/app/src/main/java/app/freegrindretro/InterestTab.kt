@@ -106,7 +106,7 @@ class InterestTab(act: MainActivity) : Tab(act) {
 			row.setBackgroundColor(T.surface)
 			row.setPadding(ctx.dp(14), ctx.dp(10), ctx.dp(14), ctx.dp(10))
 			photo.clipRounded(ctx.dp(8).toFloat(), T.surface2)
-			row.addView(photo, LinearLayout.LayoutParams(ctx.dp(56), ctx.dp(56)))
+			row.addView(photo, LinearLayout.LayoutParams(ctx.dp(72), ctx.dp(72)))   // a third larger, as on the iPhone
 			val text = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(ctx.dp(12), 0, ctx.dp(8), 0) }
 			text.addView(name)
 			text.addView(what)
@@ -125,7 +125,7 @@ class InterestTab(act: MainActivity) : Tab(act) {
 			val p = (if (showViews) views else taps)[position]
 			val name = p.str("displayName").ifEmpty { L("Someone") }
 			val hash = p.str("profileImageMediaHash").ifEmpty { p.objects("medias").firstOrNull().str("mediaHash") }
-			Img.load(row.photo, if (hash.isNotEmpty()) Img.thumb(hash) else null, noPhoto, act.dp(56))
+			Img.load(row.photo, if (hash.isNotEmpty()) Img.thumb(hash) else null, noPhoto, act.dp(80))
 			if (showViews) {
 				row.name.text = name
 				val n = p.num("viewedCount.totalCount").toLong().let { if (it == 0L) p.num("viewedCount").toLong() else it }

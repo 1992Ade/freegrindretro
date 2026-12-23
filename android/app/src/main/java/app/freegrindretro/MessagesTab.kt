@@ -630,7 +630,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 			row.addView(check, LinearLayout.LayoutParams(ctx.dp(24), ctx.dp(24)).apply { rightMargin = ctx.dp(10) })
 			val pic = FrameLayout(ctx)
 			photo.clipRounded(ctx.dp(6).toFloat(), T.surface2)
-			pic.addView(photo, FrameLayout.LayoutParams(ctx.dp(54), ctx.dp(54)))
+			pic.addView(photo, FrameLayout.LayoutParams(ctx.dp(70), ctx.dp(70)))   // a third larger, as on the iPhone
 			star.setImageDrawable(ctx.icon("star-on", T.star))
 			pic.addView(star, FrameLayout.LayoutParams(ctx.dp(15), ctx.dp(15)).apply { setMargins(ctx.dp(2), ctx.dp(2), 0, 0) })
 			row.addView(pic)
@@ -664,7 +664,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 			val cid = d.str("conversationId")
 			val otherP = d.objects("participants").firstOrNull()
 			val hash = otherP.str("primaryMediaHash")
-			Img.load(row.photo, if (hash.isNotEmpty()) Img.thumb(hash) else null, noPhoto, act.dp(64))
+			Img.load(row.photo, if (hash.isNotEmpty()) Img.thumb(hash) else null, noPhoto, act.dp(80))
 			val unread = d.num("unreadCount").toInt()
 			row.name.text = d.str("name").ifEmpty { L("Someone") }
 			row.name.typeface = if (unread > 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT

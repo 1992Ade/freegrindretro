@@ -99,7 +99,7 @@ class RightNowTab(act: MainActivity) : Tab(act) {
 			row.setBackgroundColor(T.surface)
 			row.setPadding(ctx.dp(14), ctx.dp(10), ctx.dp(14), ctx.dp(10))
 			photo.clipRounded(ctx.dp(8).toFloat(), T.surface2)
-			row.addView(photo, LinearLayout.LayoutParams(ctx.dp(56), ctx.dp(56)))
+			row.addView(photo, LinearLayout.LayoutParams(ctx.dp(72), ctx.dp(72)))   // a third larger, as on the iPhone
 			val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(ctx.dp(12), 0, 0, 0) }
 			col.addView(name)
 			col.addView(text)
@@ -117,7 +117,7 @@ class RightNowTab(act: MainActivity) : Tab(act) {
 			val post = posts[position]
 			val p = profileOf(post)
 			val hash = p.str("profileImageMediaHash").ifEmpty { p.str("primaryMediaHash") }
-			Img.load(r.photo, if (hash.isNotEmpty()) Img.thumb(hash) else null, noPhoto, act.dp(64))
+			Img.load(r.photo, if (hash.isNotEmpty()) Img.thumb(hash) else null, noPhoto, act.dp(80))
 			r.name.text = p.str("displayName").ifEmpty { L("Someone") }
 			r.text.text = post.str("text")
 			r.text.visibility = if (r.text.text.isEmpty()) View.GONE else View.VISIBLE

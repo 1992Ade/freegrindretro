@@ -302,8 +302,8 @@
 	self.reads.onChange = changed;
 	self.details.onChange = changed;
 	self.tableView.backgroundColor = [FGTheme background];
-	self.tableView.rowHeight = 80;
-	self.tableView.separatorInset = UIEdgeInsetsMake(0, 80, 0, 0);
+	self.tableView.rowHeight = 96;
+	self.tableView.separatorInset = UIEdgeInsetsMake(0, 96, 0, 0);
 	self.refreshControl = [UIRefreshControl new];
 	[self.refreshControl addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
 	self.tableView.allowsMultipleSelectionDuringEditing = YES;
