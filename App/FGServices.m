@@ -395,6 +395,9 @@ static NSString *FGQuery(NSDictionary *params) {
 	FGReq(@"POST", @"/v2/taps/add", @{@"recipientId": @(profileId.longLongValue), @"tapType": @(tapType)}, completion);
 }
 
+// [{senderId, receiverId, tapType, sentOn, readOn, deleted}], as Grindr's own app reads them.
++ (void)sentTaps:(FGJSONBlock)completion { FGReq(@"GET", @"/v1/interactions/taps/sent", nil, completion); }
+
 + (void)views:(FGJSONBlock)completion { FGReq(@"GET", @"/v7/views/list", nil, completion); }
 
 + (void)favorite:(NSString *)profileId on:(BOOL)on completion:(FGJSONBlock)completion {
@@ -520,6 +523,11 @@ static NSString *FGQuery(NSDictionary *params) {
 
 + (void)rightNowFeed:(NSDictionary *)filters completion:(FGJSONBlock)completion {
 	FGReq(@"GET", [@"/v4/rightnow/feed?" stringByAppendingString:FGQuery(filters)], nil, completion);
+}
+
+// Someone's Right Now post, shown on their profile: {post: {...}}, 404 when there is none.
++ (void)rightNowPostOf:(NSString *)profileId completion:(FGJSONBlock)completion {
+	FGReq(@"GET", [NSString stringWithFormat:@"/v3/rightnow/profiles/%@", profileId], nil, completion);
 }
 
 + (void)activeRightNowPost:(FGJSONBlock)completion { FGReq(@"GET", @"/v3/rightnow/active-post", nil, completion); }

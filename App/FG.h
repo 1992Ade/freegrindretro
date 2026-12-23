@@ -24,7 +24,8 @@ extern NSString *const FGInboxChangedNotification;
 extern NSString *const FGUnreadMayHaveChangedNotification;
 extern NSString *const FGUnreadChangedNotification;
 extern NSString *const FGFavoriteChangedNotification;   // userInfo: profileId, on           // the number of unread messages was updated   // a chat was read: count again
-extern NSString *const FGAlbumsChangedNotification;   // a shared album expired, was revoked or removed
+extern NSString *const FGAlbumsChangedNotification;
+extern NSString *const FGSentTapsChangedNotification;   // the taps I sent were updated   // a shared album expired, was revoked or removed
 
 #pragma mark - Theme
 
@@ -185,6 +186,16 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 + (UIImage *)planeOnline:(BOOL)online;
 @end
 
+// Taps I sent. Grindr allows one tap per person every 24 hours and answers
+// 425 before that; until then the tap stays lit, as in Grindr.
+@interface FGSentTaps : NSObject
++ (void)refresh;                                        // GET /v1/interactions/taps/sent
++ (NSInteger)typeTo:(NSString *)profileId;              // -1: no tap running
++ (nullable NSDate *)expiryTo:(NSString *)profileId;    // nil: no tap running
++ (void)sent:(NSInteger)tapType to:(NSString *)profileId;
++ (void)forget;
+@end
+
 @interface FGPhrases : NSObject
 + (NSArray<NSString *> *)all;
 + (void)save:(NSArray<NSString *> *)list;
@@ -305,6 +316,8 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 + (void)uploadChatImage:(NSData *)jpeg completion:(FGJSONBlock)completion;
 + (void)taps:(FGJSONBlock)completion;
 + (void)sendTap:(NSString *)profileId type:(NSInteger)tapType completion:(FGJSONBlock)completion;
++ (void)sentTaps:(FGJSONBlock)completion;
++ (void)rightNowPostOf:(NSString *)profileId completion:(FGJSONBlock)completion;
 + (void)views:(FGJSONBlock)completion;
 + (void)favorite:(NSString *)profileId on:(BOOL)on completion:(FGJSONBlock)completion;
 + (void)block:(NSString *)profileId on:(BOOL)on completion:(FGJSONBlock)completion;

@@ -807,3 +807,5 @@
 "Stop" = "Стоп";
 "Notifications and sounds" = "Уведомления и звуки";
 "Theme and display" = "Тема и отображение";
+"Tap already sent" = "Тап уже отправлен";
+"Grindr allows one tap per person every 24 hours. You can tap again from %@." = "Grindr позволяет отправлять один тап одному человеку раз в 24 часа. Следующий можно отправить с %@.";

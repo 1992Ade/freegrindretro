@@ -614,6 +614,8 @@
 @property (nonatomic) BOOL favorite;
 @property (nonatomic) BOOL isMe;
 @property (nonatomic, strong, nullable) NSDictionary *note;   // {notes, phoneNumber}
+@property (nonatomic, strong) NSArray<UIButton *> *tapButtons;
+@property (nonatomic, strong, nullable) NSDictionary *rightNowPost;
 @end
 
 @implementation FGProfileViewController
@@ -653,7 +655,11 @@
 	[self.scroll addSubview:self.stack];
 
 	[self load];
-	if (!self.isMe) [FGAPI recordView:self.profileId];
+	if (!self.isMe) {
+		[FGAPI recordView:self.profileId];
+		[FGSentTaps refresh];
+		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(paintTaps) name:FGSentTapsChangedNotification object:nil];
+	}
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -679,6 +685,12 @@
 	}];
 	[FGProfileFields prepare:^{ if (self.profile) [self render]; }];   // names of genders, pronouns and tags
 	if (self.isMe) return;
+	[FGAPI rightNowPostOf:self.profileId completion:^(id json, NSInteger status, NSError *error) {
+		NSDictionary *post = [json isKindOfClass:[NSDictionary class]] && [json[@"post"] isKindOfClass:[NSDictionary class]] ? json[@"post"] : nil;
+		if (FGFlag(post[@"hidden"])) post = nil;
+		self.rightNowPost = post;
+		if (self.profile && post) [self render];
+	}];
 	[FGAPI sharedAlbumsOf:self.profileId completion:^(id json, NSInteger status, NSError *error) {
 		NSArray *albums = [FGUtil value:json path:@"albums"];
 		self.albums = FGDicts(albums);
@@ -778,6 +790,7 @@
 		}
 		[self.stack addArrangedSubview:state];
 	}
+	if (self.rightNowPost) [self.stack addArrangedSubview:[self rightNowCard:self.rightNowPost]];
 	UIStackView *actions = [UIStackView new];
 	actions.axis = UILayoutConstraintAxisHorizontal;
 	actions.distribution = UIStackViewDistributionFill;
@@ -838,6 +851,8 @@
 			if (buttons.count) [b.widthAnchor constraintEqualToAnchor:[buttons[0] widthAnchor]].active = YES;
 			[buttons addObject:b];
 		}
+		self.tapButtons = buttons;
+		[self paintTaps];
 		[NSLayoutConstraint activateConstraints:@[[taps.topAnchor constraintEqualToAnchor:pill.topAnchor], [taps.bottomAnchor constraintEqualToAnchor:pill.bottomAnchor],
 			[taps.leadingAnchor constraintEqualToAnchor:pill.leadingAnchor], [taps.trailingAnchor constraintEqualToAnchor:pill.trailingAnchor],
 			[pill.heightAnchor constraintEqualToConstant:48]]];
@@ -976,25 +991,85 @@
 
 - (void)chat { [FGActions openChat:self.navigationController profile:self.profileId name:[FGUtil str:self.profile[@"displayName"]]]; }
 
-// One of the three taps, sent at once as in Grindr.
-- (void)sendTap:(UIButton *)b {
+// The Right Now post on the profile: its text, whether they can host, how long ago.
+- (UIView *)rightNowCard:(NSDictionary *)post {
+	UIView *card = [UIView new];
+	card.backgroundColor = [FGTheme surface2];
+	card.layer.cornerRadius = 12;
+	card.layer.borderWidth = 1;
+	card.layer.borderColor = [FGTheme accent].CGColor;
+	UIStackView *v = [UIStackView new];
+	v.axis = UILayoutConstraintAxisVertical;
+	v.spacing = 4;
+	v.translatesAutoresizingMaskIntoConstraints = NO;
+	[card addSubview:v];
+	[NSLayoutConstraint activateConstraints:@[
+		[v.topAnchor constraintEqualToAnchor:card.topAnchor constant:10], [v.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-10],
+		[v.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:12], [v.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-12]]];
+	NSMutableArray *meta = [NSMutableArray arrayWithObject:L(@"Right Now")];
+	if (FGFlag(post[@"hosting"])) [meta addObject:L(@"Can host")];
+	NSString *ago = [FGUtil agoText:post[@"posted"]];
+	if (ago.length) [meta addObject:ago];
+	UILabel *head = [self line:[meta componentsJoinedByString:@" · "] size:13 color:[FGTheme accent]];
+	head.font = [UIFont boldSystemFontOfSize:13];
+	[v addArrangedSubview:head];
+	NSString *text = [FGUtil str:post[@"text"]];
+	if (text.length) [v addArrangedSubview:[self line:text size:15 color:[FGTheme text]]];
+	return card;
+}
+
+// The tap I sent stays lit until Grindr lets me tap again (24 hours), as in Grindr.
+- (void)paintTaps {
+	NSInteger sent = [FGSentTaps typeTo:self.profileId];
+	for (UIButton *b in self.tapButtons) {
+		BOOL lit = sent == b.tag;
+		b.backgroundColor = lit ? [[FGTheme accent] colorWithAlphaComponent:0.35] : [UIColor clearColor];
+		b.alpha = sent < 0 || lit ? 1 : 0.4;
+		b.accessibilityTraits = lit ? UIAccessibilityTraitButton | UIAccessibilityTraitSelected : UIAccessibilityTraitButton;
+	}
+}
+
+// Grindr answers 425 while the last tap is less than 24 hours old: say when, no error.
+- (BOOL)explainTapWait {
+	NSDate *until = [FGSentTaps expiryTo:self.profileId];
+	if (!until) return NO;
+	NSDateFormatter *f = [NSDateFormatter new];
+	f.dateStyle = [[NSCalendar currentCalendar] isDateInToday:until] ? NSDateFormatterNoStyle : NSDateFormatterShortStyle;
+	f.timeStyle = NSDateFormatterShortStyle;
+	f.doesRelativeDateFormatting = YES;
+	[FGUtil alert:self title:L(@"Tap already sent")
+		message:[NSString stringWithFormat:L(@"Grindr allows one tap per person every 24 hours. You can tap again from %@."), [f stringFromDate:until]]];
+	return YES;
+}
+
+- (void)sendTapType:(NSInteger)type button:(nullable UIButton *)b {
+	if ([self explainTapWait]) return;
 	b.enabled = NO;
-	[FGAPI sendTap:self.profileId type:b.tag completion:^(id json, NSInteger s, NSError *e) {
+	[FGAPI sendTap:self.profileId type:type completion:^(id json, NSInteger s, NSError *e) {
 		b.enabled = YES;
-		if (e) [FGUtil alert:self title:L(@"Tap failed") message:e.localizedDescription];
-		else [FGUtil alert:self title:FGFlag(json[@"isMutual"]) ? L(@"It's mutual!") : L(@"Tap sent") message:nil];
+		if (s == 425) {
+			// Sent from elsewhere (Grindr, another device): light it now, then ask Grindr which one.
+			[FGSentTaps sent:type to:self.profileId];
+			[FGSentTaps refresh];
+			[self explainTapWait];
+			return;
+		}
+		if (e) { [FGUtil alert:self title:L(@"Tap failed") message:e.localizedDescription]; return; }
+		[FGSentTaps sent:type to:self.profileId];
+		[FGUtil alert:self title:FGFlag(json[@"isMutual"]) ? L(@"It's mutual!") : L(@"Tap sent") message:nil];
 	}];
 }
 
+// One of the three taps, sent at once as in Grindr.
+- (void)sendTap:(UIButton *)b { [self sendTapType:b.tag button:b]; }
+
 - (void)tap {
+	if ([self explainTapWait]) return;
 	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Send a tap") message:nil preferredStyle:UIAlertControllerStyleActionSheet];
 	NSArray *types = @[L(@"Friendly"), L(@"Hot"), L(@"Looking")];
 	for (NSUInteger i = 0; i < types.count; i++) {
 		[a addAction:[UIAlertAction actionWithTitle:types[i] style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-			[FGAPI sendTap:self.profileId type:(NSInteger)i completion:^(id json, NSInteger s, NSError *e) {
-				if (e) [FGUtil alert:self title:L(@"Tap failed") message:e.localizedDescription];
-				else [FGUtil alert:self title:FGFlag(json[@"isMutual"]) ? L(@"It's mutual!") : L(@"Tap sent") message:nil];
-			}];
+			[self sendTapType:(NSInteger)i button:nil];
 		}]];
 	}
 	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];

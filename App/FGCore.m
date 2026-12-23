@@ -8,6 +8,7 @@ NSString *const FGUnreadMayHaveChangedNotification = @"FGUnreadMayHaveChangedNot
 NSString *const FGUnreadChangedNotification = @"FGUnreadChangedNotification";
 NSString *const FGFavoriteChangedNotification = @"FGFavoriteChangedNotification";
 NSString *const FGAlbumsChangedNotification = @"FGAlbumsChangedNotification";
+NSString *const FGSentTapsChangedNotification = @"FGSentTapsChangedNotification";
 
 static NSString *FGTake(char *raw) {
 	if (!raw) return @"";
@@ -109,7 +110,7 @@ static void FGEventTrampoline(const char *type, const char *json, void *ctx) {
 	[[NSFileManager defaultManager] removeItemAtPath:[NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject
 		stringByAppendingPathComponent:@"fg-profiles.json"] error:nil];
 	[[FGImageLoader shared] clearMemory];
-	dispatch_async(dispatch_get_main_queue(), ^{ [[FGNotifier shared] clearAll]; [FGPeople forget]; });
+	dispatch_async(dispatch_get_main_queue(), ^{ [[FGNotifier shared] clearAll]; [FGPeople forget]; [FGSentTaps forget]; });
 }
 
 - (NSDictionary *)exportSession {

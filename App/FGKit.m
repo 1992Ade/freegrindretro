@@ -646,6 +646,84 @@ static NSMutableDictionary<NSString *, NSMutableDictionary *> *FGKnownPeople;
 
 @end
 
+#pragma mark - Taps I sent (one per person every 24 hours)
+
+static NSTimeInterval const FGTapLifetime = 24 * 3600;
+
+@implementation FGSentTaps
+
+// profileId → {type, at (seconds since 1970)}, kept so a tap stays lit after a restart.
+static NSMutableDictionary<NSString *, NSDictionary *> *FGSentTapsStore(void) {
+	static NSMutableDictionary *store;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		store = [[[NSUserDefaults standardUserDefaults] dictionaryForKey:@"fg.taps.sent"] mutableCopy] ?: [NSMutableDictionary dictionary];
+	});
+	return store;
+}
+
++ (void)save {
+	NSMutableDictionary *store = FGSentTapsStore();
+	NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+	for (NSString *k in store.allKeys) if (FGDbl(store[k][@"at"]) + FGTapLifetime <= now) [store removeObjectForKey:k];
+	[[NSUserDefaults standardUserDefaults] setObject:store forKey:@"fg.taps.sent"];
+	[[NSNotificationCenter defaultCenter] postNotificationName:FGSentTapsChangedNotification object:nil];
+}
+
+// Grindr gives milliseconds; seconds or a date text are read too.
+static NSTimeInterval FGTapTime(id v) {
+	if ([v isKindOfClass:[NSString class]] && [v rangeOfString:@"-"].location != NSNotFound) {
+		NSISO8601DateFormatter *f = [NSISO8601DateFormatter new];
+		f.formatOptions = NSISO8601DateFormatWithInternetDateTime | NSISO8601DateFormatWithFractionalSeconds;
+		NSDate *d = [f dateFromString:v];
+		if (!d) { f.formatOptions = NSISO8601DateFormatWithInternetDateTime; d = [f dateFromString:v]; }
+		return d.timeIntervalSince1970;
+	}
+	double t = FGDbl(v);
+	return t > 1e11 ? t / 1000 : t;
+}
+
++ (void)refresh {
+	if (![FGCore shared].hasSession) return;
+	[FGAPI sentTaps:^(id json, NSInteger status, NSError *error) {
+		if (error) return;
+		id list = [json isKindOfClass:[NSArray class]] ? json : ([FGUtil value:json path:@"taps"] ?: [FGUtil value:json path:@"items"]);
+		NSMutableDictionary *store = FGSentTapsStore();
+		[store removeAllObjects];
+		NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+		for (NSDictionary *t in FGDicts(list)) {
+			if (FGFlag(t[@"deleted"])) continue;
+			NSString *to = [FGUtil str:t[@"receiverId"]];
+			NSTimeInterval at = FGTapTime(t[@"sentOn"]);
+			if (!to.length || at + FGTapLifetime <= now) continue;
+			if (store[to] && FGDbl(store[to][@"at"]) >= at) continue;   // keep the latest
+			store[to] = @{@"type": @(FGInt(t[@"tapType"])), @"at": @(at)};
+		}
+		[self save];
+	}];
+}
+
++ (NSDictionary *)running:(NSString *)profileId {
+	NSDictionary *t = profileId.length ? FGSentTapsStore()[profileId] : nil;
+	return t && FGDbl(t[@"at"]) + FGTapLifetime > [[NSDate date] timeIntervalSince1970] ? t : nil;
+}
++ (NSInteger)typeTo:(NSString *)profileId { NSDictionary *t = [self running:profileId]; return t ? (NSInteger)FGInt(t[@"type"]) : -1; }
++ (NSDate *)expiryTo:(NSString *)profileId {
+	NSDictionary *t = [self running:profileId];
+	return t ? [NSDate dateWithTimeIntervalSince1970:FGDbl(t[@"at"]) + FGTapLifetime] : nil;
+}
++ (void)sent:(NSInteger)tapType to:(NSString *)profileId {
+	if (!profileId.length) return;
+	FGSentTapsStore()[profileId] = @{@"type": @(tapType), @"at": @([[NSDate date] timeIntervalSince1970])};
+	[self save];
+}
++ (void)forget {
+	[FGSentTapsStore() removeAllObjects];
+	[[NSUserDefaults standardUserDefaults] removeObjectForKey:@"fg.taps.sent"];
+}
+
+@end
+
 #pragma mark - Saved phrases (kept on the iPhone, no limit)
 
 @implementation FGPhrases
