@@ -735,7 +735,14 @@ static __weak FGChatViewController *FGOpenChat;
 	}
 	if (quoted) { [self mark:ref failed:L(@"Answering a message needs the real-time connection. Try again in a moment.")]; return; }
 	[FGAPI sendMessage:outbound to:self.profileId completion:^(id json, NSInteger status, NSError *error) {
-		if (error) { [self mark:ref failed:error.localizedDescription]; return; }
+		if (error) {
+			// Same 402 handling as the WebSocket path.
+			if (status == 402 && [[FGUtil str:outbound[@"type"]] isEqualToString:@"ExpiringImage"]) {
+				[self offerHondurasForViewOnce:outbound ref:ref];
+				return;
+			}
+			[self mark:ref failed:error.localizedDescription]; return;
+		}
 		[self drop:ref];
 		if ([json isKindOfClass:[NSDictionary class]]) [self ingest:@[json] settle:NO];
 		[self.table reloadData];
@@ -770,6 +777,16 @@ static __weak FGChatViewController *FGOpenChat;
 	NSDictionary *stored = answer[@"payload"];
 	if (status >= 400) {
 		NSString *why = [FGUtil str:[FGUtil value:answer path:@"payload.message"]];
+		// 402 on a view-once: Grindr limits them on free accounts (enforcement is
+		// back since Sep 2026). Offer the Honduras bypass for this send only.
+		if (status == 402 && i != NSNotFound) {
+			NSDictionary *shown = self.messages[i];
+			NSDictionary *outbound = shown[@"fgOutbound"];
+			if ([[FGUtil str:outbound[@"type"]] isEqualToString:@"ExpiringImage"]) {
+				[self offerHondurasForViewOnce:outbound ref:ref];
+				return;
+			}
+		}
 		[self mark:ref failed:why.length ? why : [NSString stringWithFormat:@"HTTP %ld", (long)status]];
 		return;
 	}
@@ -817,6 +834,32 @@ static __weak FGChatViewController *FGOpenChat;
 - (void)cancelReply {
 	self.replyingTo = nil;
 	self.replyHeight.constant = 0;
+}
+
+// Grindr returned 402 on an ExpiringImage send. Propose to turn Honduras on
+// (if off) and resend wrapped so the entitlements include view-once for
+// exactly that one call. iOS mirror of ChatActivity.offerHondurasForViewOnce
+// on Android.
+- (void)offerHondurasForViewOnce:(NSDictionary *)outbound ref:(NSString *)ref {
+	BOOL alreadyOn = [FGHonduras shared].enabled;
+	NSString *message = alreadyOn
+		? L(@"Grindr returned 402 even with Honduras on. Retry?")
+		: L(@"Grindr limits view-once photos on free accounts. Turn on \"Unsend for everyone (Honduras)\" for this send and retry? It violates Grindr's Terms of Service; the switch warns about it in Me → Privacy.");
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"View-once limited") message:message preferredStyle:UIAlertControllerStyleAlert];
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:^(UIAlertAction *x) {
+		[self mark:ref failed:L(@"View-once refused by Grindr (free limit).")];
+	}]];
+	[a addAction:[UIAlertAction actionWithTitle:alreadyOn ? L(@"Retry") : L(@"Turn on and retry") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
+		if (!alreadyOn) [FGHonduras shared].enabled = YES;
+		// Drop the failed sending row, then re-send wrapped: refresh(Honduras) → send → refresh(nil).
+		[self drop:ref];
+		[self.table reloadData];
+		[[FGHonduras shared] wrap:^(void (^done)(void)) {
+			[self send:outbound];
+			done();
+		} then:nil];
+	}]];
+	[self presentViewController:a animated:YES completion:nil];
 }
 
 // Up to ten photos, one message each, in the order they were picked.
