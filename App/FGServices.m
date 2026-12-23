@@ -1040,7 +1040,7 @@ static NSString *const FGHondurasEnabledKey = @"fg.honduras.enabled";
 	[[NSUserDefaults standardUserDefaults] setBool:enabled forKey:FGHondurasEnabledKey];
 }
 
-- (void)wrap:(void (^)(void (^)(void)))work then:(void (^)(void))then {
+- (void)wrap:(void (^)(void (^)(void)))work then:(nullable void (^)(void))then {
 	if (!self.enabled || ![FGCore shared].hasSession) {
 		// Run the work directly; nothing to restore afterwards.
 		work(^{ if (then) then(); });

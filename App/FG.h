@@ -429,7 +429,7 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 // after the first refresh completes; `then` runs on the main thread after the
 // final refresh completes (or at once if the toggle is off: work is run
 // straight away, then `then`).
-- (void)wrap:(void (^)(void (^done)(void)))work then:(void (^)(void))then;
+- (void)wrap:(void (^)(void (^done)(void)))work then:(nullable void (^)(void))then;
 @end
 
 #pragma mark - Screens
