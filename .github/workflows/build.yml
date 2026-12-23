@@ -131,6 +131,19 @@ jobs:
           zip -qry "$out" Payload
           echo "IPA=$out" >> "$GITHUB_ENV"
           echo "VERSION=$version" >> "$GITHUB_ENV"
+          # This version's part of CHANGELOG.md, on top of the release notes.
+          awk -v v="## $version" '$0==v{on=1;next} /^## /{on=0} on' CHANGELOG.md > notes.md || true
+          {
+            echo "## What's new in $version"; cat notes.md; echo
+            cat <<NOTES
+            Native Grindr client for iOS 12 and later, and Android 5.0 and later.
+            Android: FreeGrindRetro-$version-android-universal.apk works on every phone; the arm64-v8a one is smaller and fits most phones since 2015 (armeabi-v7a for older 32-bit ones). The .apk files arrive a few minutes after the .ipa.
+            iPhone: FreeGrindRetro-$version.ipa.
+            Permanent: jailbreak + AppSync Unified (iOS 12-13) or TrollStore (iOS 14.0-16.6.1, 16.7 RC, 17.0). Otherwise, sideload it (7 days with a free Apple ID).
+            Steps: see the README.
+            Built from $GITHUB_SHA.
+          NOTES
+          } > release-notes.md
 
       # A symbol iOS 12 lacks would stop the app at launch.
       - name: Check against iOS 12.4
@@ -150,10 +163,4 @@ jobs:
           name: Free Grind Retro v${{ env.VERSION }}
           make_latest: true
           files: ${{ env.IPA }}
-          body: |
-            Native Grindr client for iOS 12 and later, and Android 5.0 and later.
-            Android: FreeGrindRetro-${{ env.VERSION }}-android-universal.apk works on every phone; the arm64-v8a one is smaller and fits most phones since 2015 (armeabi-v7a for older 32-bit ones). The .apk files arrive a few minutes after the .ipa.
-            iPhone: FreeGrindRetro-${{ env.VERSION }}.ipa.
-            Permanent: jailbreak + AppSync Unified (iOS 12-13) or TrollStore (iOS 14.0-16.6.1, 16.7 RC, 17.0). Otherwise, sideload it (7 days with a free Apple ID).
-            Steps: see the README.
-            Built from ${{ github.sha }}.
+          body_path: release-notes.md

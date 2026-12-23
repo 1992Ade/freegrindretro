@@ -576,18 +576,13 @@ class ChatActivity : Screen() {
 	private fun phrases() {
 		val all = Phrases.sorted()
 		if (all.isEmpty()) { startActivity(Intent(this, PhrasesActivity::class.java)); return }
-		val draft = input.text.toString()
-		val at = if (input.hasFocus()) input.selectionStart.coerceIn(0, draft.length) else draft.length
 		dialog().setTitle(L("Saved phrases"))
 			.setItems(all.toTypedArray()) { _, i ->
 				val p = all[i]
 				Phrases.used(p)
-				val before = draft.substring(0, at); val after = draft.substring(at)
-				var insert = p
-				if (before.isNotEmpty() && !before.last().isWhitespace()) insert = " $insert"
-				if (after.isNotEmpty() && !after.first().isWhitespace()) insert = "$insert "
-				input.setText(before + insert + after)
-				input.setSelection((before + insert).length)
+				// The phrase replaces what was being written, ready to send.
+				input.setText(p)
+				input.setSelection(p.length)
 				input.requestFocus()
 			}
 			.setNeutralButton(L("Edit")) { _, _ -> startActivity(Intent(this, PhrasesActivity::class.java)) }

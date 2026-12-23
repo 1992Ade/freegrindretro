@@ -729,7 +729,59 @@ static NSTimeInterval FGTapTime(id v) {
 @implementation FGPhrases
 
 + (NSArray<NSString *> *)all { return [[NSUserDefaults standardUserDefaults] stringArrayForKey:@"fg.phrases"] ?: @[]; }
-+ (void)save:(NSArray<NSString *> *)list { [[NSUserDefaults standardUserDefaults] setObject:list forKey:@"fg.phrases"]; }
+
+// A phrase removed from the list is removed from the account too, so that the next
+// sync does not bring it back.
++ (void)save:(NSArray<NSString *> *)list {
+	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+	NSDictionary *ids = [d dictionaryForKey:@"fg.phrases.ids"] ?: @{};
+	NSMutableDictionary *left = [ids mutableCopy];
+	for (NSString *text in [self all]) {
+		if ([list containsObject:text] || !ids[text]) continue;
+		[FGAPI deleteSavedPhrase:ids[text]];
+		[left removeObjectForKey:text];
+	}
+	[d setObject:left forKey:@"fg.phrases.ids"];
+	[d setObject:list forKey:@"fg.phrases"];
+}
+
+// Grindr: {phrases: [{phraseId, phraseText, timestamp, frequency}]} (or keyed by id).
++ (void)sync {
+	if (![FGCore shared].hasSession) return;
+	[[NSUserDefaults standardUserDefaults] setDouble:[[NSDate date] timeIntervalSince1970] forKey:@"fg.phrases.synced"];
+	[FGAPI savedPhrases:^(id json, NSInteger status, NSError *error) {
+		if (error) return;
+		id raw = [FGUtil value:json path:@"phrases"];
+		NSArray *items = [raw isKindOfClass:[NSDictionary class]] ? [raw allValues] : FGDicts(raw);
+		NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+		NSMutableDictionary *ids = [NSMutableDictionary dictionary];
+		NSMutableArray *list = [[self all] mutableCopy];
+		for (NSDictionary *p in FGDicts(items)) {
+			NSString *text = [[FGUtil str:p[@"phraseText"] ?: p[@"phrase"]] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+			NSString *pid = [FGUtil str:p[@"phraseId"] ?: p[@"id"]];
+			if (!text.length) continue;
+			if (pid.length) ids[text] = pid;
+			if (![list containsObject:text]) [list addObject:text];   // from the other device, at the end
+		}
+		[d setObject:list forKey:@"fg.phrases"];
+		[d setObject:ids forKey:@"fg.phrases.ids"];
+		// Mine that the account does not have yet.
+		for (NSString *text in list) {
+			if (ids[text]) continue;
+			[FGAPI addSavedPhrase:text completion:^(id j, NSInteger s, NSError *e) {
+				NSString *pid = [FGUtil str:[FGUtil value:j path:@"phraseId"]];
+				if (!pid.length) return;
+				NSMutableDictionary *now = [[d dictionaryForKey:@"fg.phrases.ids"] mutableCopy] ?: [NSMutableDictionary dictionary];
+				now[text] = pid;
+				[d setObject:now forKey:@"fg.phrases.ids"];
+			}];
+		}
+	}];
+}
+
++ (void)syncIfDue {
+	if ([[NSDate date] timeIntervalSince1970] - [[NSUserDefaults standardUserDefaults] doubleForKey:@"fg.phrases.synced"] > 600) [self sync];
+}
 
 // How often each phrase was used, for the "Most used" order.
 + (void)used:(NSString *)phrase {

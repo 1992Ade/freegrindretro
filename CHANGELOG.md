@@ -1,0 +1,23 @@
+# Changelog
+
+## 1.3.5
+
+**Messages**
+- The list no longer jumps around: scrolled down, oldest first or while selecting, rows keep their place and a banner at the top counts what moved or arrived. Tap it, or pull down, to put the list in order.
+- With a filter, a conversation that gets a message, or that you answer, goes up in the same filtered list; the screen stays where you were and no row disappears under your finger (an answered one stays in Unread until you refresh).
+- Ticked conversations that receive a message while you select are unticked. Before deleting, the app checks again and keeps those unless you choose "Delete anyway".
+- Deleted conversations leave the list one by one, the others stay put.
+- New "Oldest first" button next to the filters, to answer old conversations in order.
+- Larger photos (about a third) in Messages, Interest and Right Now.
+
+**Profiles and taps**
+- A tap you sent stays lit for 24 hours, as in Grindr; tapping again tells you when you can, instead of "HTTP 425".
+- A person's Right Now post is shown on their profile.
+
+**Saved phrases**
+- Synchronised through your Grindr account: after any sign-in (e-mail, Google, Apple, Facebook, QR code) and when the app comes back, both lists are joined; a phrase deleted on one device is deleted on the other. They also appear in Grindr's own app.
+
+**Android**
+- Sign in with Apple (Apple's page inside the app).
+- Edit profile and My photos, video calls, Google and Facebook sign-in in the phone's browser.
+- Everything above.

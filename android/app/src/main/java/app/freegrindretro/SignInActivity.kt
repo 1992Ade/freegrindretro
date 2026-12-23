@@ -121,6 +121,7 @@ class SignInActivity : Screen() {
 
 	private fun done() {
 		App.hasSession = true
+		Phrases.sync()   // any sign-in (e-mail, Google, Apple, Facebook, QR): the account's phrases joined with mine
 		startActivity(Intent(this, MainActivity::class.java))
 		finish()
 	}

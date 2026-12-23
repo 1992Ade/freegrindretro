@@ -97,6 +97,7 @@ class MainActivity : Screen() {
 		super.onResume()
 		if (!App.hasSession) return
 		Net.bg { try { Core.setActive(true) } catch (e: Throwable) {} }
+		Phrases.syncIfDue()   // phrases added or removed on another device
 		Notify.foreground = true
 		if (current >= 0) tabs[current]?.shown()
 		Notify.countUnread()

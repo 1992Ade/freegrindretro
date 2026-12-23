@@ -525,6 +525,13 @@ static NSString *FGQuery(NSDictionary *params) {
 	FGReq(@"GET", [@"/v4/rightnow/feed?" stringByAppendingString:FGQuery(filters)], nil, completion);
 }
 
+// The phrases Grindr keeps on the account, as its own app reads and writes them.
++ (void)savedPhrases:(FGJSONBlock)completion { FGReq(@"GET", @"/v3/me/prefs", nil, completion); }
++ (void)addSavedPhrase:(NSString *)text completion:(FGJSONBlock)completion { FGReq(@"POST", @"/v3/me/prefs/phrases", @{@"phrase": text}, completion); }
++ (void)deleteSavedPhrase:(NSString *)phraseId {
+	FGReq(@"DELETE", [NSString stringWithFormat:@"/v3/me/prefs/phrases/%@", [phraseId stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLPathAllowedCharacterSet]]], nil, nil);
+}
+
 // Someone's Right Now post, shown on their profile: {post: {...}}, 404 when there is none.
 + (void)rightNowPostOf:(NSString *)profileId completion:(FGJSONBlock)completion {
 	FGReq(@"GET", [NSString stringWithFormat:@"/v3/rightnow/profiles/%@", profileId], nil, completion);

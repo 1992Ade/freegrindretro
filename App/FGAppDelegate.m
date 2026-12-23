@@ -207,6 +207,7 @@
 	[[FGCore shared] setActive:YES];
 	[[FGNotifier shared] resetBadge];
 	[self countUnread];
+	[FGPhrases syncIfDue];   // phrases added or removed on another device
 	// Auto: iOS may have switched between light and dark meanwhile. Not over a
 	// call or a photo, which would close.
 	if ([[FGTheme mode] isEqualToString:@"auto"] && !self.window.rootViewController.presentedViewController && [FGTheme refresh]) [self themeChanged:NO];
@@ -365,6 +366,7 @@
 - (void)handle:(NSDictionary *)result {
 	[self busy:NO];
 	if (FGFlag(result[@"ok"])) {
+		[FGPhrases sync];   // any sign-in (e-mail, Google, Apple, Facebook, QR): the account's phrases joined with mine
 		[(FGAppDelegate *)[UIApplication sharedApplication].delegate showMain];
 	} else {
 		[FGUtil alert:self title:L(@"Sign-in failed") message:[FGUtil str:result[@"error"]]];

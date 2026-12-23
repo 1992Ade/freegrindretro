@@ -74,6 +74,7 @@ class TransferActivity : Screen() {
 	}
 
 	private fun draw() {
+		Phrases.sync()   // my phrases on the account, for the device that scans
 		Net.bg {
 			val text = Transfer.code()
 			val bmp = text?.let { Transfer.bitmap(it, 600) }

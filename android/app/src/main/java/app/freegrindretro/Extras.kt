@@ -14,7 +14,53 @@ import org.json.JSONObject
 /** Saved phrases, kept on the phone, as many as you like (FGPhrases). */
 object Phrases {
 	fun all(): List<String> = (Json.parse(Prefs.p.getString("fg.phrases", "")) as? JSONArray)?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
-	fun save(list: List<String>) = Prefs.p.edit().putString("fg.phrases", JSONArray(list).toString()).apply()
+	/** A phrase removed from the list is removed from the account too, so that the next sync does not bring it back. */
+	fun save(list: List<String>) {
+		val ids = ids()
+		for (text in all()) if (text !in list) ids.remove(text)?.let { Net.req("DELETE", "/v3/me/prefs/phrases/" + android.net.Uri.encode(it)) }
+		Prefs.p.edit().putString("fg.phrases", JSONArray(list).toString()).putString("fg.phrases.ids", JSONObject(ids as Map<*, *>).toString()).apply()
+	}
+
+	private fun ids(): HashMap<String, String> {
+		val o = Json.parse(Prefs.p.getString("fg.phrases.ids", "")) as? JSONObject ?: return HashMap()
+		return HashMap<String, String>().apply { for (k in o.keys()) put(k, o.optString(k)) }
+	}
+
+	/** Two-way, through the phrases Grindr keeps on the account (seen in its own app too):
+	 *  both lists joined; a phrase deleted here is deleted there. Same as the iPhone. */
+	fun sync() {
+		if (!App.hasSession) return
+		Prefs.p.edit().putLong("fg.phrases.synced", System.currentTimeMillis()).apply()
+		Net.req("GET", "/v3/me/prefs") { r ->
+			if (r.error != null) return@req
+			val raw = (r.json as? JSONObject)?.opt("phrases")
+			val items = when (raw) {
+				is JSONArray -> (0 until raw.length()).mapNotNull { raw.optJSONObject(it) }
+				is JSONObject -> raw.keys().asSequence().mapNotNull { raw.optJSONObject(it) }.toList()
+				else -> emptyList()
+			}
+			val ids = HashMap<String, String>()
+			val list = all().toMutableList()
+			for (p in items) {
+				val text = p.optString("phraseText").ifEmpty { p.optString("phrase") }.trim()
+				val id = p.opt("phraseId")?.toString().orEmpty()
+				if (text.isEmpty()) continue
+				if (id.isNotEmpty()) ids[text] = id
+				if (text !in list) list.add(text)   // from the other device, at the end
+			}
+			Prefs.p.edit().putString("fg.phrases", JSONArray(list).toString()).putString("fg.phrases.ids", JSONObject(ids as Map<*, *>).toString()).apply()
+			for (text in list) if (!ids.containsKey(text)) Net.req("POST", "/v3/me/prefs/phrases", mapOf("phrase" to text)) { a ->
+				val id = (a.json as? JSONObject)?.opt("phraseId")?.toString().orEmpty()
+				if (id.isNotEmpty()) {
+					val now = ids()
+					now[text] = id
+					Prefs.p.edit().putString("fg.phrases.ids", JSONObject(now as Map<*, *>).toString()).apply()
+				}
+			}
+		}
+	}
+
+	fun syncIfDue() { if (System.currentTimeMillis() - Prefs.p.getLong("fg.phrases.synced", 0) > 600_000) sync() }
 	fun add(p: String) { val t = p.trim(); if (t.isNotEmpty() && t !in all()) save(all() + t) }
 	private fun uses(): JSONObject = Json.parse(Prefs.p.getString("fg.phrases.uses", "")) as? JSONObject ?: JSONObject()
 	fun used(p: String) { val u = uses(); u.put(p, u.optInt(p) + 1); Prefs.p.edit().putString("fg.phrases.uses", u.toString()).apply() }

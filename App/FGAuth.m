@@ -192,6 +192,7 @@ static NSString *const FGTransferMark = @"FGR1:";
 - (void)draw {
 	NSDictionary *session = [[FGCore shared] exportSession];
 	if (!session) { self.note.text = L(@"Not signed in."); return; }
+	[FGPhrases sync];   // my phrases on the account, for the device that scans
 	NSString *text = [FGTransferMark stringByAppendingString:[FGUtil jsonString:@{@"s": session, @"t": @((long long)[[NSDate date] timeIntervalSince1970])}]];
 	CIFilter *f = [CIFilter filterWithName:@"CIQRCodeGenerator"];
 	[f setValue:[text dataUsingEncoding:NSUTF8StringEncoding] forKey:@"inputMessage"];
@@ -276,6 +277,7 @@ static NSString *const FGTransferMark = @"FGR1:";
 		self.found = YES;
 		self.note.text = L(@"Opening your account…");
 		[[FGCore shared] importSession:session completion:^(NSDictionary *result) {
+			[FGPhrases sync];   // the other device's phrases, joined with mine
 			[self dismissViewControllerAnimated:YES completion:^{ if (self.onResult) self.onResult(result); }];
 		}];
 		return;

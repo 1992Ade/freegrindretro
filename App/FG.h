@@ -202,6 +202,10 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 + (void)add:(NSString *)phrase;
 + (void)used:(NSString *)phrase;
 + (NSInteger)uses:(NSString *)phrase;
+// Two-way, through the phrases Grindr keeps on the account (seen in its own app too):
+// both lists joined; a phrase deleted here is deleted there.
++ (void)sync;
++ (void)syncIfDue;   // at most every 10 minutes
 @end
 
 @interface FGPhrasesViewController : UITableViewController
@@ -318,6 +322,9 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 + (void)sendTap:(NSString *)profileId type:(NSInteger)tapType completion:(FGJSONBlock)completion;
 + (void)sentTaps:(FGJSONBlock)completion;
 + (void)rightNowPostOf:(NSString *)profileId completion:(FGJSONBlock)completion;
++ (void)savedPhrases:(FGJSONBlock)completion;
++ (void)addSavedPhrase:(NSString *)text completion:(nullable FGJSONBlock)completion;
++ (void)deleteSavedPhrase:(NSString *)phraseId;
 + (void)views:(FGJSONBlock)completion;
 + (void)favorite:(NSString *)profileId on:(BOOL)on completion:(FGJSONBlock)completion;
 + (void)block:(NSString *)profileId on:(BOOL)on completion:(FGJSONBlock)completion;

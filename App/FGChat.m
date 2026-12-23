@@ -854,24 +854,16 @@ static __weak FGChatViewController *FGOpenChat;
 
 - (void)attachPhrase {
 	// A sheet rising from the bottom, only as tall as the phrases need.
-	// The text being written is kept as it is now: the phrase goes where the
-	// cursor was (at the end by default), never in place of it.
+	// The phrase chosen replaces the text being written.
 	__weak typeof(self) me = self;
-	NSString *draft = self.input.text ?: @"";
-	NSRange at = self.input.isFirstResponder ? self.input.selectedRange : NSMakeRange(draft.length, 0);
-	if (at.location > draft.length) at = NSMakeRange(draft.length, 0);
-	at.length = 0;
 	FGPhraseSheet *sheet = [FGPhraseSheet new];
 	sheet.onPick = ^(NSString *phrase) {
 		UITextView *input = me.input;
-		NSString *before = [draft substringToIndex:at.location], *after = [draft substringFromIndex:at.location];
-		NSString *insert = phrase;
-		if (before.length && ![[NSCharacterSet whitespaceAndNewlineCharacterSet] characterIsMember:[before characterAtIndex:before.length - 1]]) insert = [@" " stringByAppendingString:insert];
-		if (after.length && ![[NSCharacterSet whitespaceAndNewlineCharacterSet] characterIsMember:[after characterAtIndex:0]]) insert = [insert stringByAppendingString:@" "];
-		input.text = [NSString stringWithFormat:@"%@%@%@", before, insert, after];
+		// The phrase replaces what was being written, ready to send.
+		input.text = phrase;
 		[me textViewDidChange:input];
 		[input becomeFirstResponder];
-		input.selectedRange = NSMakeRange(before.length + insert.length, 0);
+		input.selectedRange = NSMakeRange(phrase.length, 0);
 	};
 	sheet.onManage = ^{ [me.navigationController pushViewController:[[FGPhrasesViewController alloc] initWithStyle:UITableViewStyleGrouped] animated:YES]; };
 	[self.view endEditing:YES];
