@@ -48,6 +48,7 @@ class SignInActivity : Screen() {
 		column.addView(go, wide(dp(12)))
 		// Google and Facebook in the phone's browser, as the iPhone app does.
 		column.addView(button(L("Continue with Google"), false) { third("google") }, wide(dp(10)))
+		column.addView(button(L("Continue with Apple"), false) { apple() }, wide(dp(10)))
 		column.addView(button(L("Continue with Facebook"), false) { third("facebook") }, wide(dp(10)))
 		// The account of another Free Grind Retro app (iPhone or Android), by its QR code.
 		column.addView(button(L("From another Free Grind Retro app"), false) { scan() }, wide(dp(20)))
@@ -55,6 +56,19 @@ class SignInActivity : Screen() {
 			gravity = Gravity.CENTER
 		}, wide(0))
 		root.addView(ScrollView(this).apply { addView(column) }, LinearLayout.LayoutParams(MATCH, MATCH))
+	}
+
+	/** Apple's page inside the app; Grindr takes its authorization code. */
+	private fun apple() {
+		AppleSignInActivity.done = { code, error ->
+			if (code == null) {
+				if (!error.isNullOrEmpty()) toast(L("Sign-in failed") + " ($error)") else toast(L("Sign-in cancelled"))
+			} else {
+				toast(L("Opening your account…"))
+				tryTokens("apple", listOf(code))
+			}
+		}
+		startActivity(Intent(this, AppleSignInActivity::class.java))
 	}
 
 	private fun third(provider: String) {

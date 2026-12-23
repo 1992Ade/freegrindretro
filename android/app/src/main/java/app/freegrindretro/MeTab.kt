@@ -97,6 +97,7 @@ class MeTab(act: MainActivity) : Tab(act) {
 			act.confirm(L("Sign out?"), L("Sign out")) {
 				Net.bg {
 					try { Core.signOut() } catch (e: Throwable) {}
+					SentTaps.forget()
 					Net.ui {
 						// Nothing of the account stays in the notification shade.
 						Notify.clearAll(act)
