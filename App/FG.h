@@ -340,6 +340,7 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 + (void)saveProfilePhotos:(NSArray<NSString *> *)hashes completion:(FGJSONBlock)completion;
 + (void)rightNowFeed:(NSDictionary *)filters completion:(FGJSONBlock)completion;
 + (void)activeRightNowPost:(FGJSONBlock)completion;
++ (void)rightNowEntitlements:(FGJSONBlock)completion;   // {type: UNLIMITED | GRANTED, count}
 + (void)createRightNowPost:(NSDictionary *)post completion:(FGJSONBlock)completion;
 + (void)updateRightNowPost:(NSString *)postId changes:(NSDictionary *)changes completion:(FGJSONBlock)completion;
 + (void)hideRightNowPost:(NSString *)postId hidden:(BOOL)hidden completion:(FGJSONBlock)completion;
@@ -441,6 +442,8 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 @end
 
 @interface FGMeViewController : UITableViewController
+// nil: the Me page; "account", "notifications" or "display": one of its submenus.
+- (instancetype)initWithMenu:(nullable NSString *)menu;
 @end
 
 @interface FGEditProfileViewController : UITableViewController

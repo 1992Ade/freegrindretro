@@ -119,6 +119,10 @@
 @property (nonatomic, strong) FGChipBar *bar;
 @property (nonatomic, copy) NSString *shownFilters;
 @property (nonatomic, strong, nullable) NSDictionary *mine;   // my own post
+@property (nonatomic, strong) UIButton *activeButton;         // Activate / Stop / Resume
+@property (nonatomic, strong) UILabel *activeInfo;            // posts left, or the time left
+@property (nonatomic, strong, nullable) NSTimer *tick;
+@property (nonatomic, copy, nullable) NSString *freeLeft;     // from Grindr: a number, or ∞
 @end
 
 @implementation FGRightNowViewController
@@ -131,7 +135,19 @@
 	[self.refreshControl addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
 	self.navigationItem.titleView = [[UIImageView alloc] initWithImage:[FGIcons jet:[FGIcons rightNowColor]]];
 	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:L(@"My post") style:UIBarButtonItemStylePlain target:self action:@selector(compose)];
-	self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:L(@"Activate") style:UIBarButtonItemStyleDone target:self action:@selector(activate)];
+	// Top left: the button, and beside it how many free posts Grindr leaves,
+	// or the time left in the session that is running.
+	self.activeButton = [UIButton buttonWithType:UIButtonTypeSystem];
+	self.activeButton.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+	[self.activeButton setTitle:L(@"Activate") forState:UIControlStateNormal];
+	[self.activeButton addTarget:self action:@selector(activate) forControlEvents:UIControlEventTouchUpInside];
+	self.activeInfo = [FGTheme label:13 weight:UIFontWeightMedium color:[FGTheme muted]];
+	self.activeInfo.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightMedium];
+	UIStackView *left = [[UIStackView alloc] initWithArrangedSubviews:@[self.activeButton, self.activeInfo]];
+	left.spacing = 6;
+	left.alignment = UIStackViewAlignmentCenter;
+	left.frame = CGRectMake(0, 0, 150, 36);
+	self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:left];
 	self.bar = [[FGChipBar alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 48)];
 	__weak typeof(self) me = self;
 	self.bar.onTap = ^(NSInteger i) { [me chipTapped:i]; };
@@ -140,19 +156,61 @@
 
 - (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self refreshChips]; [self reload]; [self loadMine]; }
 
+- (void)viewDidDisappear:(BOOL)animated {
+	[super viewDidDisappear:animated];
+	[self.tick invalidate];
+	self.tick = nil;
+}
+
 #pragma mark My own Right Now
 
+// The session and the free posts left, both from Grindr's server.
 - (void)loadMine {
 	[FGAPI activeRightNowPost:^(id json, NSInteger s, NSError *e) {
 		if (e) return;
 		NSDictionary *post = [FGUtil value:json path:@"post"];
 		self.mine = [post isKindOfClass:[NSDictionary class]] ? post : nil;
-		double left = (FGDbl(self.mine[@"expiration"]) - [[NSDate date] timeIntervalSince1970] * 1000) / 60000;
-		if (self.mine && FGDbl(self.mine[@"expiration"]) > 0 && left <= 0) self.mine = nil;
-		BOOL on = self.mine && ![[FGUtil str:self.mine[@"postStatus"]] isEqualToString:@"HIDDEN"];
-		self.navigationItem.leftBarButtonItem.title = !on ? L(@"Activate") : left > 0 ? [NSString stringWithFormat:@"%@ · %.0f min", L(@"Active"), ceil(left)] : L(@"Active");
-		self.navigationItem.leftBarButtonItem.tintColor = on ? [FGIcons rightNowColor] : nil;
+		NSString *status = [FGUtil str:self.mine[@"postStatus"]];
+		if ([status isEqualToString:@"EXPIRED"] || (FGDbl(self.mine[@"expiration"]) > 0 && FGDbl(self.mine[@"expiration"]) <= [[NSDate date] timeIntervalSince1970] * 1000)) self.mine = nil;
+		[self showMine];
 	}];
+	[FGAPI rightNowEntitlements:^(id json, NSInteger s, NSError *e) {
+		NSString *type = [FGUtil str:[FGUtil value:json path:@"type"]];
+		self.freeLeft = [type isEqualToString:@"UNLIMITED"] ? @"∞" : [type isEqualToString:@"GRANTED"] ? [NSString stringWithFormat:@"%ld", (long)MAX(0, FGInt([FGUtil value:json path:@"count"]))] : nil;
+		[self showMine];
+	}];
+}
+
+// No session: "Activate" and the posts left. Running: "Stop" and the time
+// left. Stopped: the session keeps running on Grindr until its end, out of
+// sight: "Resume" and the time left, greyed.
+- (void)showMine {
+	[self.tick invalidate];
+	self.tick = nil;
+	double end = FGDbl(self.mine[@"expiration"]);
+	BOOL hidden = [[FGUtil str:self.mine[@"postStatus"]] isEqualToString:@"HIDDEN"];
+	if (!self.mine) {
+		[self.activeButton setTitle:L(@"Activate") forState:UIControlStateNormal];
+		self.activeButton.tintColor = [FGTheme accent];
+		self.activeInfo.text = self.freeLeft ? [NSString stringWithFormat:L(@"%@ left"), self.freeLeft] : @"";
+		self.activeInfo.textColor = [FGTheme muted];
+	} else {
+		[self.activeButton setTitle:hidden ? L(@"Resume") : L(@"Stop") forState:UIControlStateNormal];
+		self.activeButton.tintColor = hidden ? [FGTheme accent] : [FGIcons rightNowColor];
+		self.activeInfo.textColor = hidden ? [FGTheme muted] : [FGIcons rightNowColor];
+		if (end > 0) {
+			__weak typeof(self) me = self;
+			void (^update)(void) = ^{
+				double left = (end - [[NSDate date] timeIntervalSince1970] * 1000) / 1000;
+				if (left <= 0) { [me loadMine]; return; }
+				me.activeInfo.text = [NSString stringWithFormat:@"%ld:%02ld", (long)left / 60, (long)left % 60];
+			};
+			update();
+			self.tick = [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *t) { update(); }];
+		} else self.activeInfo.text = @"";
+	}
+	[self.activeButton sizeToFit];
+	[self.activeInfo sizeToFit];
 }
 
 - (void)activate {
@@ -164,12 +222,16 @@
 		[self loadMine];
 		[self reload];
 	};
+	// A session is running: Stop hides me, Resume shows me again, at once.
 	if (self.mine) {
 		BOOL hidden = [[FGUtil str:self.mine[@"postStatus"]] isEqualToString:@"HIDDEN"];
 		NSString *postId = [FGUtil str:self.mine[@"id"] ?: self.mine[@"postId"]];
-		[a addAction:[UIAlertAction actionWithTitle:hidden ? L(@"Activate again") : L(@"Deactivate") style:hidden ? UIAlertActionStyleDefault : UIAlertActionStyleDestructive
-			handler:^(UIAlertAction *x) { [FGAPI hideRightNowPost:postId hidden:!hidden completion:done]; }]];
-		[a addAction:[UIAlertAction actionWithTitle:L(@"Edit my post") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self compose]; }]];
+		self.activeButton.enabled = NO;
+		[FGAPI hideRightNowPost:postId hidden:!hidden completion:^(id json, NSInteger s, NSError *e) {
+			self.activeButton.enabled = YES;
+			done(json, s, e);
+		}];
+		return;
 	} else {
 		a.message = L(@"You appear in Right Now for an hour. Grindr limits the free posts.");
 		[a addAction:[UIAlertAction actionWithTitle:L(@"Activate now") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {

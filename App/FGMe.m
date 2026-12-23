@@ -27,13 +27,20 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 
 @interface FGMeViewController ()
 @property (nonatomic, strong) NSDictionary *me;
-@property (nonatomic, copy, nullable) NSString *homeName;
-@property (nonatomic, copy, nullable) NSString *travel;   // OFF, ON, AUTO
+@property (nonatomic, copy, nullable) NSString *menu;
 @end
 
 @implementation FGMeViewController
 
-- (instancetype)init { return [super initWithStyle:UITableViewStyleGrouped]; }
+- (instancetype)init { return [self initWithMenu:nil]; }
+
+- (instancetype)initWithMenu:(NSString *)menu {
+	if ((self = [super initWithStyle:UITableViewStyleGrouped])) {
+		_menu = [menu copy];
+		self.title = menu ? L((@{@"account": @"Account", @"notifications": @"Notifications and sounds", @"display": @"Display"}[menu])) : nil;
+	}
+	return self;
+}
 
 - (void)viewDidLoad {
 	[super viewDidLoad];
@@ -42,7 +49,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 
 - (void)viewWillAppear:(BOOL)animated {
 	[super viewWillAppear:animated];
-	[self loadHome];
+	if (self.menu) { [self.tableView reloadData]; return; }
 	[FGAPI myProfile:^(id json, NSInteger s, NSError *e) {
 		NSDictionary *p = FGDicts([FGUtil value:json path:@"profiles"]).firstObject;
 		if ([p isKindOfClass:[NSDictionary class]]) self.me = p;
@@ -50,13 +57,18 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	}];
 }
 
+// Three blocks: my profile, the settings (three submenus, then the QR code,
+// updates and about), then signing out. Home and travel are in Edit profile › Travel.
 - (NSArray *)sections {
+	if ([self.menu isEqualToString:@"account"]) return @[@[@"Account & privacy", @"Change password", @"Change email"]];
+	if ([self.menu isEqualToString:@"notifications"])
+		return @[@[@"Notifications", @"Real-time notifications", @"Notification sound"],
+			@[@"Sound in the app", @"Sound when sending", @"Sound when receiving", @"Call ringtone", @"Vibration in the app"]];
+	if ([self.menu isEqualToString:@"display"])
+		return @[@[@"Theme and display", @"Language", @"App icon", @"Maps app"], @[@"App lock", @"Clear image cache", @"Journal"]];
 	return @[
-		@[@"View my profile", @"Edit profile", @"Private photos", @"My albums"],
-		@[@"Home", @"Show that I travel"],
-		@[@"Account & privacy", @"Change password", @"Change email", @"Open on another device", @"Blocked profiles", @"Hidden profiles"],
-		@[@"Notifications", @"Real-time notifications", @"Notification sound", @"Sound in the app", @"Sound when sending", @"Sound when receiving", @"Call ringtone", @"Vibration in the app"],
-		@[@"Display", @"Language", @"Maps app", @"Saved phrases", @"App icon", @"App lock", @"Clear image cache", @"Check for updates", @"Journal", @"About Free Grind Retro"],
+		@[@"View my profile", @"Edit profile", @"Private photos", @"My albums", @"Blocked profiles", @"Hidden profiles", @"Saved phrases"],
+		@[@"Account", @"Notifications and sounds", @"Display", @"Open on another device", @"Check for updates", @"About Free Grind Retro"],
 		@[@"Sign out", @"Delete my account"],
 	];
 }
@@ -65,16 +77,16 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return [self.sections[section] count]; }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+	if (self.menu) return nil;
 	if (section == 0) {
 		NSString *name = [FGUtil str:self.me[@"displayName"]];
 		return name.length ? name : L(@"My profile");
 	}
-	return L((@[@"", @"Location", @"Account", @"Notifications", @"App", @""][section]));
+	return section == 1 ? L(@"Settings") : nil;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-	if (section == 1) return L(@"A plane replaces your green dot when you are away from home. Auto: Grindr decides from your position.");
-	if (section == 3) {
+	if ([self.menu isEqualToString:@"notifications"] && section == 0) {
 		return L(@"Notifications: Grindr only pushes to its own app. Free Grind Retro checks your inbox when iOS wakes it in the background (every 15 minutes or more) and shows a local notification.\n\nReal time keeps the app running in the background with a silent audio session, so every message is notified at once, and the inbox is also checked every minute. It uses more battery, and iOS can still close the app when memory runs low.");
 	}
 	return nil;
@@ -85,10 +97,10 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	NSString *title = self.sections[indexPath.section][indexPath.row];
 	cell.textLabel.text = L(title);
 	cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-	if ([title isEqualToString:@"Home"]) {
-		cell.detailTextLabel.text = self.homeName ?: @"";
-	} else if ([title isEqualToString:@"Show that I travel"]) {
-		cell.detailTextLabel.text = self.travel.length ? L((@{@"OFF": @"Off", @"ON": @"On", @"AUTO": @"Auto"}[self.travel] ?: self.travel)) : @"";
+	if ([title isEqualToString:@"Open on another device"]) {
+		cell.imageView.image = [FGIcons named:@"qr"];
+		cell.imageView.tintColor = [FGTheme accent];
+		cell.detailTextLabel.text = L(@"QR code");
 	} else if ([title isEqualToString:@"Sound in the app"] || [title isEqualToString:@"Vibration in the app"]) {
 		UISwitch *s = [UISwitch new];
 		s.tag = [title hasPrefix:@"Sound"] ? 1 : 2;
@@ -145,44 +157,6 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 }
 
 - (void)inAppToggled:(UISwitch *)s { [[NSUserDefaults standardUserDefaults] setBool:!s.on forKey:s.tag == 1 ? @"fg.inapp.sound.off" : @"fg.inapp.vibration.off"]; }
-
-- (void)loadHome {
-	[FGAPI home:^(id json, NSInteger s, NSError *e) {
-		NSString *name = [FGUtil str:[FGUtil value:json path:@"name"]];
-		self.homeName = name.length ? name : e && s != 404 ? @"" : L(@"Not set");
-		[self.tableView reloadData];
-	}];
-	[FGAPI travelStatus:^(id json, NSInteger s, NSError *e) {
-		self.travel = [FGUtil str:[FGUtil value:json path:@"setting"]];
-		[self.tableView reloadData];
-	}];
-}
-
-- (void)pickHome {
-	FGLocationViewController *map = [FGLocationViewController new];
-	map.onPick = ^(CLLocationCoordinate2D place, NSString *name) {
-		[FGAPI setHomeLatitude:place.latitude longitude:place.longitude completion:^(id json, NSInteger s, NSError *e) {
-			if (e) { [FGUtil alert:self title:L(@"Not saved") message:e.localizedDescription]; return; }
-			[self loadHome];
-		}];
-	};
-	[self.navigationController pushViewController:map animated:YES];
-}
-
-- (void)pickTravel {
-	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Show that I travel") message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-	for (NSArray *o in @[@[@"OFF", @"Off"], @[@"ON", @"On"], @[@"AUTO", @"Auto"]]) {
-		[a addAction:[UIAlertAction actionWithTitle:[o[0] isEqualToString:self.travel] ? [@"✓ " stringByAppendingString:L(o[1])] : L(o[1]) style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-			[FGAPI setTravelStatus:o[0] completion:^(id json, NSInteger s, NSError *e) {
-				if (e) { [FGUtil alert:self title:L(@"Not saved") message:e.localizedDescription]; return; }
-				self.travel = o[0];
-				[self.tableView reloadData];
-			}];
-		}]];
-	}
-	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
-	[FGActions present:a from:self];
-}
 
 - (void)lockToggled:(UISwitch *)s { [FGAppLock setEnabled:s.on]; }
 
@@ -295,12 +269,13 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	else if ([title isEqualToString:@"Edit profile"]) vc = [[FGEditProfileViewController alloc] initWithStyle:UITableViewStyleGrouped];
 	else if ([title isEqualToString:@"Private photos"]) vc = [FGPrivatePhotosViewController new];
 	else if ([title isEqualToString:@"Hidden profiles"]) vc = [[FGHiddenViewController alloc] initWithStyle:UITableViewStylePlain];
-	else if ([title isEqualToString:@"Display"]) vc = [[FGDisplaySettingsViewController alloc] initWithStyle:UITableViewStyleGrouped];
+	else if ([title isEqualToString:@"Theme and display"]) vc = [[FGDisplaySettingsViewController alloc] initWithStyle:UITableViewStyleGrouped];
+	else if ([title isEqualToString:@"Account"]) vc = [[FGMeViewController alloc] initWithMenu:@"account"];
+	else if ([title isEqualToString:@"Notifications and sounds"]) vc = [[FGMeViewController alloc] initWithMenu:@"notifications"];
+	else if ([title isEqualToString:@"Display"]) vc = [[FGMeViewController alloc] initWithMenu:@"display"];
 	else if ([title isEqualToString:@"Clear image cache"]) { [self clearCache]; return; }
 	else if ([title isEqualToString:@"Check for updates"]) { [self checkUpdates]; return; }
-	else if ([title isEqualToString:@"Home"]) { [self pickHome]; return; }
 	else if ([title isEqualToString:@"Maps app"]) { [self pickMaps]; return; }
-	else if ([title isEqualToString:@"Show that I travel"]) { [self pickTravel]; return; }
 	else if ([title isEqualToString:@"Notification sound"]) { [self pickSound]; return; }
 	else if ([@[@"Sound when sending", @"Sound when receiving", @"Call ringtone"] containsObject:title]) vc = [[FGSoundPickerViewController alloc] initWithRole:[self soundRole:title]];
 	else if ([title isEqualToString:@"Language"]) { [self pickLanguage]; return; }

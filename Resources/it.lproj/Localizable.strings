@@ -799,3 +799,11 @@
 "Call time is up" = "Il tempo di chiamata è finito";
 "Missed call" = "Chiamata persa";
 "Camera and microphone are needed for a video call." = "Per una videochiamata servono fotocamera e microfono.";
+"%@ left" = "%@ rimasti";
+"Grindr keeps this for its subscribers. You can still delete the message for yourself." = "Grindr lo riserva ai suoi abbonati. Puoi comunque eliminare il messaggio per te.";
+"QR code" = "Codice QR";
+"Resume" = "Riprendi";
+"Settings" = "Impostazioni";
+"Stop" = "Ferma";
+"Notifications and sounds" = "Notifiche e suoni";
+"Theme and display" = "Tema e visualizzazione";

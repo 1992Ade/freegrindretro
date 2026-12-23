@@ -799,3 +799,11 @@
 "Call time is up" = "通话时间已用完";
 "Missed call" = "未接来电";
 "Camera and microphone are needed for a video call." = "视频通话需要相机和麦克风。";
+"%@ left" = "剩余 %@";
+"Grindr keeps this for its subscribers. You can still delete the message for yourself." = "Grindr 仅向订阅用户提供此功能。你仍可以为自己删除该消息。";
+"QR code" = "二维码";
+"Resume" = "继续";
+"Settings" = "设置";
+"Stop" = "停止";
+"Notifications and sounds" = "通知和声音";
+"Theme and display" = "主题和显示";

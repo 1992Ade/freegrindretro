@@ -1507,7 +1507,9 @@ static __weak FGChatViewController *FGOpenChat;
 	if (mine && !FGFlag(m[@"unsent"])) {
 		[a addAction:[UIAlertAction actionWithTitle:L(@"Unsend for everyone") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
 			[FGAPI unsendMessage:self.conversationId messageId:mid completion:^(id j, NSInteger s, NSError *e) {
-				if (e) [FGUtil alert:self title:L(@"Failed") message:e.localizedDescription];
+				// 402: Grindr keeps "unsend" for its subscribers.
+				if (s == 402) [FGUtil alert:self title:L(@"Unsend for everyone") message:L(@"Grindr keeps this for its subscribers. You can still delete the message for yourself.")];
+				else if (e) [FGUtil alert:self title:L(@"Failed") message:e.localizedDescription];
 				[self loadLatest];
 			}];
 		}]];

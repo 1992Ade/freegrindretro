@@ -139,9 +139,50 @@ static NSMutableDictionary<NSString *, NSArray *> *FGFetchedOptions;   // gender
 @property (nonatomic, strong) NSMutableDictionary *form;       // the whole profile, as Grindr wants it back
 @property (nonatomic, strong) NSDictionary *saved;
 @property (nonatomic, strong) NSArray *sections;
+@property (nonatomic, copy, nullable) NSString *homeName;
+@property (nonatomic, copy, nullable) NSString *travel;   // OFF, ON, AUTO
 @end
 
 @implementation FGEditProfileViewController
+
+// Home and "show that I travel" are saved at once, apart from the profile.
+- (void)loadHome {
+	[FGAPI home:^(id json, NSInteger s, NSError *e) {
+		NSString *name = [FGUtil str:[FGUtil value:json path:@"name"]];
+		self.homeName = name.length ? name : e && s != 404 ? @"" : L(@"Not set");
+		[self.tableView reloadData];
+	}];
+	[FGAPI travelStatus:^(id json, NSInteger s, NSError *e) {
+		self.travel = [FGUtil str:[FGUtil value:json path:@"setting"]];
+		[self.tableView reloadData];
+	}];
+}
+
+- (void)pickHome {
+	FGLocationViewController *map = [FGLocationViewController new];
+	map.onPick = ^(CLLocationCoordinate2D place, NSString *name) {
+		[FGAPI setHomeLatitude:place.latitude longitude:place.longitude completion:^(id json, NSInteger s, NSError *e) {
+			if (e) { [FGUtil alert:self title:L(@"Not saved") message:e.localizedDescription]; return; }
+			[self loadHome];
+		}];
+	};
+	[self.navigationController pushViewController:map animated:YES];
+}
+
+- (void)pickTravel {
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Show that I travel") message:L(@"A plane replaces your green dot when you are away from home. Auto: Grindr decides from your position.") preferredStyle:UIAlertControllerStyleActionSheet];
+	for (NSArray *o in @[@[@"OFF", @"Off"], @[@"ON", @"On"], @[@"AUTO", @"Auto"]]) {
+		[a addAction:[UIAlertAction actionWithTitle:[o[0] isEqualToString:self.travel] ? [@"✓ " stringByAppendingString:L(o[1])] : L(o[1]) style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+			[FGAPI setTravelStatus:o[0] completion:^(id json, NSInteger s, NSError *e) {
+				if (e) { [FGUtil alert:self title:L(@"Not saved") message:e.localizedDescription]; return; }
+				self.travel = o[0];
+				[self.tableView reloadData];
+			}];
+		}]];
+	}
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+	[FGActions present:a from:self];
+}
 
 // title, rows: key, label, kind (text, long, number, one, many, switch, date, social, page).
 + (NSArray *)layout {
@@ -154,7 +195,7 @@ static NSMutableDictionary<NSString *, NSArray *> *FGFetchedOptions;   // gender
 		@[@"Expectations", @[@[@"lookingFor", @"Looking for", @"many"], @[@"meetAt", @"Meet at", @"many"], @[@"nsfw", @"Accepts NSFW pics", @"one"]]],
 		@[@"Identity", @[@[@"genders", @"Gender", @"many"], @[@"pronouns", @"Pronouns", @"many"]]],
 		@[@"Health", @[@[@"hivStatus", @"HIV status", @"one"], @[@"lastTestedDate", @"Last tested", @"date"], @[@"sexualHealth", @"Health practices", @"many"], @[@"vaccines", @"Vaccines", @"many"]]],
-		@[@"Travel", @[@[@"trips", @"Trips", @"page"], @[@"showDistance", @"Show my distance", @"switch"]]],
+		@[@"Travel", @[@[@"trips", @"Trips", @"page"], @[@"home", @"Home", @"home"], @[@"travel", @"Show that I travel", @"travel"], @[@"showDistance", @"Show my distance", @"switch"]]],
 		@[@"Social networks", @[@[@"instagram", @"Instagram", @"social"], @[@"twitter", @"X", @"social"], @[@"facebook", @"Facebook", @"social"]]],
 	];
 }
@@ -166,6 +207,7 @@ static NSMutableDictionary<NSString *, NSArray *> *FGFetchedOptions;   // gender
 	self.sections = [FGEditProfileViewController layout];
 	[self.navigationItem setHidesBackButton:NO];
 	[FGProfileFields prepare:^{ [self.tableView reloadData]; }];
+	[self loadHome];
 	[FGAPI profile:[FGCore shared].profileId completion:^(id json, NSInteger s, NSError *e) {
 		NSDictionary *p = FGDicts([FGUtil value:json path:@"profiles"]).firstObject;
 		// Saving replaces the whole profile: only from a complete one.
@@ -213,6 +255,8 @@ static NSMutableDictionary<NSString *, NSArray *> *FGFetchedOptions;   // gender
 	NSString *key = row[0], *kind = row[2];
 	id v = self.form[key];
 	if ([kind isEqualToString:@"page"]) return @"";
+	if ([kind isEqualToString:@"home"]) return self.homeName ?: @"";
+	if ([kind isEqualToString:@"travel"]) return self.travel.length ? L((@{@"OFF": @"Off", @"ON": @"On", @"AUTO": @"Auto"}[self.travel] ?: self.travel)) : @"";
 	if ([kind isEqualToString:@"one"] || [kind isEqualToString:@"many"]) return [FGProfileFields textOf:v key:key] ?: @"—";
 	if ([kind isEqualToString:@"social"]) { NSString *who = [FGUtil str:[FGUtil value:self.form path:[NSString stringWithFormat:@"socialNetworks.%@.userId", key]]]; return who.length ? who : @"—"; }
 	if ([kind isEqualToString:@"date"]) {
@@ -263,6 +307,8 @@ static NSMutableDictionary<NSString *, NSArray *> *FGFetchedOptions;   // gender
 	if ([kind isEqualToString:@"switch"]) return;
 	if ([key isEqualToString:@"photos"]) { [self.navigationController pushViewController:[[FGMyPhotosViewController alloc] initWithCollectionViewLayout:[UICollectionViewFlowLayout new]] animated:YES]; return; }
 	if ([key isEqualToString:@"trips"]) { [self.navigationController pushViewController:[[FGTripsViewController alloc] initWithStyle:UITableViewStyleGrouped] animated:YES]; return; }
+	if ([kind isEqualToString:@"home"]) { [self pickHome]; return; }
+	if ([kind isEqualToString:@"travel"]) { [self pickTravel]; return; }
 	if ([kind isEqualToString:@"one"] || [kind isEqualToString:@"many"]) { [self choose:key label:label single:[kind isEqualToString:@"one"]]; return; }
 	if ([kind isEqualToString:@"date"]) { [self pickDate:key label:label]; return; }
 	if ([kind isEqualToString:@"long"]) { [self writeLong:key label:label]; return; }

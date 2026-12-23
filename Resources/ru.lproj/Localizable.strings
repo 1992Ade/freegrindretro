@@ -799,3 +799,11 @@
 "Call time is up" = "Время звонка истекло";
 "Missed call" = "Пропущенный звонок";
 "Camera and microphone are needed for a video call." = "Для видеозвонка нужны камера и микрофон.";
+"%@ left" = "осталось %@";
+"Grindr keeps this for its subscribers. You can still delete the message for yourself." = "Grindr оставляет это для подписчиков. Вы можете удалить сообщение у себя.";
+"QR code" = "QR-код";
+"Resume" = "Возобновить";
+"Settings" = "Настройки";
+"Stop" = "Стоп";
+"Notifications and sounds" = "Уведомления и звуки";
+"Theme and display" = "Тема и отображение";

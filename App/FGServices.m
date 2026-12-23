@@ -523,6 +523,7 @@ static NSString *FGQuery(NSDictionary *params) {
 }
 
 + (void)activeRightNowPost:(FGJSONBlock)completion { FGReq(@"GET", @"/v3/rightnow/active-post", nil, completion); }
++ (void)rightNowEntitlements:(FGJSONBlock)completion { FGReq(@"GET", @"/v1/rightnow/entitlements/posts", nil, completion); }
 
 + (void)createRightNowPost:(NSDictionary *)post completion:(FGJSONBlock)completion {
 	FGReq(@"POST", @"/v3/rightnow/posts", post, completion);
