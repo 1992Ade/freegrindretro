@@ -85,19 +85,23 @@ Grindr only sends push notifications to its own app. A third-party client has th
 2. **A silent audio session** that keeps the app alive in the background on the phone itself, maintaining its own WebSocket. The app is notified instantly. This is the only option that stays entirely on the phone (no server, no third party) and it costs battery.
 3. **Periodic polling** by iOS or Android (every 15 minutes or more, at the system's discretion). No server and almost no battery, but notifications can arrive late and received-tap notifications don't work (checking for taps marks you online every time).
 
-Free Grind Retro picks (2) by default and keeps (3) as the alternative. Both are offered in `Me → Notifications and sounds → Real-time notifications`:
+Free Grind Retro ships with (3) by default — periodic checks, almost no battery cost — so the app feels like a normal iPhone app out of the box. Option (2), the silent audio session, is opt-in and has to be flipped on in `Me → Notifications and sounds → Real-time notifications` with a warning about the battery cost. We never use (1) because it would mean handing your Grindr session to our server, which we don't run.
 
 - **Real-time notifications** on → silent audio session, instant notifications, roughly 15–25% extra battery per day on older iPhones, consistent with the privacy stance above. iOS may still close the app when memory runs low (1 GB iPhones).
-- **Real-time notifications** off → periodic checks only. The app turns a bit later but the phone lasts longer.
+- **Real-time notifications** off (default) → periodic checks only. Notifications arrive a bit later but the phone lasts longer.
 
 The sound is iOS's, Free Grind's or none (`Me → Notification sound`). Muted conversations never notify.
 
 ## Signing in: what works (December 2026)
 
+On **iOS 15 and later**: every sign-in method of the official app is available in Free Grind Retro — email and password, Google, Apple (Touch ID / Face ID) and Facebook — plus the QR code for opening the account on another device.
+
+On **iOS 12**: email, Google and the QR code work; Apple can't be used (the system Sign in with Apple came with iOS 13 and the web version no longer loads in iOS 12's WebKit), and Facebook needs a workaround (see below).
+
 | | Email and password | Google | Facebook | Apple | From another Free Grind Retro app |
 |---|---|---|---|---|---|
-| **iOS 15** | ✅ | ✅ | ✅ | ✅ (Touch ID) | Shows or reads the code |
-| **iOS 12** | ✅ | ✅ | 🧪 To try: *Browser version* (see below), or the QR code | ❌ | Use this if the others fail |
+| **iOS 15+** | ✅ | ✅ | ✅ | ✅ (Touch ID / Face ID) | Shows or reads the code |
+| **iOS 12** | ✅ | ✅ | 🧪 *Browser version* (see below), or the QR code | ❌ | Use this if the others fail |
 
 - **Google** on iOS 12 to 13.3 uses iOS's own sign-in window, like the official app.
 - **Facebook** on iOS 12: with the default browser, Facebook stops the sign-in after the password, probably on a reCAPTCHA that iOS 12's WebKit can't run. To try: in the bar at the bottom of the Facebook page, **Browser version** lets you present the page as a recent Safari, Chrome or Firefox; it seems to get further. **Careful:** Meta can see this as unusual and flag the account (security check, confirmation by email or SMS, temporary lock). Try one version at a time, don't insist after a refusal, and go back to *This iPhone (default)* if Facebook asks for a check. If it doesn't work, **use the QR code** below.
