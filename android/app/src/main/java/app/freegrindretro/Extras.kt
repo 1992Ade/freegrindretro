@@ -49,7 +49,11 @@ object Phrases {
 				if (text !in list) list.add(text)   // from the other device, at the end
 			}
 			Prefs.p.edit().putString("fg.phrases", JSONArray(list).toString()).putString("fg.phrases.ids", JSONObject(ids as Map<*, *>).toString()).apply()
+			// Grindr keeps saved phrases for its subscribers (402): then nothing is sent again;
+			// the QR code carries them instead.
+			if (Prefs.p.getBoolean("fg.phrases.paid", false)) return@req
 			for (text in list) if (!ids.containsKey(text)) Net.req("POST", "/v3/me/prefs/phrases", mapOf("phrase" to text)) { a ->
+				if (a.status == 402) { Prefs.p.edit().putBoolean("fg.phrases.paid", true).apply(); return@req }
 				val id = (a.json as? JSONObject)?.opt("phraseId")?.toString().orEmpty()
 				if (id.isNotEmpty()) {
 					val now = ids()

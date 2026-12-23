@@ -27,7 +27,7 @@ object Transfer {
 		val theme = JSONObject()
 		for (k in THEME_KEYS) Prefs.p.getString(k, null)?.let { theme.put(k, it) }
 		val acct = JSONObject().put("m", Prefs.p.getString("fg.account.method", "")).put("e", Prefs.p.getString("fg.account.email", ""))
-		return MARK + JSONObject().put("s", session).put("t", System.currentTimeMillis() / 1000).put("th", theme).put("a", acct).toString()
+		return MARK + JSONObject().put("s", session).put("t", System.currentTimeMillis() / 1000).put("th", theme).put("a", acct).put("p", org.json.JSONArray(Phrases.all())).toString()
 	}
 
 	val THEME_KEYS = listOf("fg.theme", "fg.theme.dark.background", "fg.theme.dark.accent", "fg.theme.dark.received",
@@ -36,10 +36,14 @@ object Transfer {
 	/** The theme and account kind of the code last read, applied once the account is open. */
 	var theme: JSONObject? = null
 	var account: JSONObject? = null
+	var phrases: org.json.JSONArray? = null
 
 	fun applyTheme(ctx: android.content.Context) {
 		account?.let { a -> a.optString("m").takeIf { it.isNotEmpty() }?.let { Account.remember(it, a.optString("e")) } }
 		account = null
+		// The other device's phrases, joined with mine (Grindr keeps the account's for subscribers).
+		phrases?.let { p -> val mine = Phrases.all().toMutableList(); for (i in 0 until p.length()) { val s = p.optString(i).trim(); if (s.isNotEmpty() && s !in mine) mine.add(s) }; Phrases.save(mine) }
+		phrases = null
 		val th = theme ?: return
 		theme = null
 		if (th.length() == 0) return
@@ -62,6 +66,7 @@ object Transfer {
 		val session = d.optJSONObject("s") ?: return null to L("This is not a Free Grind Retro code.")
 		theme = d.optJSONObject("th")
 		account = d.optJSONObject("a")
+		phrases = d.optJSONArray("p")
 		if (Math.abs(System.currentTimeMillis() / 1000.0 - d.optDouble("t", 0.0)) > 180) return null to L("This code is too old. Close it and open it again on the other device.")
 		return session to null
 	}

@@ -765,10 +765,14 @@ static NSTimeInterval FGTapTime(id v) {
 		}
 		[d setObject:list forKey:@"fg.phrases"];
 		[d setObject:ids forKey:@"fg.phrases.ids"];
-		// Mine that the account does not have yet.
+		// Mine that the account does not have yet. Grindr keeps saved phrases for its
+		// subscribers (402): then nothing is sent again; the QR code carries them instead.
+		if ([d boolForKey:@"fg.phrases.paid"]) return;
+		__block BOOL refused = NO;
 		for (NSString *text in list) {
 			if (ids[text]) continue;
 			[FGAPI addSavedPhrase:text completion:^(id j, NSInteger s, NSError *e) {
+				if (s == 402) { if (!refused) { refused = YES; [d setBool:YES forKey:@"fg.phrases.paid"]; } return; }
 				NSString *pid = [FGUtil str:[FGUtil value:j path:@"phraseId"]];
 				if (!pid.length) return;
 				NSMutableDictionary *now = [[d dictionaryForKey:@"fg.phrases.ids"] mutableCopy] ?: [NSMutableDictionary dictionary];

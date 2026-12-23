@@ -196,7 +196,7 @@ static NSString *const FGTransferMark = @"FGR1:";
 	// The theme goes with the account: the device that scans takes it (same keys on Android).
 	NSMutableDictionary *theme = [NSMutableDictionary dictionary];
 	for (NSString *k in @[@"fg.theme", @"fg.theme.dark.background", @"fg.theme.dark.accent", @"fg.theme.dark.received", @"fg.theme.light.background", @"fg.theme.light.accent", @"fg.theme.light.received"]) { NSString *v = [[NSUserDefaults standardUserDefaults] stringForKey:k]; if (v) theme[k] = v; }
-	NSString *text = [FGTransferMark stringByAppendingString:[FGUtil jsonString:@{@"s": session, @"t": @((long long)[[NSDate date] timeIntervalSince1970]), @"th": theme,
+	NSString *text = [FGTransferMark stringByAppendingString:[FGUtil jsonString:@{@"s": session, @"t": @((long long)[[NSDate date] timeIntervalSince1970]), @"th": theme, @"p": [FGPhrases all],
 		@"a": @{@"m": [[NSUserDefaults standardUserDefaults] stringForKey:@"fg.account.method"] ?: @"", @"e": [[NSUserDefaults standardUserDefaults] stringForKey:@"fg.account.email"] ?: @""}}]];
 	CIFilter *f = [CIFilter filterWithName:@"CIQRCodeGenerator"];
 	[f setValue:[text dataUsingEncoding:NSUTF8StringEncoding] forKey:@"inputMessage"];
@@ -282,7 +282,12 @@ static NSString *const FGTransferMark = @"FGR1:";
 		self.note.text = L(@"Opening your account…");
 		NSDictionary *theme = [d[@"th"] isKindOfClass:[NSDictionary class]] ? d[@"th"] : nil;
 		[[FGCore shared] importSession:session completion:^(NSDictionary *result) {
-			[FGPhrases sync];   // the other device's phrases, joined with mine
+			// The other device's phrases, joined with mine (in the code: Grindr keeps the
+			// account's phrases for its subscribers).
+			NSMutableArray *mine = [[FGPhrases all] mutableCopy];
+			for (id p in [d[@"p"] isKindOfClass:[NSArray class]] ? d[@"p"] : @[]) if ([p isKindOfClass:[NSString class]] && [p length] && ![mine containsObject:p]) [mine addObject:p];
+			[[NSUserDefaults standardUserDefaults] setObject:mine forKey:@"fg.phrases"];
+			[FGPhrases sync];
 			NSDictionary *acct = [d[@"a"] isKindOfClass:[NSDictionary class]] ? d[@"a"] : nil;
 			if (FGFlag(result[@"ok"]) && [FGUtil str:acct[@"m"]].length) [FGCore rememberAccount:[FGUtil str:acct[@"m"]] email:[FGUtil str:acct[@"e"]]];
 			if (theme.count && FGFlag(result[@"ok"])) {

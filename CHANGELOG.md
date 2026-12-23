@@ -17,7 +17,7 @@
 - "Viewed me" updates as soon as someone views your profile (it was only in the journal of unknown events).
 
 **Saved phrases**
-- Synchronised through your Grindr account: after any sign-in (e-mail, Google, Apple, Facebook, QR code) and when the app comes back, both lists are joined; a phrase deleted on one device is deleted on the other. They also appear in Grindr's own app.
+- Brought along by the QR code: the device that scans joins the other device's phrases to its own. (Grindr keeps saved phrases on the account for its subscribers; the app no longer retries when it refuses.)
 - Choosing a saved phrase replaces the text being written, ready to send.
 
 **Signing in with the QR code**
