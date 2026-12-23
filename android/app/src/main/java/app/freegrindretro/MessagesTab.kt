@@ -45,6 +45,21 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 	private val noPhoto = Img.noPhoto(act)
 	private val details = HashMap<String, JSONObject>()   // profiles, for online and position
 	private val readByThem = HashMap<String, Boolean>()
+	// While the list is frozen (scrolled down, a filter, the oldest first or a selection), what came in waits here.
+	private val pendingNew = ArrayList<JSONObject>()          // conversations not in the list yet
+	private val pendingMoved = HashSet<String>()              // in the list, with a new message
+	private var untickedByArrival = 0                         // ticked, then a message came: unticked
+	private val tickedAt = HashMap<String, Double>()          // conversationId → lastActivityTimestamp when ticked
+	private val banner = act.label("", 13f, T.accentFillText, true).apply {
+		gravity = Gravity.CENTER
+		background = rounded(T.accentFill, act.dp(16).toFloat())
+		setPadding(act.dp(14), act.dp(6), act.dp(14), act.dp(6))
+		elevation = act.dp(4).toFloat()
+		visibility = View.GONE
+		setOnClickListener { applyPending() }
+	}
+	private val applyLater = Runnable { applyPending() }
+	private var filtersShown = ""                             // the filters the rows were chosen with
 	override val view: View
 	private val live: (String, JSONObject) -> Unit = { type, _ ->
 		if (type.startsWith("chat.v1.message") || type.startsWith("chat.v1.conversation")) {
@@ -112,9 +127,10 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 		refresh.addView(lists)
 		refresh.setColorSchemeColors(T.accent)
 		refresh.setProgressBackgroundColorSchemeColor(T.surface)
-		refresh.setOnRefreshListener { if (showAlbums) loadAlbums() else reload() }
+		refresh.setOnRefreshListener { if (showAlbums) loadAlbums() else if (selecting) refresh.isRefreshing = false else reload() }
 		frame.addView(refresh, FrameLayout.LayoutParams(MATCH, MATCH))
 		frame.addView(empty, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER))
+		frame.addView(banner, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { setMargins(act.dp(12), act.dp(6), act.dp(12), 0) })
 		box.addView(frame, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
 		// Actions on the ticked ones, at the bottom while selecting.
@@ -128,6 +144,8 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 			override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
 				val lm = rv.layoutManager as LinearLayoutManager
 				if (!loading && nextPage > 0 && lm.findLastVisibleItemPosition() > entries.size - 5) loadPage(false)
+				// Back at the very top, without a filter or a selection: the list is live again.
+				if (!frozen() && (pendingNew.isNotEmpty() || pendingMoved.isNotEmpty())) { Net.main.removeCallbacks(applyLater); Net.main.postDelayed(applyLater, 300) }
 			}
 		})
 		Events.add(live)
@@ -158,7 +176,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 
 	// MARK: Filters (Unread, favourites, Right Now asked to Grindr; online, read, position and the rest applied here)
 
-	private val quick = listOf("unreadOnly", "favoritesOnly", "onlineNowOnly", "rightNowOnly", "readByThem", "sexualPositions")
+	private val quick = listOf("unreadOnly", "favoritesOnly", "onlineNowOnly", "rightNowOnly", "readByThem", "sexualPositions", "oldestFirst")
 
 	private fun paintChips() {
 		chips.removeAllViews()
@@ -189,6 +207,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 				Filters.put(true, "sexualPositions", if (p.isEmpty()) null else JSONArray(p)); paintChips(); refilter()
 			}
 		}
+		chip("sort", if (f.optBoolean("oldestFirst")) T.accent else off, f.optBoolean("oldestFirst"), L("Oldest first"), 0) { toggle("oldestFirst") }
 		val more = Filters.others(true, quick)
 		chip("sliders", if (more > 0) T.accent else off, more > 0, L("Filters"), more) {
 			act.startActivity(Intent(act, FiltersActivity::class.java).putExtra("inbox", true))
@@ -230,17 +249,77 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 	private fun needsDetails(f: JSONObject) = f.optBoolean("onlineNowOnly") || Filters.ints(f, "sexualPositions").isNotEmpty() ||
 		f.optDouble("distance", 0.0) > 0 || Filters.ranges.any { f.optDouble(it.first, 0.0) > 0 }
 
+	// MARK: Frozen list
+	// Scrolled down, with a filter, the oldest first or a selection: rows keep their
+	// place and nothing leaves the list; a row with a new message changes in place.
+	// What moved or came in is counted on the banner; a tap (or pulling down) puts it in order.
+
+	private fun oldestFirst() = Filters.get(true).optBoolean("oldestFirst")
+	private fun anyFilter(): Boolean {
+		val f = Filters.get(true)
+		return listOf("unreadOnly", "favoritesOnly", "onlineNowOnly", "rightNowOnly", "readByThem").any { f.optBoolean(it) } ||
+			Filters.ints(f, "sexualPositions").isNotEmpty() || Filters.others(true, quick) > 0
+	}
+	private fun frozen() = selecting || oldestFirst() || anyFilter() || list.canScrollVertically(-1)
+
+	private fun updateBanner() {
+		val parts = ArrayList<String>()
+		if (untickedByArrival > 0) parts.add(Lf("%ld ticked conversation(s) got a new message and were unticked", untickedByArrival))
+		if (pendingMoved.isNotEmpty()) parts.add(Lf("%ld conversation(s) with a new message", pendingMoved.size))
+		if (pendingNew.isNotEmpty()) parts.add(Lf("%ld new conversation(s)", pendingNew.size))
+		banner.visibility = if (parts.isEmpty() || showAlbums) View.GONE else View.VISIBLE
+		var text = "↑ " + parts.joinToString(" · ")
+		if (!selecting && (pendingMoved.isNotEmpty() || pendingNew.isNotEmpty())) text += " — " + L("Refresh")
+		banner.text = text
+	}
+
+	/** Banner or pull down: what waited goes in, in order, and the list goes back to the top. */
+	private fun applyPending() {
+		if (selecting) { untickedByArrival = 0; updateBanner(); return }   // order waits for the end of the selection
+		if (pendingNew.isEmpty() && pendingMoved.isEmpty()) { updateBanner(); return }
+		val moved = ArrayList<JSONObject>(all.filter { it.str("conversationId") in pendingMoved })
+		all.removeAll(moved.toSet())
+		moved.addAll(pendingNew)
+		moved.sortByDescending { it.num("lastActivityTimestamp") }
+		all.addAll(0, moved)
+		pendingNew.clear(); pendingMoved.clear(); untickedByArrival = 0
+		refilter(true)
+		list.scrollToPosition(0)
+		updateBanner()
+	}
+
 	/** The conversation at the top of the screen stays at the same height,
 	 *  even when new ones come in above it. At the very top, the new ones show. */
-	private fun refilter() {
-		if (selecting) return   // rows must not move under the selection
+	private fun refilter(force: Boolean = false) {
 		val f = Filters.get(true)
+		// Filters changed (here or in the Filters screen): chosen again, that is what was asked.
+		val force = force || f.toString() != filtersShown
+		filtersShown = f.toString()
+		var kept = all.filter { keeps(it, f) }
+		// Oldest first: to answer the old ones in their order.
+		if (oldestFirst()) kept = kept.sortedBy { it.num("lastActivityTimestamp") }
+		if (!force && entries.isNotEmpty() && frozen()) {
+			// Frozen: the rows shown stay, in their order, with what is new in them;
+			// a page loaded further down adds its rows at the end.
+			val byId = all.associateBy { it.str("conversationId") }
+			val waiting = pendingNew.map { it.str("conversationId") }.toHashSet()
+			val rows = entries.map { byId[it.str("conversationId")] ?: it }.toMutableList()
+			val shown = rows.map { it.str("conversationId") }.toHashSet()
+			for (d in kept) { val cid = d.str("conversationId"); if (cid !in shown && cid !in waiting && cid !in pendingMoved) rows.add(d) }
+			entries.clear(); entries.addAll(rows)
+			list.adapter?.notifyDataSetChanged()
+			showCount(); showEmpty(); updateBanner()
+			if (needsDetails(f)) fetchDetails()
+			if (f.optBoolean("readByThem")) fetchReads()
+			return
+		}
+		if (selecting) return   // rows must not move under the selection
 		val lm = list.layoutManager as LinearLayoutManager
 		val first = lm.findFirstVisibleItemPosition()
 		val anchor = if (first > 0 || (first == 0 && (list.getChildAt(0)?.top ?: 0) < 0)) entries.getOrNull(first)?.str("conversationId") else null
 		val offset = list.getChildAt(0)?.top ?: 0
 		entries.clear()
-		entries.addAll(all.filter { keeps(it, f) })
+		entries.addAll(kept)
 		list.adapter?.notifyDataSetChanged()
 		if (anchor != null) {
 			val i = entries.indexOfFirst { it.str("conversationId") == anchor }
@@ -283,7 +362,10 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 	// MARK: Loading
 
 	private fun reload() {
-		if (selecting) return
+		if (selecting) { refresh.isRefreshing = false; return }
+		// Everything again, in order: nothing waits any more.
+		pendingNew.clear(); pendingMoved.clear(); untickedByArrival = 0
+		updateBanner()
 		nextPage = 1
 		loadPage(true)
 	}
@@ -303,7 +385,9 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 				remember(d)
 			}
 			nextPage = (r.json.at("nextPage") as? Number)?.toInt() ?: 0
-			refilter()
+			refilter(reset)
+			// Oldest first needs the whole inbox, the oldest being on the last page.
+			if (oldestFirst() && nextPage in 1..60) loadPage(false)
 		}
 	}
 
@@ -311,22 +395,50 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 	 *  something new goes to the top, the others keep their place. */
 	private fun softUpdate() {
 		if (all.isEmpty()) { reload(); return }
-		if (selecting || loading) { waiting = true; return }
-		Net.req("POST", "/v4/inbox?page=1", askedBody()) { r ->
+		if (loading) { waiting = true; return }
+		val asked = askedBody()
+		Net.req("POST", "/v4/inbox?page=1", asked) { r ->
 			if (r.error != null) return@req
-			if (selecting) { waiting = true; return@req }
+			val frozen = frozen()
 			val moved = ArrayList<JSONObject>()
 			for (e in r.json.objects("entries")) {
 				val d = e.optJSONObject("data") ?: continue
 				remember(d)
 				val cid = d.str("conversationId")
 				val i = all.indexOfFirst { it.str("conversationId") == cid }
-				if (i < 0) moved.add(d)
-				else if (d.num("lastActivityTimestamp") > all[i].num("lastActivityTimestamp")) { all.removeAt(i); moved.add(d); readByThem.remove(cid) }
-				else all[i] = d   // read, renamed…: same place
+				if (i < 0) {
+					if (!frozen) { moved.add(d); continue }
+					val w = pendingNew.indexOfFirst { it.str("conversationId") == cid }
+					if (w < 0) pendingNew.add(d) else pendingNew[w] = d
+					continue
+				}
+				val newer = d.num("lastActivityTimestamp") > all[i].num("lastActivityTimestamp")
+				// My own answer is not news: the row is brought up to date where it is.
+				val fromThem = newer && d.str("preview.senderId") != App.me
+				if (newer) readByThem.remove(cid)
+				val ticked = tickedAt[cid]
+				if (fromThem && ticked != null && d.num("lastActivityTimestamp") > ticked) {
+					// Ticked, then a message came: unticked, so that it cannot be deleted unseen.
+					tickedAt.remove(cid); picked.remove(cid); untickedByArrival++; showPicked()
+				}
+				if (newer && !frozen) { all.removeAt(i); moved.add(d) }
+				else { if (fromThem) pendingMoved.add(cid); all[i] = d }   // frozen, or read, renamed…: same place
 			}
 			all.addAll(0, moved)
 			refilter()
+			// With a filter asked to Grindr, a row can stop matching (answered: no longer
+			// unread) and so be missing from the answer: the plain first page updates it in place.
+			if (asked != null && frozen) Net.req("POST", "/v4/inbox?page=1", null) { r2 ->
+				if (r2.error != null) return@req
+				var any = false
+				for (e in r2.json.objects("entries")) {
+					val d = e.optJSONObject("data") ?: continue
+					val i = all.indexOfFirst { it.str("conversationId") == d.str("conversationId") }
+					if (i < 0 || d.num("lastActivityTimestamp") < all[i].num("lastActivityTimestamp")) continue
+					if (d.toString() != all[i].toString()) { all[i] = d; any = true }
+				}
+				if (any) refilter()
+			}
 		}
 	}
 
@@ -350,6 +462,9 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 	private fun toggleSelect() {
 		selecting = !selecting
 		picked.clear()
+		tickedAt.clear()
+		untickedByArrival = 0
+		updateBanner()
 		selectButton.visibility = if (selecting) View.GONE else View.VISIBLE
 		doneLabel.visibility = if (selecting) View.VISIBLE else View.GONE
 		showPicked()
@@ -371,9 +486,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 				action("bell", L("Unmute")) { bulk { cid, done -> Net.req("POST", "/v1/push/conversation/$cid/unmute") { done(it.error) } } }
 				action("checks", L("Mark as read"), T.read) { bulk { cid, done -> Net.req("POST", "/v4/chat/conversation/$cid/read/0:00000000-0000-0000-0000-000000000000") { done(null) } } }
 				action("trash", L("Delete"), T.danger) {
-					act.confirm(Lf("Delete %lu conversation(s)?", picked.size), L("Delete")) {
-						bulk { cid, done -> Net.req("DELETE", "/v4/chat/conversation/$cid") { done(it.error) } }
-					}
+					act.confirm(Lf("Delete %lu conversation(s)?", picked.size), L("Delete")) { deleteCheckingArrivals() }
 				}
 			}
 		}
@@ -382,10 +495,34 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 		if (!selecting && (waiting || true)) { waiting = false; if (showAlbums) loadAlbums() else softUpdate() }
 	}
 
+	/** Last look before deleting: a conversation that got a message since it was ticked
+	 *  is kept unless asked otherwise. The newest conversations are on the first page. */
+	private fun deleteCheckingArrivals() {
+		val ids = picked.toList()
+		Net.req("POST", "/v4/inbox?page=1", null) { r ->
+			val fresh = r.json.objects("entries").mapNotNull { it.optJSONObject("data") }.filter { d ->
+				val cid = d.str("conversationId")
+				val at = tickedAt[cid]
+				cid in ids && at != null && d.num("lastActivityTimestamp") > at
+			}.map { it.str("conversationId") }
+			fun remove(list: List<String>) {
+				if (list.isEmpty()) { if (selecting) toggleSelect(); return }
+				picked.retainAll(list.toSet())
+				bulk { cid, done -> Net.req("DELETE", "/v4/chat/conversation/$cid") { done(it.error) } }
+			}
+			if (fresh.isEmpty()) { remove(ids); return@req }
+			android.app.AlertDialog.Builder(act).setTitle(Lf("%ld conversation(s) received a message since your selection", fresh.size))
+				.setPositiveButton(L("Keep them")) { _, _ -> remove(ids - fresh.toSet()) }
+				.setNeutralButton(L("Delete anyway")) { _, _ -> remove(ids) }
+				.setNegativeButton(L("Cancel"), null).show()
+		}
+	}
+
 	private fun showPicked() { pickedLabel.text = if (selecting) picked.size.toString() else "" }
 
 	private fun pick(id: String, position: Int, rv: RecyclerView) {
-		if (!picked.add(id)) picked.remove(id)
+		if (!picked.add(id)) { picked.remove(id); tickedAt.remove(id) }
+		else entries.firstOrNull { it.str("conversationId") == id }?.let { tickedAt[id] = it.num("lastActivityTimestamp") }
 		showPicked()
 		rv.adapter?.notifyItemChanged(position)
 	}

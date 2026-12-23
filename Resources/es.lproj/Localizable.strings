@@ -810,3 +810,11 @@
 "Tap already sent" = "Tap ya enviado";
 "Grindr allows one tap per person every 24 hours. You can tap again from %@." = "Grindr permite un tap por persona cada 24 horas. Podrás enviar otro a partir de %@.";
 "Apple refused the sign-in." = "Apple rechazó el inicio de sesión.";
+"%ld ticked conversation(s) got a new message and were unticked" = "%ld conversación(es) marcada(s) recibieron un mensaje y se desmarcaron";
+"%ld conversation(s) with a new message" = "%ld conversación(es) con un mensaje nuevo";
+"%ld new conversation(s)" = "%ld conversación(es) nueva(s)";
+"Refresh" = "Actualizar";
+"%ld conversation(s) received a message since your selection" = "%ld conversación(es) recibieron un mensaje desde tu selección";
+"Keep them" = "Conservarlas";
+"Delete anyway" = "Eliminar de todos modos";
+"Oldest first" = "Más antiguas primero";
