@@ -280,6 +280,7 @@
 @property (nonatomic) NSInteger untickedByArrival;                           // ticked, then a message came: unticked
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *tickedAt;   // conversationId → lastActivityTimestamp when ticked
 @property (nonatomic, strong) UIButton *banner;
+@property (nonatomic, copy) NSString *filtersShown;   // the filters the rows were chosen with
 @end
 
 @implementation FGInboxViewController
@@ -554,6 +555,10 @@ static BOOL FGWithin(id value, id low, id high) {
 
 - (void)refilterForce:(BOOL)force {
 	NSDictionary *f = [FGInboxViewController filters];
+	// Filters changed (here or in the Filters screen): chosen again, that is what was asked.
+	NSString *sig = [FGUtil jsonString:f] ?: @"";
+	if (![sig isEqualToString:self.filtersShown ?: @""]) force = YES;
+	self.filtersShown = sig;
 	NSMutableArray *kept = [NSMutableArray array];
 	for (NSDictionary *d in self.all) if (!self.filtersHere || [self keeps:d filters:f]) [kept addObject:d];
 	// Oldest first: to answer the old ones in their order.
