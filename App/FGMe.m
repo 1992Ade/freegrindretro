@@ -57,8 +57,8 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	}];
 }
 
-// Two blocks: my profile, the settings (three submenus, then the QR code,
-// updates and about). Signing out and deleting the account are in Account. Home and travel are in Edit profile › Travel.
+// Three blocks: my profile, the settings (three submenus), then the QR code,
+// updates and about on their own. Signing out and deleting the account are in Account. Home and travel are in Edit profile › Travel.
 - (NSArray *)sections {
 	if ([self.menu isEqualToString:@"account"]) return @[@[@"Account & privacy", @"Change password", @"Change email"], @[@"Sign out", @"Delete my account"]];
 	if ([self.menu isEqualToString:@"notifications"])
@@ -69,7 +69,8 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 			@[@"Clear image cache", @"Journal"]];
 	return @[
 		@[@"View my profile", @"Edit profile", @"Private photos", @"My albums", @"Blocked profiles", @"Hidden profiles", @"Saved phrases"],
-		@[@"Account", @"Notifications and sounds", @"Display", @"Open on another device", @"Check for updates", @"About Free Grind Retro"],
+		@[@"Account", @"Notifications and sounds", @"Display"],
+		@[@"Open on another device", @"Check for updates", @"About Free Grind Retro"],
 	];
 }
 
@@ -99,9 +100,10 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	cell.textLabel.text = L(title);
 	cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
 	if ([title isEqualToString:@"Open on another device"]) {
-		cell.imageView.image = [FGIcons named:@"qr"];
-		cell.imageView.tintColor = [FGTheme accent];
-		cell.detailTextLabel.text = L(@"QR code");
+		// The QR icon at the far right of the row.
+		UIImageView *qr = [[UIImageView alloc] initWithImage:[FGIcons named:@"qr"]];
+		qr.tintColor = [FGTheme accent];
+		cell.accessoryView = qr;
 	} else if ([title isEqualToString:@"Sound in the app"] || [title isEqualToString:@"Vibration in the app"]) {
 		UISwitch *s = [UISwitch new];
 		s.tag = [title hasPrefix:@"Sound"] ? 1 : 2;
