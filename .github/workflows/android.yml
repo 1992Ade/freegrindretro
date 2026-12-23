@@ -1,14 +1,20 @@
 name: Build the Android .apk
 
 # Same Rust core as the iPhone app, built for the four Android processor
-# types, plus a native Kotlin app for Android 5.0 and later. On main the
-# .apk files join the iPhone release of the same version (v<version>);
-# test builds on the "android" branch only keep them as an artifact.
+# types, plus a native Kotlin app for Android 5.0 and later. Every build
+# keeps the .apk files as an artifact. They join the release of the same
+# version (v<version>) only when run by hand with "publish" ticked, so an
+# iPhone release never brings a half-finished Android version with it.
 on:
   push:
     branches: [main, android]
     paths: ['android/**', 'core/**', 'Resources/**', '.github/workflows/android.yml']
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Add the .apk files to the release'
+        type: boolean
+        default: false
 
 concurrency:
   group: free-grind-retro-android-${{ github.ref }}
@@ -96,7 +102,7 @@ jobs:
       # build is still running, wait for its release rather than race it;
       # files of the same name are replaced.
       - name: Add the .apk files to the release
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
