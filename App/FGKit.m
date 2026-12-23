@@ -167,7 +167,7 @@ NSString *FGLocalized(NSString *key) {
 // Same size for every picture, whatever the photo's shape.
 - (void)layoutSubviews {
 	[super layoutSubviews];
-	CGFloat w = self.contentView.bounds.size.width, h = self.contentView.bounds.size.height, side = 56, x = 12;
+	CGFloat w = self.contentView.bounds.size.width, h = self.contentView.bounds.size.height, side = 72, x = 12;   // 56 → 72: photos a third larger
 	CGFloat top = MIN((h - side) / 2, 12);
 	self.picture.frame = CGRectMake(x, top, side, side);
 	self.online.frame = CGRectMake(x + side - 10, top + side - 10, 14, 14);
@@ -194,10 +194,10 @@ NSString *FGLocalized(NSString *key) {
 }
 
 + (CGFloat)heightForDetail:(NSString *)detail width:(CGFloat)width media:(BOOL)media {
-	CGFloat tw = width - 80 - 10 - (media ? 74 : 0) - 24;
+	CGFloat tw = width - 96 - 10 - (media ? 74 : 0) - 24;
 	CGRect r = [detail boundingRectWithSize:CGSizeMake(tw, 90) options:NSStringDrawingUsesLineFragmentOrigin
 		attributes:@{NSFontAttributeName: [self detailFont]} context:nil];
-	return MAX(media ? 96 : 80, ceil(r.size.height) + 23 + 22);
+	return MAX(media ? 108 : 96, ceil(r.size.height) + 23 + 22);
 }
 
 - (void)pictureTapped {

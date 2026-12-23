@@ -16,8 +16,8 @@
 - (void)viewDidLoad {
 	[super viewDidLoad];
 	self.tableView.backgroundColor = [FGTheme background];
-	self.tableView.rowHeight = 80;
-	self.tableView.separatorInset = UIEdgeInsetsMake(0, 80, 0, 0);
+	self.tableView.rowHeight = 96;
+	self.tableView.separatorInset = UIEdgeInsetsMake(0, 96, 0, 0);
 	self.segment = [[UISegmentedControl alloc] initWithItems:@[L(@"Taps"), L(@"Viewed me")]];
 	self.segment.selectedSegmentIndex = 0;
 	[self.segment addTarget:self action:@selector(switched) forControlEvents:UIControlEventValueChanged];
@@ -130,7 +130,7 @@
 - (void)viewDidLoad {
 	[super viewDidLoad];
 	self.tableView.backgroundColor = [FGTheme background];
-	self.tableView.separatorInset = UIEdgeInsetsMake(0, 80, 0, 0);
+	self.tableView.separatorInset = UIEdgeInsetsMake(0, 96, 0, 0);
 	self.refreshControl = [UIRefreshControl new];
 	[self.refreshControl addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
 	self.navigationItem.titleView = [[UIImageView alloc] initWithImage:[FGIcons jet:[FGIcons rightNowColor]]];
@@ -427,7 +427,7 @@
 	[super viewDidLoad];
 	self.title = L(@"Blocked");
 	self.tableView.backgroundColor = [FGTheme background];
-	self.tableView.rowHeight = 80;
+	self.tableView.rowHeight = 96;
 	self.details = [NSMutableDictionary dictionary];
 	[FGAPI blocks:^(id json, NSInteger s, NSError *e) {
 		// {"blocking": [{profileId, blockedTime}]}, newest first.
