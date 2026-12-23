@@ -767,6 +767,20 @@
 		[self.stack addArrangedSubview:row];
 	} else [self.stack addArrangedSubview:title];
 
+	// Right under the name, the physical summary Grindr's official app also shows:
+	// Position · Height · Weight. Each is omitted if the profile does not have it.
+	NSMutableArray *stats = [NSMutableArray array];
+	NSString *pos = [FGProfileFields textOf:p[@"sexualPosition"] key:@"sexualPosition"];
+	if (pos.length) [stats addObject:L(pos)];
+	double cm = FGDbl(p[@"height"]), kg = FGDbl(p[@"weight"]) / 1000;
+	BOOL imperial = [[NSUserDefaults standardUserDefaults] boolForKey:@"fg.imperial"];
+	if (cm > 0) {
+		NSInteger inches = (NSInteger)round(cm / 2.54);
+		[stats addObject:imperial ? [NSString stringWithFormat:@"%ld'%ld\"", (long)inches / 12, (long)inches % 12] : [NSString stringWithFormat:@"%.0f cm", cm]];
+	}
+	if (kg > 0) [stats addObject:imperial ? [NSString stringWithFormat:@"%.0f lb", kg * 2.20462] : [NSString stringWithFormat:@"%.0f kg", kg]];
+	if (stats.count) [self.stack addArrangedSubview:[self line:[stats componentsJoinedByString:@" · "] size:14 color:[FGTheme muted]]];
+
 	NSMutableArray *meta = [NSMutableArray array];
 	if ([FGUtil isOnline:p[@"onlineUntil"]]) [meta addObject:L(@"Online")];
 	else {

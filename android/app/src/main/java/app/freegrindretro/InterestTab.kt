@@ -108,7 +108,7 @@ class InterestTab(act: MainActivity) : Tab(act) {
 			row.setBackgroundColor(T.surface)
 			row.setPadding(ctx.dp(14), ctx.dp(10), ctx.dp(14), ctx.dp(10))
 			photo.clipRounded(ctx.dp(8).toFloat(), T.surface2)
-			row.addView(photo, LinearLayout.LayoutParams(ctx.dp(72), ctx.dp(72)))   // a third larger, as on the iPhone
+			row.addView(photo, LinearLayout.LayoutParams(ctx.dp(81), ctx.dp(81)))   // +13%, matches the iPhone (was 72 after the earlier "a third larger" bump)
 			val text = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(ctx.dp(12), 0, ctx.dp(8), 0) }
 			text.addView(name)
 			text.addView(what)

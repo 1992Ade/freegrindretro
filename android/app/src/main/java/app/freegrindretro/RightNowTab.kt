@@ -99,13 +99,13 @@ class RightNowTab(act: MainActivity) : Tab(act) {
 			row.setBackgroundColor(T.surface)
 			row.setPadding(ctx.dp(14), ctx.dp(10), ctx.dp(14), ctx.dp(10))
 			photo.clipRounded(ctx.dp(8).toFloat(), T.surface2)
-			row.addView(photo, LinearLayout.LayoutParams(ctx.dp(72), ctx.dp(72)))   // a third larger, as on the iPhone
+			row.addView(photo, LinearLayout.LayoutParams(ctx.dp(81), ctx.dp(81)))   // +13%, matches the iPhone
 			val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(ctx.dp(12), 0, 0, 0) }
 			col.addView(name)
 			col.addView(text)
 			col.addView(meta)
 			picture.clipRounded(ctx.dp(8).toFloat(), T.surface2)
-			col.addView(picture, LinearLayout.LayoutParams(ctx.dp(140), ctx.dp(140)).apply { topMargin = ctx.dp(6) })
+			col.addView(picture, LinearLayout.LayoutParams(ctx.dp(158), ctx.dp(158)).apply { topMargin = ctx.dp(6) })   // +13%
 			row.addView(col, LinearLayout.LayoutParams(0, WRAP, 1f))
 		}
 	}

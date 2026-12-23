@@ -211,6 +211,17 @@ class ProfileActivity : Screen() {
 			nameRow.addView(noteBtn, LinearLayout.LayoutParams(WRAP, WRAP).apply { leftMargin = dp(8) })
 		}
 		info.addView(nameRow, LinearLayout.LayoutParams(MATCH, WRAP))
+		// Right under the name, the physical summary Grindr's official app also
+		// shows: Position · Height · Weight. Each is omitted if the profile has
+		// no value for it. Mirrors the summary line added to FGBrowse on iOS.
+		val stats = ArrayList<String>()
+		Fields.text(p, "sexualPosition").takeIf { it.isNotEmpty() }?.let { stats.add(it) }
+		val imperial = Prefs.p.getBoolean("fg.imperial", false)
+		val cm = p.num("height")
+		val kg = p.num("weight") / 1000
+		if (cm > 0) stats.add(if (imperial) { val inches = Math.round(cm / 2.54).toInt(); "${inches / 12}'${inches % 12}\"" } else "%.0f cm".format(cm))
+		if (kg > 0) stats.add(if (imperial) "%.0f lb".format(kg * 2.20462) else "%.0f kg".format(kg))
+		if (stats.isNotEmpty()) info.addView(label(stats.joinToString(" · "), 14f, T.muted).apply { setPadding(0, dp(4), 0, 0) })
 		val facts = ArrayList<String>()
 		val seen = maxOf(p.num("seen"), p.num("lastOnline"))
 		if (People.isOnline(p)) facts.add(L("Online")) else if (seen > 0) facts.add(Lf("Seen %@ ago", People.ago(seen)))

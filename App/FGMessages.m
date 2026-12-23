@@ -1130,7 +1130,7 @@ static BOOL FGWithin(id value, id low, id high) {
 		_owner = [UIImageView new];
 		_owner.contentMode = UIViewContentModeScaleAspectFill;
 		_owner.clipsToBounds = YES;
-		_owner.layer.cornerRadius = 6;
+		_owner.layer.cornerRadius = 10;   // was 6 (owner was 34×34); now 60×60, see layoutSubviews
 		_owner.layer.borderWidth = 2;
 		_owner.layer.borderColor = [UIColor whiteColor].CGColor;
 		_owner.backgroundColor = [FGTheme border];
@@ -1163,7 +1163,7 @@ static BOOL FGWithin(id value, id low, id high) {
 	[CATransaction setDisableActions:YES];
 	self.shade.frame = CGRectMake(0, h * 0.5, w, h * 0.5);
 	[CATransaction commit];
-	self.owner.frame = CGRectMake(6, 6, 34, 34);
+	self.owner.frame = CGRectMake(6, 6, 60, 60);   // +75%, was 34×34: too small to recognise in a shared album tile
 	self.info.frame = CGRectMake(6, h - 18, w - 12, 14);
 	self.name.frame = CGRectMake(6, h - 34, w - 12, 16);
 	CGFloat fw = MIN(w - 50, [self.flag sizeThatFits:CGSizeMake(200, 16)].width + 12);

@@ -167,7 +167,7 @@ NSString *FGLocalized(NSString *key) {
 // Same size for every picture, whatever the photo's shape.
 - (void)layoutSubviews {
 	[super layoutSubviews];
-	CGFloat w = self.contentView.bounds.size.width, h = self.contentView.bounds.size.height, side = 72, x = 12;   // 56 → 72: photos a third larger
+	CGFloat w = self.contentView.bounds.size.width, h = self.contentView.bounds.size.height, side = 81, x = 12;   // 56 → 72 (a third larger) → 81 (+13%): photos in Messages, Interest, Right Now
 	CGFloat top = MIN((h - side) / 2, 12);
 	self.picture.frame = CGRectMake(x, top, side, side);
 	self.online.frame = CGRectMake(x + side - 10, top + side - 10, 14, 14);

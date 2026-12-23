@@ -716,7 +716,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 			row.addView(check, LinearLayout.LayoutParams(ctx.dp(24), ctx.dp(24)).apply { rightMargin = ctx.dp(10) })
 			val pic = FrameLayout(ctx)
 			photo.clipRounded(ctx.dp(6).toFloat(), T.surface2)
-			pic.addView(photo, FrameLayout.LayoutParams(ctx.dp(70), ctx.dp(70)))   // a third larger, as on the iPhone
+			pic.addView(photo, FrameLayout.LayoutParams(ctx.dp(79), ctx.dp(79)))   // +13%, matches the iPhone
 			star.setImageDrawable(ctx.icon("star-on", T.star))
 			pic.addView(star, FrameLayout.LayoutParams(ctx.dp(15), ctx.dp(15)).apply { setMargins(ctx.dp(2), ctx.dp(2), 0, 0) })
 			row.addView(pic)
