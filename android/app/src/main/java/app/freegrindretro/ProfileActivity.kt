@@ -21,6 +21,9 @@ class ProfileActivity : Screen() {
 	private lateinit var star: ImageView
 	private var favorite = false
 	private var name = ""
+	private val tapViews = ArrayList<View>()
+	private var rightNowPost: JSONObject? = null
+	private var lastProfile: JSONObject? = null
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
@@ -60,12 +63,16 @@ class ProfileActivity : Screen() {
 		val kinds = listOf(L("Friendly"), L("Hot"), L("Looking"))
 		for ((i, emoji) in listOf("👋", "🔥", "😈").withIndex()) {
 			if (i > 0) pill.addView(View(this).apply { setBackgroundColor(T.border) }, LinearLayout.LayoutParams(1, dp(24)))
-			pill.addView(label(emoji, 22f).apply {
+			val b = label(emoji, 22f).apply {
 				gravity = Gravity.CENTER
 				contentDescription = "${L("Tap")} : ${kinds[i]}"
 				setOnClickListener { v -> sendTap(i, v) }
-			}, LinearLayout.LayoutParams(0, MATCH, 1f))
+			}
+			tapViews.add(b)
+			pill.addView(b, LinearLayout.LayoutParams(0, MATCH, 1f))
 		}
+		paintTaps()
+		SentTaps.refresh { paintTaps() }
 		row.addView(pill, LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(10); rightMargin = dp(10) })
 		row.addView(ImageView(this).apply {
 			setImageDrawable(icon("send", T.accentFillText))
@@ -77,14 +84,63 @@ class ProfileActivity : Screen() {
 		return row
 	}
 
+	/** The tap I sent stays lit until Grindr lets me tap again (24 hours), as in Grindr. */
+	private fun paintTaps() {
+		val sent = SentTaps.typeTo(id)
+		for ((i, v) in tapViews.withIndex()) {
+			val lit = sent == i
+			v.background = if (lit) rounded((T.accent and 0x00ffffff) or 0x59000000, dp(24).toFloat()) else null
+			v.alpha = if (sent < 0 || lit) 1f else 0.4f
+			v.isSelected = lit
+		}
+	}
+
+	/** Grindr answers 425 while the last tap is less than 24 hours old: say when, no error. */
+	private fun explainTapWait(): Boolean {
+		val until = SentTaps.expiryTo(id) ?: return false
+		val today = android.text.format.DateUtils.isToday(until)
+		val flags = android.text.format.DateUtils.FORMAT_SHOW_TIME or (if (today) 0 else android.text.format.DateUtils.FORMAT_SHOW_DATE)
+		val whenText = android.text.format.DateUtils.formatDateTime(this, until, flags)
+		android.app.AlertDialog.Builder(this).setTitle(L("Tap already sent"))
+			.setMessage(Lf("Grindr allows one tap per person every 24 hours. You can tap again from %@.", whenText))
+			.setPositiveButton(L("OK"), null).show()
+		return true
+	}
+
 	/** One of the three taps, sent at once as in Grindr. */
 	private fun sendTap(type: Int, v: View) {
+		if (explainTapWait()) return
 		v.isEnabled = false
 		Net.req("POST", "/v2/taps/add", mapOf("recipientId" to (id.toLongOrNull() ?: 0L), "tapType" to type)) { r ->
 			v.isEnabled = true
-			if (r.error != null) toast(L("Tap failed") + " (${r.error})")
-			else toast(if (r.json.flag("isMutual")) L("It's mutual!") else L("Tap sent"))
+			if (r.status == 425) {
+				// Sent from elsewhere (Grindr, another device): light it now, then ask Grindr which one.
+				SentTaps.sent(type, id)
+				paintTaps()
+				SentTaps.refresh { paintTaps() }
+				explainTapWait()
+				return@req
+			}
+			if (r.error != null) { toast(L("Tap failed") + " (${r.error})"); return@req }
+			SentTaps.sent(type, id)
+			paintTaps()
+			toast(if (r.json.flag("isMutual")) L("It's mutual!") else L("Tap sent"))
 		}
+	}
+
+	/** The Right Now post on the profile: its text, whether they can host, how long ago. */
+	private fun rightNowCard(post: JSONObject): View {
+		val card = LinearLayout(this).apply {
+			orientation = LinearLayout.VERTICAL
+			setPadding(dp(12), dp(10), dp(12), dp(10))
+			background = rounded(T.surface2, dp(12).toFloat(), dp(1), T.accent)
+		}
+		val meta = arrayListOf(L("Right Now"))
+		if (post.flag("hosting")) meta.add(L("Can host"))
+		People.ago(post.num("posted")).takeIf { it.isNotEmpty() }?.let { meta.add(it) }
+		card.addView(label(meta.joinToString(" · "), 13f, T.accent, true))
+		post.str("text").takeIf { it.isNotEmpty() }?.let { card.addView(label(it, 15f, T.text).apply { setPadding(0, dp(4), 0, 0) }) }
+		return card
 	}
 
 	private fun load() {
@@ -96,7 +152,14 @@ class ProfileActivity : Screen() {
 			}
 			People.learn(p)
 			if (id != App.me) Net.req("POST", "/v5/views/$id", mapOf("source" to "UNKNOWN", "foundVia" to JSONObject.NULL))
+			lastProfile = p
 			show(p)
+		}
+		// Their Right Now post: {post: {...}}, 404 when there is none.
+		if (id != App.me) Net.req("GET", "/v3/rightnow/profiles/$id") { r ->
+			val post = (r.json as? JSONObject)?.optJSONObject("post")?.takeIf { !it.optBoolean("hidden") } ?: return@req
+			rightNowPost = post
+			lastProfile?.let { show(it) }
 		}
 	}
 
@@ -128,6 +191,7 @@ class ProfileActivity : Screen() {
 		if (People.rightNowIn(p) == true) facts.add(L("Right Now active"))
 		if (p.flag("isNew")) facts.add(L("Joined recently"))
 		if (facts.isNotEmpty()) info.addView(label(facts.joinToString(" · "), 14f, T.muted).apply { setPadding(0, dp(4), 0, 0) })
+		rightNowPost?.let { info.addView(rightNowCard(it), LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) }) }
 		val about = p.str("aboutMe")
 		if (about.isNotEmpty()) info.addView(label(about, 15f, T.text).apply { setPadding(0, dp(12), 0, 0) })
 		for ((field, value) in Fields.lines(p)) {

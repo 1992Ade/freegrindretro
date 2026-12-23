@@ -809,6 +809,7 @@
 "Theme and display" = "主题和显示";
 "Tap already sent" = "Tap 已发送";
 "Grindr allows one tap per person every 24 hours. You can tap again from %@." = "Grindr 每 24 小时只允许向同一人发送一次 Tap。%@ 起可以再次发送。";
+"Apple refused the sign-in." = "Apple 拒绝了登录。";
 "%ld ticked conversation(s) got a new message and were unticked" = "%ld 个已勾选的对话收到新消息，已取消勾选";
 "%ld conversation(s) with a new message" = "%ld 个对话有新消息";
 "%ld new conversation(s)" = "%ld 个新对话";

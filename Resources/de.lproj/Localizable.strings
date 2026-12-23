@@ -809,6 +809,7 @@
 "Theme and display" = "Design und Anzeige";
 "Tap already sent" = "Tap bereits gesendet";
 "Grindr allows one tap per person every 24 hours. You can tap again from %@." = "Grindr erlaubt einen Tap pro Person alle 24 Stunden. Du kannst ab %@ wieder tappen.";
+"Apple refused the sign-in." = "Apple hat die Anmeldung abgelehnt.";
 "%ld ticked conversation(s) got a new message and were unticked" = "%ld markierte Unterhaltung(en) haben eine neue Nachricht erhalten und wurden abgewählt";
 "%ld conversation(s) with a new message" = "%ld Unterhaltung(en) mit neuer Nachricht";
 "%ld new conversation(s)" = "%ld neue Unterhaltung(en)";

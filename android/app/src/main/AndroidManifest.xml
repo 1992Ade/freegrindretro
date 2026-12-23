@@ -39,6 +39,7 @@
 		<activity android:name=".ChatActivity" android:windowSoftInputMode="adjustResize" />
 		<activity android:name=".TransferActivity" />
 		<!-- Google and Facebook come back to the app's addresses. -->
+		<activity android:name=".AppleSignInActivity" android:exported="false" />
 		<activity android:name=".AuthReturnActivity" android:exported="true" android:launchMode="singleTask" android:theme="@android:style/Theme.Translucent.NoTitleBar">
 			<intent-filter>
 				<action android:name="android.intent.action.VIEW" />

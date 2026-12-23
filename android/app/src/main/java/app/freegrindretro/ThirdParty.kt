@@ -102,3 +102,68 @@ class AuthReturnActivity : Activity() {
 		finish()
 	}
 }
+
+/** Apple: Grindr Web's "Sign in with Apple" in a page inside the app, as on the iPhone
+ *  (FGWebAuthViewController). The code comes back in the fragment of
+ *  web.grindr.com/apple-login, which is caught before it loads. */
+class AppleSignInActivity : Activity() {
+	companion object {
+		var done: ((String?, String?) -> Unit)? = null
+	}
+
+	private val state = run {
+		val b = ByteArray(24); SecureRandom().nextBytes(b)
+		Base64.encodeToString(b, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+	}
+	private var finished = false
+
+	@android.annotation.SuppressLint("SetJavaScriptEnabled")
+	override fun onCreate(savedInstanceState: Bundle?) {
+		super.onCreate(savedInstanceState)
+		val web = android.webkit.WebView(this)
+		web.settings.javaScriptEnabled = true
+		web.settings.domStorageEnabled = true
+		android.webkit.CookieManager.getInstance().removeAllCookies(null)   // a fresh page each time, as on the iPhone
+		web.webViewClient = object : android.webkit.WebViewClient() {
+			@Deprecated("Still the one called before Android 7")
+			override fun shouldOverrideUrlLoading(view: android.webkit.WebView, url: String) = caught(Uri.parse(url))
+			override fun shouldOverrideUrlLoading(view: android.webkit.WebView, request: android.webkit.WebResourceRequest) = caught(request.url)
+			override fun onPageStarted(view: android.webkit.WebView, url: String, favicon: android.graphics.Bitmap?) { caught(Uri.parse(url)) }
+		}
+		setContentView(web)
+		title = L("Sign in with Apple")
+		val address = "https://appleid.apple.com/auth/authorize?" + listOf(
+			"client_id" to "com.grindrguy.grindrx.signin", "redirect_uri" to "https://web.grindr.com/apple-login",
+			"response_type" to "code", "response_mode" to "fragment", "state" to state
+		).joinToString("&") { "${it.first}=${URLEncoder.encode(it.second, "UTF-8")}" }
+		web.loadUrl(address)
+	}
+
+	private fun caught(uri: Uri): Boolean {
+		if (uri.host != "web.grindr.com" || uri.path != "/apple-login") return false
+		val f = HashMap<String, String>()
+		for (kv in (uri.encodedFragment ?: uri.encodedQuery ?: "").split("&")) {
+			val i = kv.indexOf('=')
+			if (i > 0) f[Uri.decode(kv.substring(0, i))] = Uri.decode(kv.substring(i + 1))
+		}
+		when {
+			f["error"] == "user_cancelled_authorize" -> finish(null, null)
+			f["code"] != null && f["state"] == state -> finish(f["code"], null)
+			else -> finish(null, L("Apple refused the sign-in."))
+		}
+		return true
+	}
+
+	private fun finish(code: String?, error: String?) {
+		if (finished) return
+		finished = true
+		val d = done
+		done = null
+		d?.invoke(code, error)
+		finish()
+	}
+
+	@Deprecated("Back closes the page: cancelled")
+	override fun onBackPressed() { finish(null, null) }
+	override fun onDestroy() { if (!finished) { finished = true; done?.invoke(null, null); done = null }; super.onDestroy() }
+}

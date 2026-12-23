@@ -115,3 +115,79 @@ object Fields {
 		return out
 	}
 }
+
+/** Taps I sent. Grindr allows one tap per person every 24 hours and answers 425
+ *  before that; until then the tap stays lit, as in Grindr (FGSentTaps on iOS). */
+object SentTaps {
+	private const val LIFETIME = 24 * 3600 * 1000L
+	private const val KEY = "fg.taps.sent"
+
+	/** profileId → (type, sent at in ms), kept so a tap stays lit after a restart. */
+	private val store: HashMap<String, Pair<Int, Long>> by lazy {
+		val m = HashMap<String, Pair<Int, Long>>()
+		(Json.parse(Prefs.p.getString(KEY, "")) as? JSONObject)?.let { o ->
+			for (k in o.keys()) o.optJSONArray(k)?.let { m[k] = it.optInt(0) to it.optLong(1) }
+		}
+		m
+	}
+
+	private fun save() {
+		val now = System.currentTimeMillis()
+		store.entries.removeAll { it.value.second + LIFETIME <= now }
+		val o = JSONObject()
+		for ((k, v) in store) o.put(k, org.json.JSONArray().put(v.first).put(v.second))
+		Prefs.p.edit().putString(KEY, o.toString()).apply()
+	}
+
+	/** Grindr gives milliseconds; seconds or a date text are read too. */
+	private fun time(v: Any?): Long = when (v) {
+		is Number -> v.toDouble().let { if (it > 1e11) it.toLong() else (it * 1000).toLong() }
+		is String -> v.toDoubleOrNull()?.let { time(it) } ?: iso(v)
+		else -> 0L
+	}
+
+	/** "2026-12-23T09:48:19.123Z" without java.time (Android 5 has none). */
+	private fun iso(v: String): Long {
+		for (f in listOf("yyyy-MM-dd'T'HH:mm:ss.SSSX", "yyyy-MM-dd'T'HH:mm:ssX", "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'")) {
+			try {
+				val d = java.text.SimpleDateFormat(f, java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+				return d.parse(v)?.time ?: continue
+			} catch (e: Exception) {}
+		}
+		return 0L
+	}
+
+	/** GET /v1/interactions/taps/sent: [{senderId, receiverId, tapType, sentOn, readOn, deleted}]. */
+	fun refresh(done: (() -> Unit)? = null) {
+		Net.req("GET", "/v1/interactions/taps/sent") { r ->
+			if (r.error != null) return@req
+			val list = r.json as? org.json.JSONArray ?: (r.json as? JSONObject)?.let { it.optJSONArray("taps") ?: it.optJSONArray("items") } ?: return@req
+			val now = System.currentTimeMillis()
+			store.clear()
+			for (i in 0 until list.length()) {
+				val t = list.optJSONObject(i) ?: continue
+				if (t.optBoolean("deleted")) continue
+				val to = t.opt("receiverId")?.toString().orEmpty()
+				val at = time(t.opt("sentOn"))
+				if (to.isEmpty() || at + LIFETIME <= now) continue
+				if ((store[to]?.second ?: 0L) >= at) continue   // keep the latest
+				store[to] = t.optInt("tapType") to at
+			}
+			save()
+			done?.invoke()
+		}
+	}
+
+	private fun running(id: String) = store[id]?.takeIf { it.second + LIFETIME > System.currentTimeMillis() }
+	fun typeTo(id: String): Int = running(id)?.first ?: -1
+	fun expiryTo(id: String): Long? = running(id)?.let { it.second + LIFETIME }
+	fun sent(type: Int, id: String) {
+		if (id.isEmpty()) return
+		store[id] = type to System.currentTimeMillis()
+		save()
+	}
+	fun forget() {
+		store.clear()
+		Prefs.p.edit().remove(KEY).apply()
+	}
+}
