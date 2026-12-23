@@ -826,3 +826,7 @@
 "Email and password" = "邮箱和密码";
 "Grindr account" = "Grindr 账户";
 "Known from the sign-in on this device (or the device that showed the QR code); Grindr does not send it back." = "来自本设备（或显示二维码的设备）上的登录；Grindr 不会返回此信息。";
+"Profile and views" = "资料与浏览";
+"Content" = "内容";
+"This device" = "本设备";
+"Kept on this device." = "保存在本设备上。";

@@ -826,3 +826,7 @@
 "Email and password" = "Эл. почта и пароль";
 "Grindr account" = "Аккаунт Grindr";
 "Known from the sign-in on this device (or the device that showed the QR code); Grindr does not send it back." = "Известно по входу на этом устройстве (или на том, что показало QR-код); Grindr его не возвращает.";
+"Profile and views" = "Профиль и просмотры";
+"Content" = "Содержимое";
+"This device" = "Это устройство";
+"Kept on this device." = "Хранится на этом устройстве.";

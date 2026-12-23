@@ -145,15 +145,23 @@ class MeTab(act: MainActivity) : Tab(act) {
 	/** Privacy: Grindr's own privacy settings, then blocked and hidden profiles (like the iPhone). */
 	private fun privacy() {
 		heading(L("Privacy"))
-		// Privacy: Grindr's own settings for the account, as in its app (GET/PUT /v3/me/prefs/settings).
-		section(L("Grindr account"))
 		val s = privacy
-		if (s == null) { loadPrivacy(); row(L("Loading…"), "") {} }
-		else for ((key, title, detail) in privacyRows) {
-			if (s.opt(key) !is Boolean) continue
-			switchRow(L(title), if (detail.isEmpty()) "" else L(detail), s.optBoolean(key)) { on ->
-				Net.req("PUT", "/v3/me/prefs/settings", mapOf("settings" to mapOf(key to on))) { r ->
-					if (r.error != null) { act.toast(L("Not saved") + " (${r.error})"); rebuild() } else s.put(key, on)
+		val me = myProfile
+		if (s == null || me == null) { loadPrivacy(); row(L("Loading…"), "") {} }
+		else {
+			// Grouped by subject, as on the iPhone. "Show my distance" is a field of my profile
+			// (PATCH /v4/me/profile); the others are Grindr's settings (PUT /v3/me/prefs/settings).
+			for (group in listOf("Location", "Profile and views", "Content")) {
+				val rows = privacyRows.filter { it.group == group && (if (it.profile) me else s).opt(it.key) is Boolean }
+				if (rows.isEmpty()) continue
+				section(L(group))
+				for (r in rows) {
+					val holder = if (r.profile) me else s
+					switchRow(L(r.title), if (r.detail.isEmpty()) "" else L(r.detail), holder.optBoolean(r.key)) { on ->
+						val done: (Net.Res) -> Unit = { res -> if (res.error != null) { act.toast(L("Not saved") + " (${res.error})"); rebuild() } else holder.put(r.key, on) }
+						if (r.profile) Net.req("PATCH", "/v4/me/profile", mapOf(r.key to on), done = done)
+						else Net.req("PUT", "/v3/me/prefs/settings", mapOf("settings" to mapOf(r.key to on)), done = done)
+					}
 				}
 			}
 		}
@@ -188,21 +196,29 @@ class MeTab(act: MainActivity) : Tab(act) {
 	}
 
 	private var privacy: JSONObject? = null
+	private var myProfile: JSONObject? = null
+	private class PrivacyRow(val key: String, val title: String, val detail: String, val group: String, val profile: Boolean = false)
 	private val privacyRows = listOf(
-		Triple("incognito", "Incognito", "Hide your profile from the grid"),
-		Triple("locationSearchOptOut", "Hide from location search", "Not shown to people exploring your area"),
-		Triple("hideViewedMe", "Hide my views", "Others don't see you in Viewed Me"),
-		Triple("approximateDistance", "Approximate distance", "Show a rounded distance"),
-		Triple("showOnMap", "Show me on the map", ""),
-		Triple("viewRightNowNsfw", "Show NSFW in Right Now", ""),
-		Triple("showNudity", "Show nudity", ""))
+		PrivacyRow("showDistance", "Show my distance", "", "Location", true),
+		PrivacyRow("approximateDistance", "Approximate distance", "Show a rounded distance", "Location"),
+		PrivacyRow("showOnMap", "Show me on the map", "", "Location"),
+		PrivacyRow("locationSearchOptOut", "Hide from location search", "Not shown to people exploring your area", "Location"),
+		PrivacyRow("incognito", "Incognito", "Hide your profile from the grid", "Profile and views"),
+		PrivacyRow("hideViewedMe", "Hide my views", "Others don't see you in Viewed Me", "Profile and views"),
+		PrivacyRow("viewRightNowNsfw", "Show NSFW in Right Now", "", "Content"),
+		PrivacyRow("showNudity", "Show nudity", "", "Content"))
 
 	private fun loadPrivacy() {
 		Net.req("GET", "/v3/me/prefs/settings") { r ->
 			// GET gives the preferences at the top level ({incognito, …}); PUT takes them under "settings".
 			val o = r.json as? JSONObject ?: return@req
 			privacy = o.optJSONObject("settings") ?: o
-			if (menu == "privacy") rebuild()
+			if (menu == "privacy" && myProfile != null) rebuild()
+		}
+		Net.req("GET", "/v7/profiles/${App.me}") { r ->
+			val p = r.json.objects("profiles").firstOrNull() ?: return@req
+			myProfile = JSONObject().put("showDistance", p.optBoolean("showDistance"))
+			if (menu == "privacy" && privacy != null) rebuild()
 		}
 	}
 

@@ -28,7 +28,8 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 @interface FGMeViewController ()
 @property (nonatomic, strong) NSDictionary *me;
 @property (nonatomic, copy, nullable) NSString *menu;
-@property (nonatomic, strong, nullable) NSMutableDictionary *grindrSettings;   // /v3/me/prefs/settings, in Display › Privacy
+@property (nonatomic, strong, nullable) NSMutableDictionary *grindrSettings;   // /v3/me/prefs/settings, in Privacy
+@property (nonatomic, strong, nullable) NSMutableDictionary *myProfile;         // showDistance, in Privacy
 @end
 
 @implementation FGMeViewController
@@ -63,8 +64,18 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 // updates and about on their own. Signing out and deleting the account are in Account. Home and travel are in Edit profile › Travel.
 - (NSArray *)sections {
 	if ([self.menu isEqualToString:@"account"]) return @[@[@"Account type", @"Email"], @[@"Change password", @"Change email"], @[@"Sign out", @"Delete my account"]];
-	if ([self.menu isEqualToString:@"privacy"])
-		return @[@[@"App lock", @"Send read receipts", @"Show when I'm typing"], self.privacyShown.count ? self.privacyShown : @[@"Loading…"], @[@"Blocked profiles", @"Hidden profiles"]];
+	if ([self.menu isEqualToString:@"privacy"]) {
+		// Grouped by subject; a Grindr setting shows once Grindr gave it.
+		NSMutableArray *groups = [NSMutableArray arrayWithObject:@[@"App lock"]];
+		for (NSString *g in @[@"Location", @"Profile and views", @"Messages", @"Content"]) {
+			NSMutableArray *rows = [NSMutableArray array];
+			for (NSArray *r in self.privacyRows) if ([r[3] isEqualToString:g] && [self privacyValue:r] != nil) [rows addObject:r[1]];
+			if (rows.count) [groups addObject:rows];
+		}
+		if (!self.grindrSettings) [groups addObject:@[@"Loading…"]];
+		[groups addObject:@[@"Blocked profiles", @"Hidden profiles"]];
+		return groups;
+	}
 	if ([self.menu isEqualToString:@"notifications"])
 		return @[@[@"Notifications", @"Real-time notifications", @"Notification sound"],
 			@[@"Sound in the app", @"Sound when sending", @"Sound when receiving", @"Call ringtone", @"Vibration in the app"]];
@@ -81,23 +92,28 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return self.sections.count; }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return [self.sections[section] count]; }
 
-// Grindr's own privacy settings, as in its app (key, title, detail); shown once Grindr gave them.
+// Privacy rows: key, title, detail, group, where it is kept: "device" (this phone),
+// "grindr" (/v3/me/prefs/settings, as in Grindr's app) or "profile" (my profile).
 - (NSArray<NSArray<NSString *> *> *)privacyRows {
 	return @[
-		@[@"incognito", @"Incognito", @"Hide your profile from the grid"],
-		@[@"locationSearchOptOut", @"Hide from location search", @"Not shown to people exploring your area"],
-		@[@"hideViewedMe", @"Hide my views", @"Others don't see you in Viewed Me"],
-		@[@"approximateDistance", @"Approximate distance", @"Show a rounded distance"],
-		@[@"showOnMap", @"Show me on the map", @""],
-		@[@"viewRightNowNsfw", @"Show NSFW in Right Now", @""],
-		@[@"showNudity", @"Show nudity", @""],
+		@[@"showDistance", @"Show my distance", @"", @"Location", @"profile"],
+		@[@"approximateDistance", @"Approximate distance", @"Show a rounded distance", @"Location", @"grindr"],
+		@[@"showOnMap", @"Show me on the map", @"", @"Location", @"grindr"],
+		@[@"locationSearchOptOut", @"Hide from location search", @"Not shown to people exploring your area", @"Location", @"grindr"],
+		@[@"incognito", @"Incognito", @"Hide your profile from the grid", @"Profile and views", @"grindr"],
+		@[@"hideViewedMe", @"Hide my views", @"Others don't see you in Viewed Me", @"Profile and views", @"grindr"],
+		@[@"fg.reads.off", @"Send read receipts", @"", @"Messages", @"device"],
+		@[@"fg.typing.off", @"Show when I'm typing", @"", @"Messages", @"device"],
+		@[@"viewRightNowNsfw", @"Show NSFW in Right Now", @"", @"Content", @"grindr"],
+		@[@"showNudity", @"Show nudity", @"", @"Content", @"grindr"],
 	];
 }
 
-- (NSArray<NSString *> *)privacyShown {
-	NSMutableArray *list = [NSMutableArray array];
-	for (NSArray *r in self.privacyRows) if ([self.grindrSettings[r[0]] isKindOfClass:[NSNumber class]]) [list addObject:r[1]];
-	return list;
+// The switch's value, nil while not known.
+- (NSNumber *)privacyValue:(NSArray *)r {
+	if ([r[4] isEqualToString:@"device"]) return @(![[NSUserDefaults standardUserDefaults] boolForKey:r[0]]);   // the key says "off"
+	id v = [r[4] isEqualToString:@"profile"] ? self.myProfile[r[0]] : self.grindrSettings[r[0]];
+	return [v isKindOfClass:[NSNumber class]] ? v : nil;
 }
 
 - (NSArray *)privacyRow:(NSString *)title {
@@ -114,18 +130,34 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		self.grindrSettings = [d mutableCopy];
 		[self.tableView reloadData];
 	}];
-}
-
-- (void)privacyToggled:(UISwitch *)sw {
-	NSString *key = sw.accessibilityIdentifier;
-	[FGAPI putSettings:@{key: @(sw.on)} completion:^(id j, NSInteger s, NSError *e) {
-		if (e) { sw.on = !sw.on; [FGUtil alert:self title:L(@"Not saved") message:e.localizedDescription]; return; }
-		self.grindrSettings[key] = @(sw.on);
+	// "Show my distance" is a field of my profile (also in Edit profile).
+	[FGAPI myProfile:^(id json, NSInteger s, NSError *e) {
+		NSDictionary *p = FGDicts([FGUtil value:json path:@"profiles"]).firstObject;
+		if (![p isKindOfClass:[NSDictionary class]]) return;
+		self.myProfile = [NSMutableDictionary dictionaryWithObject:@(FGFlag(p[@"showDistance"])) forKey:@"showDistance"];
+		[self.tableView reloadData];
 	}];
 }
 
+- (void)privacyToggled:(UISwitch *)sw {
+	NSArray *r = [self privacyRow:sw.accessibilityIdentifier];
+	NSString *key = r[0];
+	if ([r[4] isEqualToString:@"device"]) { [[NSUserDefaults standardUserDefaults] setBool:!sw.on forKey:key]; return; }
+	FGJSONBlock done = ^(id j, NSInteger s, NSError *e) {
+		if (e) { sw.on = !sw.on; [FGUtil alert:self title:L(@"Not saved") message:e.localizedDescription]; return; }
+		if ([r[4] isEqualToString:@"profile"]) self.myProfile[key] = @(sw.on); else self.grindrSettings[key] = @(sw.on);
+	};
+	if ([r[4] isEqualToString:@"profile"]) [FGAPI patchMyProfile:@{key: @(sw.on)} completion:done];
+	else [FGAPI putSettings:@{key: @(sw.on)} completion:done];
+}
+
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-	if ([self.menu isEqualToString:@"privacy"] && section == 1) return L(@"Grindr account");
+	if ([self.menu isEqualToString:@"privacy"]) {
+		NSString *first = [self.sections[section] firstObject];
+		if ([first isEqualToString:@"App lock"]) return L(@"This device");
+		NSArray *r = [self privacyRow:first];
+		return r ? L(r[3]) : nil;
+	}
 	if (self.menu) return nil;
 	if (section == 0) {
 		NSString *name = [FGUtil str:self.me[@"displayName"]];
@@ -136,7 +168,8 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
 	if ([self.menu isEqualToString:@"display"] && section == 0) return L(@"GIF search off: the button is hidden and the app never contacts GIPHY.");
-	if ([self.menu isEqualToString:@"privacy"] && section == 0) return L(@"App lock, read receipts and typing are kept on this device; the others are your Grindr account's, as in Grindr's app.");
+	if ([self.menu isEqualToString:@"privacy"] && [[self privacyRow:[self.sections[section] firstObject]][3] isEqualToString:@"Messages"])
+		return L(@"Kept on this device.");
 	if ([self.menu isEqualToString:@"account"] && section == 0) return L(@"Known from the sign-in on this device (or the device that showed the QR code); Grindr does not send it back.");
 	if ([self.menu isEqualToString:@"notifications"] && section == 0) {
 		return L(@"Notifications: Grindr only pushes to its own app. Free Grind Retro checks your inbox when iOS wakes it in the background (every 15 minutes or more) and shows a local notification.\n\nReal time keeps the app running in the background with a silent audio session, so every message is notified at once, and the inbox is also checked every minute. It uses more battery, and iOS can still close the app when memory runs low.");
@@ -190,8 +223,8 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		sub.textLabel.text = L(title);
 		sub.detailTextLabel.text = [r[2] length] ? L(r[2]) : nil;
 		UISwitch *s = [UISwitch new];
-		s.accessibilityIdentifier = r[0];
-		s.on = [self.grindrSettings[r[0]] boolValue];
+		s.accessibilityIdentifier = title;
+		s.on = [[self privacyValue:r] boolValue];
 		[s addTarget:self action:@selector(privacyToggled:) forControlEvents:UIControlEventValueChanged];
 		sub.accessoryView = s;
 		sub.selectionStyle = UITableViewCellSelectionStyleNone;
