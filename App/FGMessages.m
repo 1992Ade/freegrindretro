@@ -897,7 +897,7 @@ static BOOL FGWithin(id value, id low, id high) {
 		}];
 		done(YES);
 	}];
-	pin.backgroundColor = FGHex(0x34c759);   // green, as in iOS
+	pin.backgroundColor = [UIColor colorWithRed:0x34 / 255.0 green:0xc7 / 255.0 blue:0x59 / 255.0 alpha:1];   // green, as in iOS
 	UISwipeActionsConfiguration *c = [UISwipeActionsConfiguration configurationWithActions:@[pin]];
 	c.performsFirstActionWithFullSwipe = YES;
 	return c;
