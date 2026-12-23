@@ -59,6 +59,10 @@
 		<activity android:name=".ProfileEditActivity" />
 		<!-- Me → Location: drop a pin or search a place (osmdroid). -->
 		<activity android:name=".LocationActivity" />
+		<!-- Google sign-in: WebView with Open Grind's relay script to capture the access token. -->
+		<activity android:name=".GoogleAuthActivity" android:exported="false" />
+		<!-- Facebook sign-in: WebView loading Facebook's OAuth dialog, intercepting the redirect to web.grindr.com. -->
+		<activity android:name=".FacebookAuthActivity" android:exported="false" />
 		<activity
 			android:name=".CallActivity"
 			android:theme="@android:style/Theme.Black.NoTitleBar"

@@ -72,14 +72,36 @@ class SignInActivity : Screen() {
 	}
 
 	private fun third(provider: String) {
-		ThirdParty.start(this, provider) { tokens, error ->
-			if (tokens.isNullOrEmpty()) {
-				if (!error.isNullOrEmpty()) toast(L("Sign-in failed") + " ($error)") else toast(L("Sign-in cancelled"))
-				return@start
+		// Google and Facebook OAuth both go through dedicated in-app WebView
+		// activities that reuse Open Grind's web client flow. The old
+		// ThirdParty.kt Custom Tab path with the iOS reverse-domain scheme
+		// was rejected by both Google and Facebook on Android.
+		val activity: Class<*> = when (provider) {
+			"google" -> GoogleAuthActivity::class.java
+			"facebook" -> FacebookAuthActivity::class.java
+			else -> {
+				ThirdParty.start(this, provider) { tokens, error ->
+					if (tokens.isNullOrEmpty()) {
+						if (!error.isNullOrEmpty()) toast(L("Sign-in failed") + " ($error)") else toast(L("Sign-in cancelled"))
+						return@start
+					}
+					toast(L("Opening your account…"))
+					tryTokens(provider, tokens)
+				}
+				return
 			}
-			toast(L("Opening your account…"))
-			tryTokens(provider, tokens)
 		}
+		val callback: (String?, String?) -> Unit = { token, error ->
+			if (token.isNullOrEmpty()) {
+				if (!error.isNullOrEmpty()) toast(L("Sign-in failed") + " ($error)") else toast(L("Sign-in cancelled"))
+			} else {
+				toast(L("Opening your account…"))
+				tryTokens(provider, listOf(token))
+			}
+		}
+		if (provider == "google") GoogleAuthActivity.done = callback
+		else FacebookAuthActivity.done = callback
+		startActivity(android.content.Intent(this, activity))
 	}
 
 	/** The first token Grindr accepts (Google: access token, then ID token). */
