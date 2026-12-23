@@ -65,7 +65,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		return @[@[@"Notifications", @"Real-time notifications", @"Notification sound"],
 			@[@"Sound in the app", @"Sound when sending", @"Sound when receiving", @"Call ringtone", @"Vibration in the app"]];
 	if ([self.menu isEqualToString:@"display"])
-		return @[@[@"Theme and display", @"Language", @"App icon", @"Maps app"], @[@"App lock", @"Clear image cache", @"Journal"]];
+		return @[@[@"Theme and display", @"Language", @"App icon", @"Maps app", @"App lock"], @[@"Clear image cache", @"Journal"]];
 	return @[
 		@[@"View my profile", @"Edit profile", @"Private photos", @"My albums", @"Blocked profiles", @"Hidden profiles", @"Saved phrases"],
 		@[@"Account", @"Notifications and sounds", @"Display", @"Open on another device", @"Check for updates", @"About Free Grind Retro"],
