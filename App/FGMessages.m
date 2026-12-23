@@ -281,6 +281,7 @@
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *tickedAt;   // conversationId → lastActivityTimestamp when ticked
 @property (nonatomic, strong) UIButton *banner;
 @property (nonatomic, copy) NSString *filtersShown;   // the filters the rows were chosen with
+@property (nonatomic, strong) NSMutableSet<NSString *> *justMoved;   // went up in this update: never the anchor
 @end
 
 @implementation FGInboxViewController
@@ -598,10 +599,18 @@ static BOOL FGWithin(id value, id low, id high) {
 	// when new ones come in above it. At the very top, the new ones show.
 	UITableView *t = self.tableView;
 	CGFloat top = -t.adjustedContentInset.top;
-	NSIndexPath *first = t.indexPathsForVisibleRows.firstObject;
+	// The anchor is the first row on screen that did not just go up: the one I
+	// answered leaves for the top, the screen stays where I was.
+	NSIndexPath *first = nil;
+	for (NSIndexPath *ip in t.indexPathsForVisibleRows) {
+		if (ip.row >= (NSInteger)self.entries.count) continue;
+		if ([self.justMoved containsObject:[FGUtil str:self.entries[ip.row][@"conversationId"]]]) continue;
+		first = ip;
+		break;
+	}
 	NSString *anchor = nil;
 	CGFloat delta = 0;
-	if (first && first.row < (NSInteger)self.entries.count && t.contentOffset.y > top + 1) {
+	if (first && t.contentOffset.y > top + 1) {
 		anchor = [FGUtil str:self.entries[first.row][@"conversationId"]];
 		delta = [t rectForRowAtIndexPath:first].origin.y - t.contentOffset.y;
 	}
@@ -655,6 +664,8 @@ static BOOL FGWithin(id value, id low, id high) {
 			if (newer && !frozen) {
 				[self.all removeObjectAtIndex:i];
 				[moved addObject:d];
+				if (!self.justMoved) self.justMoved = [NSMutableSet set];
+				[self.justMoved addObject:cid];
 			} else {
 				if (fromThem) [self.pendingMoved addObject:cid];
 				self.all[i] = d;   // frozen, or read, renamed…: same place
@@ -666,6 +677,7 @@ static BOOL FGWithin(id value, id low, id high) {
 			[[FGNotifier shared] setUnreadMessages:unread];
 		}
 		[self refilter];
+		if (!asked.count) [self.justMoved removeAllObjects];
 		// With a filter asked to Grindr, a row can stop matching (answered: no longer
 		// unread) and so be missing from the answer: the plain first page updates it in place.
 		if (asked.count) [FGAPI inboxPage:1 filters:nil completion:^(id json2, NSInteger s2, NSError *e2) {
@@ -682,9 +694,12 @@ static BOOL FGWithin(id value, id low, id high) {
 				if (FGDbl(d[@"lastActivityTimestamp"]) > FGDbl(self.all[i][@"lastActivityTimestamp"]) && !self.frozen) {
 					[self.all removeObjectAtIndex:i];   // answered: up in the same list
 					[self.all insertObject:d atIndex:0];
+					if (!self.justMoved) self.justMoved = [NSMutableSet set];
+					[self.justMoved addObject:cid];
 				} else self.all[i] = d;
 			}
 			if (any) [self refilter];
+			[self.justMoved removeAllObjects];
 		}];
 	}];
 }

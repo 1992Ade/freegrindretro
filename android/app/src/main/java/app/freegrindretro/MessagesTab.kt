@@ -60,6 +60,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 	}
 	private val applyLater = Runnable { applyPending() }
 	private var filtersShown = ""                             // the filters the rows were chosen with
+	private val justMoved = HashSet<String>()                 // went up in this update: never the anchor
 	override val view: View
 	private val live: (String, JSONObject) -> Unit = { type, _ ->
 		if (type.startsWith("chat.v1.message") || type.startsWith("chat.v1.conversation")) {
@@ -320,9 +321,14 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 		}
 		if (selecting) return   // rows must not move under the selection
 		val lm = list.layoutManager as LinearLayoutManager
-		val first = lm.findFirstVisibleItemPosition()
-		val anchor = if (first > 0 || (first == 0 && (list.getChildAt(0)?.top ?: 0) < 0)) entries.getOrNull(first)?.str("conversationId") else null
-		val offset = list.getChildAt(0)?.top ?: 0
+		// The anchor is the first row on screen that did not just go up: the one I
+		// answered leaves for the top, the screen stays where I was.
+		val top = lm.findFirstVisibleItemPosition()
+		val scrolled = top > 0 || (top == 0 && (list.getChildAt(0)?.top ?: 0) < 0)
+		var first = top
+		while (first >= 0 && first <= lm.findLastVisibleItemPosition() && entries.getOrNull(first)?.str("conversationId") in justMoved) first++
+		val anchor = if (scrolled && first >= 0) entries.getOrNull(first)?.str("conversationId") else null
+		val offset = lm.findViewByPosition(first)?.top ?: 0
 		entries.clear()
 		entries.addAll(kept)
 		list.adapter?.notifyDataSetChanged()
@@ -426,11 +432,12 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 					// Ticked, then a message came: unticked, so that it cannot be deleted unseen.
 					tickedAt.remove(cid); picked.remove(cid); untickedByArrival++; showPicked()
 				}
-				if (newer && !frozen) { all.removeAt(i); moved.add(d) }
+				if (newer && !frozen) { all.removeAt(i); moved.add(d); justMoved.add(cid) }
 				else { if (fromThem) pendingMoved.add(cid); all[i] = d }   // frozen, or read, renamed…: same place
 			}
 			all.addAll(0, moved)
 			refilter()
+			if (asked == null) justMoved.clear()
 			// With a filter asked to Grindr, a row can stop matching (answered: no longer
 			// unread) and so be missing from the answer: the plain first page updates it in place.
 			if (asked != null) Net.req("POST", "/v4/inbox?page=1", null) { r2 ->
@@ -442,10 +449,11 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 					if (i < 0 || d.num("lastActivityTimestamp") < all[i].num("lastActivityTimestamp")) continue
 					if (d.toString() == all[i].toString()) continue
 					any = true
-					if (d.num("lastActivityTimestamp") > all[i].num("lastActivityTimestamp") && !frozen()) { all.removeAt(i); all.add(0, d) }   // answered: up in the same list
+					if (d.num("lastActivityTimestamp") > all[i].num("lastActivityTimestamp") && !frozen()) { all.removeAt(i); all.add(0, d); justMoved.add(d.str("conversationId")) }   // answered: up in the same list
 					else all[i] = d
 				}
 				if (any) refilter()
+				justMoved.clear()
 			}
 		}
 	}
