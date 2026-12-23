@@ -46,18 +46,18 @@ If the app can't sign in at all, see [Signing in](#signing-in-what-works-decembe
 
 | Area | What works |
 |---|---|
-| Sign-in | Email and password (and forgotten password), Google, Apple, Facebook, or **from another Free Grind Retro app** already signed in (QR code) |
+| Sign-in | Email and password (and forgotten password), Google, Apple, Facebook, or **from another Free Grind Retro app** already signed in (QR code, which also brings the theme and the saved phrases, see below) |
 | Explorer | Nearby grid with distance and last connection on each tile, location on a map (drop a pin, or use GPS; saved places), filters, 3–5 columns. One tap opens the profile, two taps the conversation, the arrow goes back to the top |
 | Terminal | Open Grind's command center: `#ID` profile, `?filters`, `/screen`, `@geohash` |
-| Profiles | Photos, details, distance, tap, favorite, private note on favorites (kept by Grindr), ID to copy, block, hide, report |
+| Profiles | Photos, details, distance, taps (the one you sent stays lit for 24 hours, as in Grindr), favorite, private note on favorites (kept by Grindr), their Right Now post, ID to copy, block, hide, report |
 | **Shared albums** | Albums a profile shared with you, on their profile and in a grid in Messages, with the time left and shortcuts to the profile and the conversation |
 | **Photo saving** | Save public profile photos and ordinary chat photos to Photos (Free Grind feature) |
-| Messages | Icon filters (unread, favorites, online, Right Now, distance, position, read by the other person); pin, mute, mark as read, delete several at once. The first button opens every filter of the Explorer (age, body, tribes…), applied by the app |
+| Messages | Icon filters (unread, favorites, online, Right Now, distance, position, read by the other person) and **oldest first**; pin, mute, mark as read, delete several at once; swipe left to delete, right to pin. **The list keeps your place**: scrolled down or while selecting, rows don't move and a banner counts what arrived (tap it to put the list in order); with a filter, an updated conversation goes up in the same list without moving the screen. A conversation that gets a message after you ticked it is unticked, so nothing new is deleted unseen. The first button opens every filter of the Explorer (age, body, tribes…), applied by the app |
 | Conversation | Text, up to 10 photos at once, view-once photos, voice messages (recorded and played in the app), swipe from one received photo to the next, **video calls**, GIF (GIPHY), gaymoji, album sharing with a duration, location (opened in Google Maps, Apple Maps, Waze or the app's own map, chosen in *Me*), saved phrases; replies with quote, reactions, translation, read receipts, typing status, unsend. A received view-once photo can be seen again until the conversation is closed |
-| Interest | Taps received, viewers |
+| Interest | Taps received, viewers (updated as soon as someone views you) |
 | Right Now | Feed with sort, age, position and hosting filters; activate Right Now in one tap, or with a text and a photo |
 | My profile | Every section of the official editor: name, text, tags, stats, tribes, expectations, identity, health, social networks, trips |
-| Me | Photos, albums, account and privacy settings, change password or email, delete the account, blocked and hidden lists, app lock, language, 24 app icons, home and travel status (the plane shown when you are away) |
+| Me | My profile, photos, albums, saved phrases; **Settings** in four menus: *App* (theme, language, units, grid columns, 24 app icons, maps app, GIF; cache and journal), *Account* (sign-in type and e-mail, change password or e-mail, sign out, delete the account), *Privacy* (app lock with Touch ID, Face ID or the passcode; location, profile and views, messages and content settings, Grindr's included; blocked and hidden lists), *Notifications and sounds*. Home and travel status are in Edit profile › Travel |
 | Notifications | Real time or periodic (see below) |
 
 Not saved on purpose: view-once photos and the content of albums other people share with you stay in the app, as their senders intended.
@@ -81,6 +81,16 @@ The sound is iOS's, Free Grind's or none (**Me → Notification sound**). Muted 
 - **Google** on iOS 12 to 13.3 uses iOS's own sign-in window, like the official app.
 - **Facebook** on iOS 12: with the default browser, Facebook stops the sign-in after the password, probably on a reCAPTCHA that iOS 12's WebKit can't run. To try: in the bar at the bottom of the Facebook page, **Browser version** lets you present the page as a recent Safari, Chrome or Firefox; it seems to get further. **Careful:** Meta can see this as unusual and flag the account (security check, confirmation by email or SMS, temporary lock). Try one version at a time, don't insist after a refusal, and go back to *This iPhone (default)* if Facebook asks for a check. If it doesn't work, **use the QR code** below.
 - **Apple** on iOS 12: not possible. Signing in with Touch ID came with iOS 13, and Apple's web page no longer works in iOS 12's WebKit.
+
+### The QR code: one app to another
+
+*Me → Open on another device* shows a QR code; the other Free Grind Retro app (iPhone or Android) reads it from its sign-in screen. Besides the account, it brings:
+
+- **the theme** (dark, light or automatic, and your colours);
+- **the saved phrases**: the device that scans adds the other one's phrases to its own. Grindr keeps saved phrases on the account for its subscribers only, so the code is the way to pass them; scan once in each direction to have the same phrases on both;
+- how the account signs in (e-mail, Google, Apple or Facebook) and its e-mail, shown in *Me → Account*.
+
+The code is valid 3 minutes.
 
 ### If your account can't sign in on the old phone
 

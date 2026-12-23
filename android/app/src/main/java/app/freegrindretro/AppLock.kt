@@ -54,11 +54,26 @@ object AppLock {
 class LockActivity : Activity() {
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
+		// Android 10 and later: the system's biometric sheet, which takes the face too where the
+		// phone offers it to apps, with the PIN, pattern or password as the way round.
+		if (android.os.Build.VERSION.SDK_INT >= 29) { biometric(); return }
 		val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
 		@Suppress("DEPRECATION")
 		val ask = km.createConfirmDeviceCredentialIntent("Free Grind Retro", L("Unlock to open the app"))
 		if (ask == null) { AppLock.unlocked(); finish(); return }   // no screen lock on the phone any more
 		@Suppress("DEPRECATION") startActivityForResult(ask, 1)
+	}
+
+	@android.annotation.TargetApi(29)
+	private fun biometric() {
+		val b = android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle("Free Grind Retro").setSubtitle(L("Unlock to open the app"))
+		if (android.os.Build.VERSION.SDK_INT >= 30) b.setAllowedAuthenticators(
+			android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+		else @Suppress("DEPRECATION") b.setDeviceCredentialAllowed(true)
+		b.build().authenticate(android.os.CancellationSignal(), mainExecutor, object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+			override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult) { AppLock.unlocked(); finish() }
+			override fun onAuthenticationError(code: Int, msg: CharSequence) { finishAffinity() }
+		})
 	}
 
 	@Deprecated("Still the simplest way back from the lock screen")
