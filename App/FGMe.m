@@ -38,7 +38,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 - (instancetype)initWithMenu:(NSString *)menu {
 	if ((self = [super initWithStyle:UITableViewStyleGrouped])) {
 		_menu = [menu copy];
-		self.title = menu ? L((@{@"account": @"Account", @"notifications": @"Notifications and sounds", @"display": @"Display", @"privacy": @"Privacy"}[menu])) : nil;
+		self.title = menu ? L((@{@"account": @"Account", @"notifications": @"Notifications and sounds", @"display": @"App", @"privacy": @"Privacy"}[menu])) : nil;
 	}
 	return self;
 }
@@ -73,7 +73,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 			@[@"Clear image cache", @"Journal"]];
 	return @[
 		@[@"View my profile", @"Edit profile", @"Private photos", @"My albums", @"Saved phrases"],
-		@[@"Account", @"Notifications and sounds", @"Display", @"Privacy"],
+		@[@"Account", @"Notifications and sounds", @"App", @"Privacy"],
 		@[@"Open on another device", @"Check for updates", @"About Free Grind Retro"],
 	];
 }
@@ -385,7 +385,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	else if ([title isEqualToString:@"Units"] || [title isEqualToString:@"Grid columns"]) { [self pickDisplay:title]; return; }
 	else if ([title isEqualToString:@"Account"]) vc = [[FGMeViewController alloc] initWithMenu:@"account"];
 	else if ([title isEqualToString:@"Notifications and sounds"]) vc = [[FGMeViewController alloc] initWithMenu:@"notifications"];
-	else if ([title isEqualToString:@"Display"]) vc = [[FGMeViewController alloc] initWithMenu:@"display"];
+	else if ([title isEqualToString:@"App"]) vc = [[FGMeViewController alloc] initWithMenu:@"display"];   // the app's settings
 	else if ([title isEqualToString:@"Privacy"]) vc = [[FGMeViewController alloc] initWithMenu:@"privacy"];
 	else if ([title isEqualToString:@"Clear image cache"]) { [self clearCache]; return; }
 	else if ([title isEqualToString:@"Check for updates"]) { [self checkUpdates]; return; }

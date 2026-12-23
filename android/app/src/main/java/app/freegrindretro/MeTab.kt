@@ -82,7 +82,7 @@ class MeTab(act: MainActivity) : Tab(act) {
 		section(L("Settings"))
 		row(L("Account"), "›") { open("account") }
 		row(L("Notifications and sounds"), "›") { open("notifications") }
-		row(L("Display"), "›") { open("display") }
+		row(L("App"), "›") { open("display") }   // the app's settings
 		row(L("Privacy"), "›") { open("privacy") }
 		gap()
 		row(L("Open on another device"), "", icon = "qr") { act.startActivity(Intent(act, TransferActivity::class.java)) }
@@ -118,7 +118,7 @@ class MeTab(act: MainActivity) : Tab(act) {
 	}
 
 	private fun display() {
-		heading(L("Display"))
+		heading(L("App"))
 		row(L("Theme"), themeName() + "  ›") { open("theme") }
 		row(L("Language"), Strings.all.firstOrNull { it.first == Prefs.p.getString("fg.lang", "") }?.second ?: L("System")) { pickLanguage() }
 		row(L("Units"), if (Prefs.p.getBoolean("fg.imperial", false)) L("Imperial (mi, ft, lb)") else L("Metric (km, cm, kg)")) {

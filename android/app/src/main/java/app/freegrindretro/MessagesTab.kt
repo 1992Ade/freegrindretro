@@ -506,11 +506,11 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 				if (dX != 0f) {
 					val left = dX < 0
 					val pinned = entries.getOrNull(h.adapterPosition)?.flag("pinned") == true
-					paint.color = if (left) T.danger else T.accent
+					paint.color = if (left) T.danger else 0xFF34C759.toInt()   // pin: green, as in iOS
 					val r = if (left) android.graphics.RectF(v.right + dX, v.top.toFloat(), v.right.toFloat(), v.bottom.toFloat())
 						else android.graphics.RectF(v.left.toFloat(), v.top.toFloat(), v.left + dX, v.bottom.toFloat())
 					c.drawRect(r, paint)
-					text.color = if (left) 0xFFFFFFFF.toInt() else T.accentText
+					text.color = 0xFFFFFFFF.toInt()
 					val label = if (left) L("Delete") else if (pinned) L("Unpin") else L("Pin")
 					val y = v.top + v.height / 2f + text.textSize / 3
 					if (left) c.drawText(label, v.right - act.dp(16) - text.measureText(label), y, text) else c.drawText(label, v.left + act.dp(16).toFloat(), y, text)

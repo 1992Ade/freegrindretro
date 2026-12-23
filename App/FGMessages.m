@@ -897,7 +897,7 @@ static BOOL FGWithin(id value, id low, id high) {
 		}];
 		done(YES);
 	}];
-	pin.backgroundColor = [FGTheme accent];
+	pin.backgroundColor = FGHex(0x34c759);   // green, as in iOS
 	UISwipeActionsConfiguration *c = [UISwipeActionsConfiguration configurationWithActions:@[pin]];
 	c.performsFirstActionWithFullSwipe = YES;
 	return c;
