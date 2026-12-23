@@ -274,6 +274,12 @@
 @property (nonatomic, strong) FGReadStates *reads;
 @property (nonatomic, strong) FGProfileDetails *details;
 @property (nonatomic, readwrite) BOOL selecting;   // a swiped row also counts as "editing" for the table
+// While the list is frozen (scrolled down, a filter, the oldest first or a selection), what came in waits here.
+@property (nonatomic, strong) NSMutableArray<NSDictionary *> *pendingNew;    // conversations not in the list yet
+@property (nonatomic, strong) NSMutableSet<NSString *> *pendingMoved;        // in the list, with a new message
+@property (nonatomic) NSInteger untickedByArrival;                           // ticked, then a message came: unticked
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *tickedAt;   // conversationId → lastActivityTimestamp when ticked
+@property (nonatomic, strong) UIButton *banner;
 @end
 
 @implementation FGInboxViewController
@@ -282,6 +288,9 @@
 	[super viewDidLoad];
 	self.all = [NSMutableArray array];
 	self.entries = @[];
+	self.pendingNew = [NSMutableArray array];
+	self.pendingMoved = [NSMutableSet set];
+	self.tickedAt = [NSMutableDictionary dictionary];
 	self.reads = [FGReadStates new];
 	__weak typeof(self) me = self;
 	self.details = [FGProfileDetails new];
@@ -306,6 +315,101 @@
 	NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
 	[nc addObserver:self selector:@selector(wsEvent:) name:FGWSEventNotification object:nil];
 	[nc addObserver:self selector:@selector(reload) name:FGInboxChangedNotification object:nil];
+
+	// Stays at the top of the screen while the list is frozen: what moved, and a tap to put it in order.
+	self.banner = [UIButton buttonWithType:UIButtonTypeSystem];
+	self.banner.backgroundColor = [FGTheme accentFill];
+	[self.banner setTitleColor:[FGTheme accentFillText] forState:UIControlStateNormal];
+	self.banner.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+	self.banner.titleLabel.numberOfLines = 2;
+	self.banner.titleLabel.textAlignment = NSTextAlignmentCenter;
+	self.banner.contentEdgeInsets = UIEdgeInsetsMake(6, 14, 6, 14);
+	self.banner.layer.cornerRadius = 16;
+	self.banner.layer.zPosition = 10;
+	self.banner.hidden = YES;
+	[self.banner addTarget:self action:@selector(applyPending) forControlEvents:UIControlEventTouchUpInside];
+	[self.tableView addSubview:self.banner];
+}
+
+#pragma mark Frozen list
+// Scrolled down, with a filter, the oldest first or a selection: rows keep their
+// place and nothing leaves the list; a row with a new message changes in place.
+// What moved or came in is counted on the banner; a tap (or pulling down) puts it in order.
+
+- (BOOL)oldestFirst { return FGFlag([FGInboxViewController filters][@"oldestFirst"]); }
+
+- (BOOL)anyFilter {
+	NSDictionary *f = [FGInboxViewController filters];
+	for (NSString *k in @[@"unreadOnly", @"favoritesOnly", @"onlineNowOnly", @"rightNowOnly", @"readByThem"]) if (FGFlag(f[k])) return YES;
+	return [FGInboxViewController others] > 0 || [f[@"sexualPositions"] count] > 0;
+}
+
+- (BOOL)frozen {
+	UITableView *t = self.tableView;
+	return t.isEditing || self.selecting || self.oldestFirst || self.anyFilter || t.contentOffset.y > -t.adjustedContentInset.top + 1;
+}
+
+- (void)placeBanner {
+	if (self.banner.hidden) return;
+	UITableView *t = self.tableView;
+	CGFloat w = MIN(t.bounds.size.width - 24, [self.banner sizeThatFits:CGSizeMake(t.bounds.size.width - 24, 60)].width);
+	CGFloat h = MAX(32, [self.banner sizeThatFits:CGSizeMake(w, 60)].height);
+	self.banner.frame = CGRectMake((t.bounds.size.width - w) / 2, t.contentOffset.y + t.adjustedContentInset.top + 6, w, h);
+	[t bringSubviewToFront:self.banner];
+}
+
+- (void)updateBanner {
+	NSMutableArray *parts = [NSMutableArray array];
+	if (self.untickedByArrival) [parts addObject:[NSString stringWithFormat:L(@"%ld ticked conversation(s) got a new message and were unticked"), (long)self.untickedByArrival]];
+	if (self.pendingMoved.count) [parts addObject:[NSString stringWithFormat:L(@"%ld conversation(s) with a new message"), (long)self.pendingMoved.count]];
+	if (self.pendingNew.count) [parts addObject:[NSString stringWithFormat:L(@"%ld new conversation(s)"), (long)self.pendingNew.count]];
+	self.banner.hidden = !parts.count;
+	if (!parts.count) return;
+	NSString *text = [@"↑ " stringByAppendingString:[parts componentsJoinedByString:@" · "]];
+	if (!self.selecting && (self.pendingMoved.count || self.pendingNew.count)) text = [text stringByAppendingFormat:@" — %@", L(@"Refresh")];
+	[self.banner setTitle:text forState:UIControlStateNormal];
+	[self placeBanner];
+}
+
+// Banner or pull down: what waited goes in, in order, and the list goes back to the top.
+- (void)applyPending {
+	if (self.selecting) { self.untickedByArrival = 0; [self updateBanner]; return; }   // order waits for the end of the selection
+	if (!self.pendingNew.count && !self.pendingMoved.count) { [self updateBanner]; return; }
+	NSMutableArray *moved = [NSMutableArray array];
+	for (NSDictionary *d in [self.all copy]) if ([self.pendingMoved containsObject:[FGUtil str:d[@"conversationId"]]]) { [moved addObject:d]; [self.all removeObject:d]; }
+	[moved addObjectsFromArray:self.pendingNew];
+	[moved sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) { return [@(FGDbl(b[@"lastActivityTimestamp"])) compare:@(FGDbl(a[@"lastActivityTimestamp"]))]; }];
+	[self.all insertObjects:moved atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, moved.count)]];
+	[self.pendingNew removeAllObjects];
+	[self.pendingMoved removeAllObjects];
+	self.untickedByArrival = 0;
+	[self refilterForce:YES];
+	UITableView *t = self.tableView;
+	[t setContentOffset:CGPointMake(0, -t.adjustedContentInset.top) animated:YES];
+	[self updateBanner];
+}
+
+- (void)scrollViewDidScroll:(UIScrollView *)scrollView {
+	[self placeBanner];
+	// Back at the very top, without a filter or a selection: the list is live again.
+	if (!self.frozen && (self.pendingNew.count || self.pendingMoved.count)) {
+		[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(applyPending) object:nil];
+		[self performSelector:@selector(applyPending) withObject:nil afterDelay:0.3];
+	}
+}
+
+// Same rows, same order; the selection is kept (minus what was unticked).
+- (void)reloadKeepingSelection:(NSArray<NSDictionary *> *)rows {
+	NSMutableSet *ticked = [NSMutableSet set];
+	for (NSString *cid in self.selectedIds) if (self.tickedAt[cid]) [ticked addObject:cid];
+	self.entries = rows;
+	[self.tableView reloadData];
+	if (!self.tableView.isEditing) return;
+	[rows enumerateObjectsUsingBlock:^(NSDictionary *d, NSUInteger i, BOOL *stop) {
+		if ([ticked containsObject:[FGUtil str:d[@"conversationId"]]])
+			[self.tableView selectRowAtIndexPath:[NSIndexPath indexPathForRow:i inSection:0] animated:NO scrollPosition:UITableViewScrollPositionNone];
+	}];
+	[self pickedChanged];
 }
 
 // Back from a conversation: the list stays where it was; only what changed
@@ -343,14 +447,14 @@
 }
 
 // In the order of the chips: the quick ones, then Position, then all the filters at the far right.
-- (NSArray *)toggles { return @[@"unreadOnly", @"favoritesOnly", @"onlineNowOnly", @"rightNowOnly", @"readByThem", @"sexualPositions", @""]; }
+- (NSArray *)toggles { return @[@"unreadOnly", @"favoritesOnly", @"onlineNowOnly", @"rightNowOnly", @"readByThem", @"sexualPositions", @"oldestFirst", @""]; }
 
 // The filters behind the first button, apart from the icons next to it.
 + (NSInteger)others {
 	NSInteger n = 0;
 	NSDictionary *f = [self filters];
 	for (NSString *k in f) {
-		if ([@[@"unreadOnly", @"favoritesOnly", @"onlineNowOnly", @"rightNowOnly", @"readByThem", @"positions", @"sexualPositions"] containsObject:k]) continue;
+		if ([@[@"unreadOnly", @"favoritesOnly", @"onlineNowOnly", @"rightNowOnly", @"readByThem", @"positions", @"sexualPositions", @"oldestFirst"] containsObject:k]) continue;
 		if ([f[k] isKindOfClass:[NSArray class]] ? [f[k] count] > 0 : FGDbl(f[k]) > 0) n++;
 	}
 	return n;
@@ -372,6 +476,7 @@
 		@{@"icon": [FGIcons checks:on(@"readByThem") ? [FGIcons readColor] : off], @"on": @(on(@"readByThem")), @"label": L(@"Read by the other person")},
 		@{@"icon": [FGIcons named:@"roles" color:roles ? [FGTheme accent] : off], @"on": @(roles > 0), @"label": L(@"Position"),
 			@"title": roles ? [NSString stringWithFormat:@"%lu", (unsigned long)roles] : @""},
+		@{@"icon": [FGIcons named:@"sort" color:on(@"oldestFirst") ? [FGTheme accent] : off], @"on": @(on(@"oldestFirst")), @"label": L(@"Oldest first")},
 		all,
 	];
 }
@@ -445,11 +550,39 @@ static BOOL FGWithin(id value, id low, id high) {
 	return YES;
 }
 
-- (void)refilter {
-	if (self.tableView.isEditing) return;   // rows must not move under the selection
+- (void)refilter { [self refilterForce:NO]; }
+
+- (void)refilterForce:(BOOL)force {
 	NSDictionary *f = [FGInboxViewController filters];
 	NSMutableArray *kept = [NSMutableArray array];
 	for (NSDictionary *d in self.all) if (!self.filtersHere || [self keeps:d filters:f]) [kept addObject:d];
+	// Oldest first: to answer the old ones in their order.
+	if (self.oldestFirst) [kept sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+		return [@(FGDbl(a[@"lastActivityTimestamp"])) compare:@(FGDbl(b[@"lastActivityTimestamp"]))];
+	}];
+	if (!force && self.entries.count && self.frozen) {
+		// Frozen: the rows shown stay, in their order, with what is new in them;
+		// a page loaded further down adds its rows at the end.
+		NSMutableDictionary *byId = [NSMutableDictionary dictionary];
+		for (NSDictionary *d in self.all) byId[[FGUtil str:d[@"conversationId"]]] = d;
+		NSMutableSet *shown = [NSMutableSet set], *waiting = [NSMutableSet set];
+		for (NSDictionary *d in self.pendingNew) [waiting addObject:[FGUtil str:d[@"conversationId"]]];
+		NSMutableArray *rows = [NSMutableArray array];
+		for (NSDictionary *d in self.entries) {
+			NSString *cid = [FGUtil str:d[@"conversationId"]];
+			[shown addObject:cid];
+			[rows addObject:byId[cid] ?: d];
+		}
+		for (NSDictionary *d in kept) {
+			NSString *cid = [FGUtil str:d[@"conversationId"]];
+			if (![shown containsObject:cid] && ![waiting containsObject:cid] && ![self.pendingMoved containsObject:cid]) [rows addObject:d];
+		}
+		[self reloadKeepingSelection:rows];
+		if (self.onCount) self.onCount(rows.count, self.nextPage > 0);
+		[self updateBanner];
+		return;
+	}
+	if (self.tableView.isEditing) return;   // rows must not move under the selection
 	// The conversation at the top of the screen stays at the same height, even
 	// when new ones come in above it. At the very top, the new ones show.
 	UITableView *t = self.tableView;
@@ -479,13 +612,13 @@ static BOOL FGWithin(id value, id low, id high) {
 // something new goes to the top, the others keep their place.
 - (void)softUpdate {
 	if (!self.all.count) { [self reload]; return; }
-	if (self.tableView.isEditing || self.loading) { self.softWaiting = YES; return; }
+	if (self.loading) { self.softWaiting = YES; return; }
 	NSDictionary *f = [FGInboxViewController filters];
 	NSMutableDictionary *asked = [NSMutableDictionary dictionary];
 	for (NSString *k in @[@"unreadOnly", @"favoritesOnly", @"rightNowOnly"]) if (FGFlag(f[k])) asked[k] = @YES;
 	[FGAPI inboxPage:1 filters:asked.count ? asked : nil completion:^(id json, NSInteger status, NSError *error) {
 		if (error) return;
-		if (self.tableView.isEditing) { self.softWaiting = YES; return; }
+		BOOL frozen = self.frozen;
 		NSMutableArray *moved = [NSMutableArray array];
 		NSInteger unread = 0;
 		for (NSDictionary *e in FGDicts([FGUtil value:json path:@"entries"])) {
@@ -494,11 +627,27 @@ static BOOL FGWithin(id value, id low, id high) {
 			unread += (NSInteger)FGInt(d[@"unreadCount"]);
 			NSString *cid = [FGUtil str:d[@"conversationId"]];
 			NSUInteger i = [self.all indexOfObjectPassingTest:^BOOL(NSDictionary *o, NSUInteger n, BOOL *stop) { return [[FGUtil str:o[@"conversationId"]] isEqualToString:cid]; }];
-			if (i == NSNotFound) { [moved addObject:d]; continue; }
-			if (FGDbl(d[@"lastActivityTimestamp"]) > FGDbl(self.all[i][@"lastActivityTimestamp"])) {
+			if (i == NSNotFound) {
+				if (!frozen) { [moved addObject:d]; continue; }
+				NSUInteger w = [self.pendingNew indexOfObjectPassingTest:^BOOL(NSDictionary *o, NSUInteger n, BOOL *stop) { return [[FGUtil str:o[@"conversationId"]] isEqualToString:cid]; }];
+				if (w == NSNotFound) [self.pendingNew addObject:d]; else self.pendingNew[w] = d;
+				continue;
+			}
+			BOOL newer = FGDbl(d[@"lastActivityTimestamp"]) > FGDbl(self.all[i][@"lastActivityTimestamp"]);
+			// My own answer is not news: the row is brought up to date where it is.
+			BOOL fromThem = newer && ![FGReadStates lastIsMine:d];
+			if (fromThem && self.tickedAt[cid] && FGDbl(d[@"lastActivityTimestamp"]) > [self.tickedAt[cid] doubleValue]) {
+				// Ticked, then a message came: unticked, so that it cannot be deleted unseen.
+				[self.tickedAt removeObjectForKey:cid];
+				self.untickedByArrival++;
+			}
+			if (newer && !frozen) {
 				[self.all removeObjectAtIndex:i];
 				[moved addObject:d];
-			} else self.all[i] = d;   // read, renamed…: same place
+			} else {
+				if (fromThem) [self.pendingMoved addObject:cid];
+				self.all[i] = d;   // frozen, or read, renamed…: same place
+			}
 		}
 		[self.all insertObjects:moved atIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, moved.count)]];
 		if (!asked.count) {
@@ -506,13 +655,33 @@ static BOOL FGWithin(id value, id low, id high) {
 			[[FGNotifier shared] setUnreadMessages:unread];
 		}
 		[self refilter];
+		// With a filter asked to Grindr, a row can stop matching (answered: no longer
+		// unread) and so be missing from the answer: the plain first page updates it in place.
+		if (asked.count && frozen) [FGAPI inboxPage:1 filters:nil completion:^(id json2, NSInteger s2, NSError *e2) {
+			if (e2) return;
+			BOOL any = NO;
+			for (NSDictionary *e in FGDicts([FGUtil value:json2 path:@"entries"])) {
+				NSDictionary *d = e[@"data"];
+				if (![d isKindOfClass:[NSDictionary class]]) continue;
+				NSString *cid = [FGUtil str:d[@"conversationId"]];
+				NSUInteger i = [self.all indexOfObjectPassingTest:^BOOL(NSDictionary *o, NSUInteger n, BOOL *stop) { return [[FGUtil str:o[@"conversationId"]] isEqualToString:cid]; }];
+				if (i == NSNotFound || FGDbl(d[@"lastActivityTimestamp"]) < FGDbl(self.all[i][@"lastActivityTimestamp"])) continue;
+				if (![d isEqual:self.all[i]]) { self.all[i] = d; any = YES; }
+			}
+			if (any) [self refilter];
+		}];
 	}];
 }
 
 #pragma mark Loading
 
 - (void)reload {
-	if (self.tableView.isEditing) return;
+	if (self.tableView.isEditing) { [self.refreshControl endRefreshing]; return; }
+	// Everything again, in order: nothing waits any more.
+	[self.pendingNew removeAllObjects];
+	[self.pendingMoved removeAllObjects];
+	self.untickedByArrival = 0;
+	[self updateBanner];
 	if (self.loading) { self.again = YES; return; }
 	if (![FGInboxViewController others]) [self.details forgetWaiting];
 	self.nextPage = 1;
@@ -552,7 +721,9 @@ static BOOL FGWithin(id value, id low, id high) {
 			self.navigationController.tabBarItem.badgeValue = unread ? [NSString stringWithFormat:@"%ld", (long)unread] : nil;
 			[[FGNotifier shared] setUnreadMessages:unread];
 		}
-		[self refilter];
+		[self refilterForce:reset];
+		// Oldest first needs the whole inbox, the oldest being on the last page.
+		if (self.oldestFirst && self.nextPage > 0 && self.pages < 60) { [self loadPage:NO]; return; }
 		// A filter applied here can empty a page: look further, within reason.
 		if (self.filtersHere && self.entries.count < 12 && self.nextPage > 0 && self.pages < 10) [self loadPage:NO];
 	}];
@@ -638,7 +809,7 @@ static BOOL FGWithin(id value, id low, id high) {
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-	if (tableView.isEditing) { [self pickedChanged]; return; }   // selection mode
+	if (tableView.isEditing) { [self ticked:indexPath]; [self pickedChanged]; return; }   // selection mode
 	[tableView deselectRowAtIndexPath:indexPath animated:YES];
 	NSDictionary *d = self.entries[indexPath.row];
 	NSDictionary *other = FGDicts(d[@"participants"]).firstObject;
@@ -684,8 +855,11 @@ static BOOL FGWithin(id value, id low, id high) {
 	BOOL on = self.selecting = !self.selecting;
 	[self.tableView setEditing:NO animated:NO];   // closes a swiped row first
 	[self.tableView setEditing:on animated:YES];
+	[self.tickedAt removeAllObjects];
+	self.untickedByArrival = 0;
+	[self updateBanner];
 	if (!on) {
-		// What came in meanwhile, now that the rows can move.
+		// What came in meanwhile waits on the banner, or goes in at once at the top without a filter.
 		self.softWaiting = NO;
 		[self softUpdate];
 		return;
@@ -702,7 +876,15 @@ static BOOL FGWithin(id value, id low, id high) {
 }
 
 - (void)tableView:(UITableView *)tableView didDeselectRowAtIndexPath:(NSIndexPath *)indexPath {
+	if (indexPath.row < (NSInteger)self.entries.count) [self.tickedAt removeObjectForKey:[FGUtil str:self.entries[indexPath.row][@"conversationId"]]];
 	if (tableView.isEditing) [self pickedChanged];
+}
+
+// When it was ticked: a message after that unticks it.
+- (void)ticked:(NSIndexPath *)ip {
+	if (ip.row >= (NSInteger)self.entries.count) return;
+	NSDictionary *d = self.entries[ip.row];
+	self.tickedAt[[FGUtil str:d[@"conversationId"]]] = @(FGDbl(d[@"lastActivityTimestamp"]));
 }
 
 - (void)pickedChanged {
@@ -716,6 +898,7 @@ static BOOL FGWithin(id value, id low, id high) {
 	if (!self.selecting) [self.parentViewController performSelector:@selector(select)];
 	if (@available(iOS 10.0, *)) [[UISelectionFeedbackGenerator new] selectionChanged];
 	[self.tableView selectRowAtIndexPath:ip animated:YES scrollPosition:UITableViewScrollPositionNone];
+	[self ticked:ip];
 	[self pickedChanged];
 }
 
@@ -755,8 +938,40 @@ static BOOL FGWithin(id value, id low, id high) {
 	NSUInteger n = self.selectedIds.count;
 	if (!n) return;
 	[FGActions confirm:[NSString stringWithFormat:L(@"Delete %lu conversation(s)?"), (unsigned long)n] message:L(@"They are removed from your inbox.")
-		button:L(@"Delete") from:self action:^{
-		[self bulk:^(NSString *cid, FGJSONBlock done) { [FGAPI deleteConversation:cid completion:done]; }];
+		button:L(@"Delete") from:self action:^{ [self deleteCheckingArrivals]; }];
+}
+
+// Last look before deleting: a conversation that got a message since it was ticked
+// is kept unless asked otherwise. The newest conversations are on the first page.
+- (void)deleteCheckingArrivals {
+	NSArray<NSString *> *ids = self.selectedIds;
+	[FGAPI inboxPage:1 filters:nil completion:^(id json, NSInteger status, NSError *error) {
+		NSMutableArray *fresh = [NSMutableArray array];
+		for (NSDictionary *e in FGDicts([FGUtil value:json path:@"entries"])) {
+			NSDictionary *d = e[@"data"];
+			if (![d isKindOfClass:[NSDictionary class]]) continue;
+			NSString *cid = [FGUtil str:d[@"conversationId"]];
+			NSNumber *at = self.tickedAt[cid];
+			if ([ids containsObject:cid] && at && FGDbl(d[@"lastActivityTimestamp"]) > at.doubleValue) [fresh addObject:cid];
+		}
+		void (^remove)(NSArray *) = ^(NSArray *list) {
+			if (!list.count) { if (self.selecting) [self.parentViewController performSelector:@selector(select)]; return; }
+			// Only these: untick the others first, then the usual bulk action.
+			for (NSIndexPath *ip in self.tableView.indexPathsForSelectedRows) {
+				if (ip.row < (NSInteger)self.entries.count && ![list containsObject:[FGUtil str:self.entries[ip.row][@"conversationId"]]])
+					[self.tableView deselectRowAtIndexPath:ip animated:NO];
+			}
+			[self bulk:^(NSString *cid, FGJSONBlock done) { [FGAPI deleteConversation:cid completion:done]; }];
+		};
+		if (!fresh.count) { remove(ids); return; }
+		NSMutableArray *others = [ids mutableCopy];
+		[others removeObjectsInArray:fresh];
+		UIAlertController *a = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:L(@"%ld conversation(s) received a message since your selection"), (long)fresh.count]
+			message:nil preferredStyle:UIAlertControllerStyleAlert];
+		[a addAction:[UIAlertAction actionWithTitle:L(@"Keep them") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { remove(others); }]];
+		[a addAction:[UIAlertAction actionWithTitle:L(@"Delete anyway") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) { remove(ids); }]];
+		[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+		[self presentViewController:a animated:YES completion:nil];
 	}];
 }
 

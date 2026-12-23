@@ -809,3 +809,11 @@
 "Theme and display" = "Tema e visualizzazione";
 "Tap already sent" = "Tap già inviato";
 "Grindr allows one tap per person every 24 hours. You can tap again from %@." = "Grindr consente un tap per persona ogni 24 ore. Potrai inviarne un altro da %@.";
+"%ld ticked conversation(s) got a new message and were unticked" = "%ld conversazione/i selezionata/e ha/hanno ricevuto un messaggio ed è/sono stata/e deselezionata/e";
+"%ld conversation(s) with a new message" = "%ld conversazione/i con un nuovo messaggio";
+"%ld new conversation(s)" = "%ld nuova/e conversazione/i";
+"Refresh" = "Aggiorna";
+"%ld conversation(s) received a message since your selection" = "%ld conversazione/i ha/hanno ricevuto un messaggio dalla tua selezione";
+"Keep them" = "Tienile";
+"Delete anyway" = "Elimina comunque";
+"Oldest first" = "Prima le più vecchie";

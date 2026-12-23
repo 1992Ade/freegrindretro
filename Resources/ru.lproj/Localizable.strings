@@ -809,3 +809,11 @@
 "Theme and display" = "Тема и отображение";
 "Tap already sent" = "Тап уже отправлен";
 "Grindr allows one tap per person every 24 hours. You can tap again from %@." = "Grindr позволяет отправлять один тап одному человеку раз в 24 часа. Следующий можно отправить с %@.";
+"%ld ticked conversation(s) got a new message and were unticked" = "%ld отмеченных диалогов получили сообщение, отметка снята";
+"%ld conversation(s) with a new message" = "Диалогов с новым сообщением: %ld";
+"%ld new conversation(s)" = "Новых диалогов: %ld";
+"Refresh" = "Обновить";
+"%ld conversation(s) received a message since your selection" = "После выбора сообщение пришло в диалогов: %ld";
+"Keep them" = "Оставить их";
+"Delete anyway" = "Всё равно удалить";
+"Oldest first" = "Сначала старые";
