@@ -51,6 +51,8 @@ class InterestTab(act: MainActivity) : Tab(act) {
 		column.addView(refresh, LinearLayout.LayoutParams(MATCH, 0, 1f))
 		view = column
 		paint()
+		// Someone viewed my profile: the "Viewed me" list again (viewed_me.v1.new_view_received).
+		Events.add { type, _ -> if (type == "viewed_me.v1.new_view_received") Net.ui { load() } }
 	}
 
 	private fun chip(text: String, onClick: () -> Unit) = act.label(text, 15f, T.text, true).apply {

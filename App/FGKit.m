@@ -1185,7 +1185,7 @@ static NSTimeInterval FGTapTime(id v) {
 	static NSSet *known;
 	if (!known) known = [NSSet setWithArray:@[@"chat.v1.message_sent", @"chat.v1.message_deleted", @"chat.v1.refresh_dynamic", @"chat.v1.conversation.delete",
 		@"chat.v1.conversation.update", @"chat.v1.conversation_read", @"chat.v1.typing_status", @"chat.v1.message.send.response", @"chat.v1.cache_bomb.inbox", @"rightnow.v1.request", @"tap.v1.tap_sent",
-		@"ws.connection.established", @"videocall.v1.incoming_call"]];
+		@"ws.connection.established", @"videocall.v1.incoming_call", @"viewed_me.v1.new_view_received"]];
 	return !type.length || [type hasPrefix:@"fg."] || [known containsObject:type];
 }
 

@@ -24,6 +24,14 @@
 	self.navigationItem.titleView = self.segment;
 	self.refreshControl = [UIRefreshControl new];
 	[self.refreshControl addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
+	// Someone viewed my profile: the "Viewed me" list again (viewed_me.v1.new_view_received).
+	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(liveEvent:) name:FGWSEventNotification object:nil];
+}
+
+- (void)liveEvent:(NSNotification *)note {
+	if (![note.userInfo[@"type"] isEqualToString:@"viewed_me.v1.new_view_received"]) return;
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(reload) object:nil];
+	[self performSelector:@selector(reload) withObject:nil afterDelay:1];
 }
 
 - (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self reload]; }

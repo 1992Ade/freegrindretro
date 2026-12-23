@@ -14,6 +14,7 @@
 **Profiles and taps**
 - A tap you sent stays lit for 24 hours, as in Grindr; tapping again tells you when you can, instead of "HTTP 425".
 - A person's Right Now post is shown on their profile.
+- "Viewed me" updates as soon as someone views your profile (it was only in the journal of unknown events).
 
 **Saved phrases**
 - Synchronised through your Grindr account: after any sign-in (e-mail, Google, Apple, Facebook, QR code) and when the app comes back, both lists are joined; a phrase deleted on one device is deleted on the other. They also appear in Grindr's own app.
