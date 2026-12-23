@@ -260,7 +260,9 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 		return listOf("unreadOnly", "favoritesOnly", "onlineNowOnly", "rightNowOnly", "readByThem").any { f.optBoolean(it) } ||
 			Filters.ints(f, "sexualPositions").isNotEmpty() || Filters.others(true, quick) > 0
 	}
-	private fun frozen() = selecting || oldestFirst() || anyFilter() || list.canScrollVertically(-1)
+	/** Under a filter the list is not frozen: a conversation with something new (from
+	 *  them or my answer) goes up in the same filtered list, and none leaves it (see refilter). */
+	private fun frozen() = selecting || oldestFirst() || (!anyFilter() && list.canScrollVertically(-1))
 
 	private fun updateBanner() {
 		val parts = ArrayList<String>()
@@ -295,7 +297,10 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 		// Filters changed (here or in the Filters screen): chosen again, that is what was asked.
 		val force = force || f.toString() != filtersShown
 		filtersShown = f.toString()
-		var kept = all.filter { keeps(it, f) }
+		// Under a filter, a row already shown stays even when it stops matching (answered:
+		// no longer unread), until the filters change or the list is reloaded.
+		val shownNow = if (!force && anyFilter()) entries.map { it.str("conversationId") }.toHashSet() else emptySet<String>()
+		var kept = all.filter { keeps(it, f) || it.str("conversationId") in shownNow }
 		// Oldest first: to answer the old ones in their order.
 		if (oldestFirst()) kept = kept.sortedBy { it.num("lastActivityTimestamp") }
 		if (!force && entries.isNotEmpty() && frozen()) {
@@ -428,14 +433,17 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 			refilter()
 			// With a filter asked to Grindr, a row can stop matching (answered: no longer
 			// unread) and so be missing from the answer: the plain first page updates it in place.
-			if (asked != null && frozen) Net.req("POST", "/v4/inbox?page=1", null) { r2 ->
+			if (asked != null) Net.req("POST", "/v4/inbox?page=1", null) { r2 ->
 				if (r2.error != null) return@req
 				var any = false
 				for (e in r2.json.objects("entries")) {
 					val d = e.optJSONObject("data") ?: continue
 					val i = all.indexOfFirst { it.str("conversationId") == d.str("conversationId") }
 					if (i < 0 || d.num("lastActivityTimestamp") < all[i].num("lastActivityTimestamp")) continue
-					if (d.toString() != all[i].toString()) { all[i] = d; any = true }
+					if (d.toString() == all[i].toString()) continue
+					any = true
+					if (d.num("lastActivityTimestamp") > all[i].num("lastActivityTimestamp") && !frozen()) { all.removeAt(i); all.add(0, d) }   // answered: up in the same list
+					else all[i] = d
 				}
 				if (any) refilter()
 			}
@@ -495,6 +503,29 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 		if (!selecting && (waiting || true)) { waiting = false; if (showAlbums) loadAlbums() else softUpdate() }
 	}
 
+	/** Each conversation leaves the list as soon as Grindr confirms it, the others stay put. */
+	private fun removeRow(cid: String) {
+		all.removeAll { it.str("conversationId") == cid }
+		tickedAt.remove(cid); picked.remove(cid); showPicked()
+		val row = entries.indexOfFirst { it.str("conversationId") == cid }
+		if (row < 0) return
+		entries.removeAt(row)
+		list.adapter?.notifyItemRemoved(row)
+		showCount(); showEmpty()
+	}
+
+	private fun deleteProgressively(ids: List<String>) {
+		var left = ids.size
+		var failures = 0
+		for (cid in ids) Net.req("DELETE", "/v4/chat/conversation/$cid") { r ->
+			if (r.error != null) failures++ else removeRow(cid)
+			if (--left == 0) {
+				if (failures > 0) act.toast(Lf("%ld failed", failures))
+				if (selecting) toggleSelect()
+			}
+		}
+	}
+
 	/** Last look before deleting: a conversation that got a message since it was ticked
 	 *  is kept unless asked otherwise. The newest conversations are on the first page. */
 	private fun deleteCheckingArrivals() {
@@ -508,7 +539,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 			fun remove(list: List<String>) {
 				if (list.isEmpty()) { if (selecting) toggleSelect(); return }
 				picked.retainAll(list.toSet())
-				bulk { cid, done -> Net.req("DELETE", "/v4/chat/conversation/$cid") { done(it.error) } }
+				deleteProgressively(list)
 			}
 			if (fresh.isEmpty()) { remove(ids); return@req }
 			android.app.AlertDialog.Builder(act).setTitle(Lf("%ld conversation(s) received a message since your selection", fresh.size))

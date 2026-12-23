@@ -345,9 +345,11 @@
 	return [FGInboxViewController others] > 0 || [f[@"sexualPositions"] count] > 0;
 }
 
+// Under a filter the list is not frozen: a conversation with something new (from
+// them or my answer) goes up in the same filtered list, and none leaves it (see refilter).
 - (BOOL)frozen {
 	UITableView *t = self.tableView;
-	return t.isEditing || self.selecting || self.oldestFirst || self.anyFilter || t.contentOffset.y > -t.adjustedContentInset.top + 1;
+	return t.isEditing || self.selecting || self.oldestFirst || (!self.anyFilter && t.contentOffset.y > -t.adjustedContentInset.top + 1);
 }
 
 - (void)placeBanner {
@@ -559,8 +561,12 @@ static BOOL FGWithin(id value, id low, id high) {
 	NSString *sig = [FGUtil jsonString:f] ?: @"";
 	if (![sig isEqualToString:self.filtersShown ?: @""]) force = YES;
 	self.filtersShown = sig;
+	// Under a filter, a row already shown stays even when it stops matching (answered:
+	// no longer unread), until the filters change or the list is reloaded.
+	NSMutableSet *shownNow = [NSMutableSet set];
+	if (!force && self.anyFilter) for (NSDictionary *d in self.entries) [shownNow addObject:[FGUtil str:d[@"conversationId"]]];
 	NSMutableArray *kept = [NSMutableArray array];
-	for (NSDictionary *d in self.all) if (!self.filtersHere || [self keeps:d filters:f]) [kept addObject:d];
+	for (NSDictionary *d in self.all) if (!self.filtersHere || [self keeps:d filters:f] || [shownNow containsObject:[FGUtil str:d[@"conversationId"]]]) [kept addObject:d];
 	// Oldest first: to answer the old ones in their order.
 	if (self.oldestFirst) [kept sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
 		return [@(FGDbl(a[@"lastActivityTimestamp"])) compare:@(FGDbl(b[@"lastActivityTimestamp"]))];
@@ -662,7 +668,7 @@ static BOOL FGWithin(id value, id low, id high) {
 		[self refilter];
 		// With a filter asked to Grindr, a row can stop matching (answered: no longer
 		// unread) and so be missing from the answer: the plain first page updates it in place.
-		if (asked.count && frozen) [FGAPI inboxPage:1 filters:nil completion:^(id json2, NSInteger s2, NSError *e2) {
+		if (asked.count) [FGAPI inboxPage:1 filters:nil completion:^(id json2, NSInteger s2, NSError *e2) {
 			if (e2) return;
 			BOOL any = NO;
 			for (NSDictionary *e in FGDicts([FGUtil value:json2 path:@"entries"])) {
@@ -671,7 +677,12 @@ static BOOL FGWithin(id value, id low, id high) {
 				NSString *cid = [FGUtil str:d[@"conversationId"]];
 				NSUInteger i = [self.all indexOfObjectPassingTest:^BOOL(NSDictionary *o, NSUInteger n, BOOL *stop) { return [[FGUtil str:o[@"conversationId"]] isEqualToString:cid]; }];
 				if (i == NSNotFound || FGDbl(d[@"lastActivityTimestamp"]) < FGDbl(self.all[i][@"lastActivityTimestamp"])) continue;
-				if (![d isEqual:self.all[i]]) { self.all[i] = d; any = YES; }
+				if ([d isEqual:self.all[i]]) continue;
+				any = YES;
+				if (FGDbl(d[@"lastActivityTimestamp"]) > FGDbl(self.all[i][@"lastActivityTimestamp"]) && !self.frozen) {
+					[self.all removeObjectAtIndex:i];   // answered: up in the same list
+					[self.all insertObject:d atIndex:0];
+				} else self.all[i] = d;
 			}
 			if (any) [self refilter];
 		}];
@@ -834,7 +845,10 @@ static BOOL FGWithin(id value, id low, id high) {
 	UITableViewRowAction *del = [UITableViewRowAction rowActionWithStyle:UITableViewRowActionStyleDestructive title:L(@"Delete")
 		handler:^(UITableViewRowAction *a, NSIndexPath *ip) {
 		[FGActions confirm:L(@"Delete this conversation?") message:L(@"It is removed from your inbox.") button:L(@"Delete") from:self action:^{
-			[FGAPI deleteConversation:cid completion:done];
+			[FGAPI deleteConversation:cid completion:^(id j, NSInteger s, NSError *e) {
+				[self.tableView setEditing:NO animated:YES];
+				if (e) [FGUtil alert:self title:L(@"Failed") message:e.localizedDescription]; else [self removeRow:cid];
+			}];
 		}];
 	}];
 	BOOL pinned = FGFlag(d[@"pinned"]);
@@ -946,6 +960,33 @@ static BOOL FGWithin(id value, id low, id high) {
 		button:L(@"Delete") from:self action:^{ [self deleteCheckingArrivals]; }];
 }
 
+// Each conversation leaves the list as soon as Grindr confirms it, the others stay put.
+- (void)removeRow:(NSString *)cid {
+	[self.all filterUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSDictionary *d, id b) { return ![[FGUtil str:d[@"conversationId"]] isEqualToString:cid]; }]];
+	[self.tickedAt removeObjectForKey:cid];
+	NSUInteger row = [self.entries indexOfObjectPassingTest:^BOOL(NSDictionary *d, NSUInteger i, BOOL *stop) { return [[FGUtil str:d[@"conversationId"]] isEqualToString:cid]; }];
+	if (row == NSNotFound) return;
+	NSMutableArray *rows = [self.entries mutableCopy];
+	[rows removeObjectAtIndex:row];
+	self.entries = rows;
+	[self.tableView deleteRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:row inSection:0]] withRowAnimation:UITableViewRowAnimationFade];
+	[self pickedChanged];
+	if (self.onCount) self.onCount(rows.count, self.nextPage > 0);
+}
+
+- (void)deleteProgressively:(NSArray<NSString *> *)ids {
+	if (!ids.count) return;
+	__block NSInteger left = ids.count, failures = 0;
+	for (NSString *cid in ids) {
+		[FGAPI deleteConversation:cid completion:^(id j, NSInteger s, NSError *e) {
+			if (e) failures++; else [self removeRow:cid];
+			if (--left) return;
+			if (failures) [FGUtil alert:self title:[NSString stringWithFormat:L(@"%ld failed"), (long)failures] message:nil];
+			if (self.selecting) [self.parentViewController performSelector:@selector(select)];
+		}];
+	}
+}
+
 // Last look before deleting: a conversation that got a message since it was ticked
 // is kept unless asked otherwise. The newest conversations are on the first page.
 - (void)deleteCheckingArrivals {
@@ -966,7 +1007,7 @@ static BOOL FGWithin(id value, id low, id high) {
 				if (ip.row < (NSInteger)self.entries.count && ![list containsObject:[FGUtil str:self.entries[ip.row][@"conversationId"]]])
 					[self.tableView deselectRowAtIndexPath:ip animated:NO];
 			}
-			[self bulk:^(NSString *cid, FGJSONBlock done) { [FGAPI deleteConversation:cid completion:done]; }];
+			[self deleteProgressively:self.selectedIds];
 		};
 		if (!fresh.count) { remove(ids); return; }
 		NSMutableArray *others = [ids mutableCopy];
