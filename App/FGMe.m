@@ -65,7 +65,8 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		return @[@[@"Notifications", @"Real-time notifications", @"Notification sound"],
 			@[@"Sound in the app", @"Sound when sending", @"Sound when receiving", @"Call ringtone", @"Vibration in the app"]];
 	if ([self.menu isEqualToString:@"display"])
-		return @[@[@"Theme and display", @"Language", @"App icon", @"Maps app", @"App lock"], @[@"Clear image cache", @"Journal"]];
+		return @[@[@"Theme and display", @"Language", @"App icon", @"Maps app", @"App lock", @"GIF search (GIPHY)", @"Send read receipts", @"Show when I'm typing"],
+			@[@"Clear image cache", @"Journal"]];
 	return @[
 		@[@"View my profile", @"Edit profile", @"Private photos", @"My albums", @"Blocked profiles", @"Hidden profiles", @"Saved phrases"],
 		@[@"Account", @"Notifications and sounds", @"Display", @"Open on another device", @"Check for updates", @"About Free Grind Retro"],
@@ -86,6 +87,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+	if ([self.menu isEqualToString:@"display"] && section == 0) return L(@"GIF search off: the button is hidden and the app never contacts GIPHY.");
 	if ([self.menu isEqualToString:@"notifications"] && section == 0) {
 		return L(@"Notifications: Grindr only pushes to its own app. Free Grind Retro checks your inbox when iOS wakes it in the background (every 15 minutes or more) and shows a local notification.\n\nReal time keeps the app running in the background with a silent audio session, so every message is notified at once, and the inbox is also checked every minute. It uses more battery, and iOS can still close the app when memory runs low.");
 	}
@@ -120,6 +122,15 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		[s addTarget:self action:@selector(realtimeToggled:) forControlEvents:UIControlEventValueChanged];
 		cell.accessoryView = s;
 		cell.selectionStyle = UITableViewCellSelectionStyleNone;
+	} else if ([[self chatSwitches] objectForKey:title]) {
+		// Chat switches, back in Display (the key says "off").
+		UISwitch *s = [UISwitch new];
+		s.accessibilityIdentifier = [self chatSwitches][title];
+		s.on = ![[NSUserDefaults standardUserDefaults] boolForKey:s.accessibilityIdentifier];
+		[s addTarget:self action:@selector(chatToggled:) forControlEvents:UIControlEventValueChanged];
+		cell.accessoryView = s;
+		cell.selectionStyle = UITableViewCellSelectionStyleNone;
+		cell.textLabel.adjustsFontSizeToFitWidth = YES;
 	} else if ([title isEqualToString:@"App lock"]) {
 		UISwitch *s = [UISwitch new];
 		s.on = [FGAppLock enabled];
@@ -159,6 +170,11 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 - (void)inAppToggled:(UISwitch *)s { [[NSUserDefaults standardUserDefaults] setBool:!s.on forKey:s.tag == 1 ? @"fg.inapp.sound.off" : @"fg.inapp.vibration.off"]; }
 
 - (void)lockToggled:(UISwitch *)s { [FGAppLock setEnabled:s.on]; }
+
+- (NSDictionary<NSString *, NSString *> *)chatSwitches {
+	return @{@"GIF search (GIPHY)": @"fg.giphy.off", @"Send read receipts": @"fg.reads.off", @"Show when I'm typing": @"fg.typing.off"};
+}
+- (void)chatToggled:(UISwitch *)s { [[NSUserDefaults standardUserDefaults] setBool:!s.on forKey:s.accessibilityIdentifier]; }
 
 - (NSString *)soundRole:(NSString *)title { return @{@"Sound when sending": @"sent", @"Sound when receiving": @"received", @"Call ringtone": @"ring"}[title]; }
 

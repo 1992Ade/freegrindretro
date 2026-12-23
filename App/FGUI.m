@@ -849,7 +849,7 @@ static UIView *FGLockCover;
 
 - (void)viewDidLoad {
 	[super viewDidLoad];
-	self.title = L(@"Display");
+	self.title = L(@"Theme and display");
 	self.tableView.backgroundColor = [FGTheme background];
 }
 
@@ -876,7 +876,7 @@ static UIView *FGLockCover;
 	return v;
 }
 
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 6; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 5; }   // chat switches: in Me › Display
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
 	switch (section) {
@@ -931,7 +931,7 @@ static UIView *FGLockCover;
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
 	if (section == 0 && self.themes.count > 2) return L(@"Automatic goes from your dark theme to your light theme with the iPhone's setting.");
 	if (section == 2) return L(@"The background's transparency lets black show through. Text, cards and borders follow the background: dark text on a light colour, light text on a dark one.");
-	return section == 5 ? L(@"GIF search off: the button is hidden and the app never contacts GIPHY.") : nil;
+	return nil;
 }
 
 - (NSArray<NSString *> *)chatKeys { return @[@"fg.giphy.off", @"fg.reads.off", @"fg.typing.off"]; }
