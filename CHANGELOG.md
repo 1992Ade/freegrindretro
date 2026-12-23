@@ -25,5 +25,6 @@
 
 **Android**
 - Sign in with Apple (Apple's page inside the app).
+- Message menu: "Delete for me", and "Unsend for everyone" (Grindr keeps it for subscribers; the app says so).
 - Edit profile and My photos, video calls, Google and Facebook sign-in in the phone's browser.
 - Everything above.

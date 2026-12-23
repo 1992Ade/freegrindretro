@@ -364,6 +364,27 @@ class ChatActivity : Screen() {
 		if (m.str("type") == "Image" && m.str("body.url").isNotEmpty()) items.add(L("Save the photo") to {
 			if (Media.canSave(this)) Net.bg { val ok = Media.bytes(m.str("body.url"))?.let { Media.save(this, it, false) } == true; Net.ui { toast(if (ok) L("Saved to Photos") else L("Could not save")) } }
 		})
+		val mid = m.str("messageId")
+		if (mid.isNotEmpty() && !m.optBoolean("fgSending")) {
+			val body = mapOf("conversationId" to conversation, "messageId" to mid)
+			if (m.str("senderId") == me && !m.optBoolean("unsent") && m.str("type") != "Retract") items.add(L("Unsend for everyone") to {
+				Net.req("POST", "/v4/chat/message/unsend", body) { r ->
+					// 402: Grindr keeps "unsend" for its subscribers (same call as Free Grind and Open Grind).
+					when {
+						r.status == 402 -> dialog().setTitle(L("Unsend for everyone")).setMessage(L("Grindr keeps this for its subscribers. You can still delete the message for yourself.")).setPositiveButton(L("OK"), null).show()
+						r.error != null -> toast(L("Failed") + " (${r.error})")
+						else -> load()
+					}
+				}
+			})
+			items.add(L("Delete for me") to {
+				Net.req("POST", "/v4/chat/message/delete", body) { r ->
+					if (r.error != null) { toast(L("Failed") + " (${r.error})"); return@req }
+					val i = messages.indexOfFirst { it.str("messageId") == mid }
+					if (i >= 0) { messages.removeAt(i); list.adapter?.notifyDataSetChanged() }
+				}
+			})
+		}
 		if (items.isEmpty()) return
 		dialog().setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
 	}
