@@ -7,6 +7,7 @@
 - With a filter, a conversation that gets a message, or that you answer, goes up in the same filtered list; the screen stays where you were and no row disappears under your finger (an answered one stays in Unread until you refresh).
 - Ticked conversations that receive a message while you select are unticked. Before deleting, the app checks again and keeps those unless you choose "Delete anyway".
 - Deleted conversations leave the list one by one, the others stay put.
+- Swipe a conversation left to delete it at once (no question, the long swipe already says it); swipe right to pin or unpin it.
 - New "Oldest first" button next to the filters, to answer old conversations in order.
 - Larger photos (about a third) in Messages, Interest and Right Now.
 
@@ -16,6 +17,7 @@
 
 **Saved phrases**
 - Synchronised through your Grindr account: after any sign-in (e-mail, Google, Apple, Facebook, QR code) and when the app comes back, both lists are joined; a phrase deleted on one device is deleted on the other. They also appear in Grindr's own app.
+- Choosing a saved phrase replaces the text being written, ready to send.
 
 **Android**
 - Sign in with Apple (Apple's page inside the app).

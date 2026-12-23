@@ -119,6 +119,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 		val frame = FrameLayout(act)
 		list.layoutManager = LinearLayoutManager(act)
 		list.adapter = Adapter()
+		swipes()
 		albumGrid.layoutManager = GridLayoutManager(act, 3)
 		albumGrid.adapter = AlbumAdapter()
 		albumGrid.setPadding(act.dp(2), act.dp(2), act.dp(2), act.dp(2))
@@ -471,6 +472,52 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 		val n = if (showAlbums) albums.size else entries.size
 		empty.text = if (showAlbums) L("Nobody has shared an album with you.") else L("No conversations.")
 		empty.visibility = if (n == 0 && (showAlbums || !loading)) View.VISIBLE else View.GONE
+	}
+
+	/** Swipe left: Delete at once (a full swipe already says it, no question).
+	 *  Swipe right: Pin or Unpin. Not while selecting. */
+	private fun swipes() {
+		val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+		val text = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = act.dp(15).toFloat(); isFakeBoldText = true }
+		androidx.recyclerview.widget.ItemTouchHelper(object : androidx.recyclerview.widget.ItemTouchHelper.SimpleCallback(0,
+			androidx.recyclerview.widget.ItemTouchHelper.LEFT or androidx.recyclerview.widget.ItemTouchHelper.RIGHT) {
+			override fun onMove(rv: RecyclerView, a: RecyclerView.ViewHolder, b: RecyclerView.ViewHolder) = false
+			override fun getSwipeDirs(rv: RecyclerView, h: RecyclerView.ViewHolder) = if (selecting) 0 else super.getSwipeDirs(rv, h)
+			override fun getSwipeThreshold(h: RecyclerView.ViewHolder) = 0.5f
+			override fun onSwiped(h: RecyclerView.ViewHolder, dir: Int) {
+				val pos = h.adapterPosition
+				val d = entries.getOrNull(pos) ?: return
+				val cid = d.str("conversationId")
+				if (dir == androidx.recyclerview.widget.ItemTouchHelper.LEFT) {
+					Net.req("DELETE", "/v4/chat/conversation/$cid") { r ->
+						if (r.error != null) { act.toast(L("Failed") + " (${r.error})"); list.adapter?.notifyItemChanged(pos) } else removeRow(cid)
+					}
+				} else {
+					list.adapter?.notifyItemChanged(pos)   // the row comes back while Grindr answers
+					val pinned = d.flag("pinned")
+					Net.req("POST", "/v4/chat/conversation/$cid/" + if (pinned) "unpin" else "pin") { r ->
+						// Pinned ones go to the top in Grindr's order: reload, like Grindr's app.
+						if (r.error != null) act.toast(L("Failed") + " (${r.error})") else reload()
+					}
+				}
+			}
+			override fun onChildDraw(c: android.graphics.Canvas, rv: RecyclerView, h: RecyclerView.ViewHolder, dX: Float, dY: Float, state: Int, active: Boolean) {
+				val v = h.itemView
+				if (dX != 0f) {
+					val left = dX < 0
+					val pinned = entries.getOrNull(h.adapterPosition)?.flag("pinned") == true
+					paint.color = if (left) T.danger else T.accent
+					val r = if (left) android.graphics.RectF(v.right + dX, v.top.toFloat(), v.right.toFloat(), v.bottom.toFloat())
+						else android.graphics.RectF(v.left.toFloat(), v.top.toFloat(), v.left + dX, v.bottom.toFloat())
+					c.drawRect(r, paint)
+					text.color = if (left) 0xFFFFFFFF.toInt() else T.accentText
+					val label = if (left) L("Delete") else if (pinned) L("Unpin") else L("Pin")
+					val y = v.top + v.height / 2f + text.textSize / 3
+					if (left) c.drawText(label, v.right - act.dp(16) - text.measureText(label), y, text) else c.drawText(label, v.left + act.dp(16).toFloat(), y, text)
+				}
+				super.onChildDraw(c, rv, h, dX, dY, state, active)
+			}
+		}).attachToRecyclerView(list)
 	}
 
 	// MARK: Selection

@@ -849,6 +849,53 @@ static BOOL FGWithin(id value, id low, id high) {
 	[self.navigationController pushViewController:vc animated:YES];
 }
 
+// Swipe left: Delete at once (a full swipe already says it, no question), Mute.
+// Swipe right: Pin or Unpin.
+- (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath API_AVAILABLE(ios(11.0)) {
+	if (indexPath.row >= (NSInteger)self.entries.count) return nil;
+	NSDictionary *d = self.entries[indexPath.row];
+	NSString *cid = [FGUtil str:d[@"conversationId"]];
+	UIContextualAction *del = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive title:L(@"Delete")
+		handler:^(UIContextualAction *a, UIView *v, void (^done)(BOOL)) {
+		[FGAPI deleteConversation:cid completion:^(id j, NSInteger s, NSError *e) {
+			if (e) [FGUtil alert:self title:L(@"Failed") message:e.localizedDescription]; else [self removeRow:cid];
+		}];
+		done(YES);
+	}];
+	BOOL muted = FGFlag(d[@"muted"]);
+	UIContextualAction *mute = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal title:muted ? L(@"Unmute") : L(@"Mute")
+		handler:^(UIContextualAction *a, UIView *v, void (^done)(BOOL)) {
+		[FGAPI muteConversation:cid muted:!muted completion:^(id j, NSInteger s, NSError *e) {
+			if (e) [FGUtil alert:self title:L(@"Failed") message:e.localizedDescription]; else [self softUpdate];
+		}];
+		done(YES);
+	}];
+	mute.backgroundColor = [FGTheme border];
+	UISwipeActionsConfiguration *c = [UISwipeActionsConfiguration configurationWithActions:@[del, mute]];
+	c.performsFirstActionWithFullSwipe = YES;
+	return c;
+}
+
+- (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView leadingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath API_AVAILABLE(ios(11.0)) {
+	if (indexPath.row >= (NSInteger)self.entries.count) return nil;
+	NSDictionary *d = self.entries[indexPath.row];
+	NSString *cid = [FGUtil str:d[@"conversationId"]];
+	BOOL pinned = FGFlag(d[@"pinned"]);
+	UIContextualAction *pin = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal title:pinned ? L(@"Unpin") : L(@"Pin")
+		handler:^(UIContextualAction *a, UIView *v, void (^done)(BOOL)) {
+		[FGAPI pinConversation:cid pinned:!pinned completion:^(id j, NSInteger s, NSError *e) {
+			if (e) { [FGUtil alert:self title:L(@"Failed") message:e.localizedDescription]; return; }
+			// Pinned ones go to the top in Grindr's order: reload, like Grindr's app.
+			[self reload];
+		}];
+		done(YES);
+	}];
+	pin.backgroundColor = [FGTheme accent];
+	UISwipeActionsConfiguration *c = [UISwipeActionsConfiguration configurationWithActions:@[pin]];
+	c.performsFirstActionWithFullSwipe = YES;
+	return c;
+}
+
 - (NSArray<UITableViewRowAction *> *)tableView:(UITableView *)tableView editActionsForRowAtIndexPath:(NSIndexPath *)indexPath {
 	NSDictionary *d = self.entries[indexPath.row];
 	NSString *cid = [FGUtil str:d[@"conversationId"]];
