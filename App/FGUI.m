@@ -849,7 +849,7 @@ static UIView *FGLockCover;
 
 - (void)viewDidLoad {
 	[super viewDidLoad];
-	self.title = L(@"Theme and display");
+	self.title = L(@"Theme");
 	self.tableView.backgroundColor = [FGTheme background];
 }
 
@@ -876,7 +876,7 @@ static UIView *FGLockCover;
 	return v;
 }
 
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 5; }   // chat switches: in Me › Display
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 3; }   // units, grid columns and chat switches: in Me › Display
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
 	switch (section) {

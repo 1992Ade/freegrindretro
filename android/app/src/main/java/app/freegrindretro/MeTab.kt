@@ -115,14 +115,33 @@ class MeTab(act: MainActivity) : Tab(act) {
 
 	private fun display() {
 		heading(L("Display"))
-		row(L("Theme and display"), "›") { open("theme") }
+		row(L("Theme"), themeName() + "  ›") { open("theme") }
 		row(L("Language"), Strings.all.firstOrNull { it.first == Prefs.p.getString("fg.lang", "") }?.second ?: L("System")) { pickLanguage() }
+		row(L("Units"), if (Prefs.p.getBoolean("fg.imperial", false)) L("Imperial (mi, ft, lb)") else L("Metric (km, cm, kg)")) {
+			val options = listOf(L("Metric (km, cm, kg)"), L("Imperial (mi, ft, lb)"))
+			act.dialog().setTitle(L("Units")).setSingleChoiceItems(options.toTypedArray(), if (Prefs.p.getBoolean("fg.imperial", false)) 1 else 0) { d, i ->
+				d.dismiss(); Prefs.p.edit().putBoolean("fg.imperial", i == 1).apply(); rebuild()
+			}.show()
+		}
+		row(L("Grid columns"), Lf("%ld columns", maxOf(3, Prefs.p.getInt("fg.grid.columns", 3)))) { pickColumns() }
 		row(L("Maps app"), Maps.name(act)) {
 			val choices = Maps.choices(act)
 			act.dialog().setTitle(L("Maps app")).setSingleChoiceItems(choices.map { it.second }.toTypedArray(),
 				choices.indexOfFirst { it.first == (Prefs.p.getString("fg.maps", "ask") ?: "ask") }) { d, i ->
 				d.dismiss(); Prefs.p.edit().putString("fg.maps", choices[i].first).apply(); rebuild()
 			}.show()
+		}
+		// Privacy: Grindr's own settings for the account, as in its app (GET/PUT /v3/me/prefs/settings).
+		section(L("Privacy"))
+		val s = privacy
+		if (s == null) { loadPrivacy(); row(L("Loading…"), "") {} }
+		else for ((key, title, detail) in privacyRows) {
+			if (s.opt(key) !is Boolean) continue
+			switchRow(L(title), if (detail.isEmpty()) "" else L(detail), s.optBoolean(key)) { on ->
+				Net.req("PUT", "/v3/me/prefs/settings", mapOf("settings" to mapOf(key to on))) { r ->
+					if (r.error != null) { act.toast(L("Not saved") + " (${r.error})"); rebuild() } else s.put(key, on)
+				}
+			}
 		}
 		gap()
 		row(L("Clear image cache"), "") {
@@ -131,9 +150,9 @@ class MeTab(act: MainActivity) : Tab(act) {
 		}
 	}
 
-	/** Theme and display: the theme, each palette's colours, units, grid columns (FGDisplayViewController). */
+	/** Theme: the mode and each palette's colours (FGDisplaySettingsViewController). */
 	private fun theme() {
-		heading(L("Theme and display"))
+		heading(L("Theme"))
 		section(L("Theme"))
 		row(L("Theme"), themeName()) { pickTheme() }
 		// Each palette's colours; "Automatic" goes from one to the other.
@@ -154,13 +173,43 @@ class MeTab(act: MainActivity) : Tab(act) {
 				if (T.refresh(act)) act.recreate() else rebuild()
 			}
 		}
-		section(L("Units"))
-		row(L("Units"), if (Prefs.p.getBoolean("fg.imperial", false)) L("Imperial (mi, ft, lb)") else L("Metric (km, cm, kg)")) {
-			Prefs.p.edit().putBoolean("fg.imperial", !Prefs.p.getBoolean("fg.imperial", false)).apply()
-			rebuild()
+	}
+
+	private var privacy: JSONObject? = null
+	private val privacyRows = listOf(
+		Triple("incognito", "Incognito", "Hide your profile from the grid"),
+		Triple("locationSearchOptOut", "Hide from location search", "Not shown to people exploring your area"),
+		Triple("hideViewedMe", "Hide my views", "Others don't see you in Viewed Me"),
+		Triple("approximateDistance", "Approximate distance", "Show a rounded distance"),
+		Triple("showOnMap", "Show me on the map", ""),
+		Triple("viewRightNowNsfw", "Show NSFW in Right Now", ""),
+		Triple("showNudity", "Show nudity", ""))
+
+	private fun loadPrivacy() {
+		Net.req("GET", "/v3/me/prefs/settings") { r ->
+			// GET gives the preferences at the top level ({incognito, …}); PUT takes them under "settings".
+			val o = r.json as? JSONObject ?: return@req
+			privacy = o.optJSONObject("settings") ?: o
+			if (menu == "display") rebuild()
 		}
-		section(L("Grid columns"))
-		row(L("Grid columns"), Lf("%ld columns", maxOf(3, Prefs.p.getInt("fg.grid.columns", 3)))) { pickColumns() }
+	}
+
+	/** A switch for a setting of the account (on/off as given). */
+	private fun switchRow(title: String, detail: String, on: Boolean, changed: (Boolean) -> Unit) {
+		val r = LinearLayout(act).apply {
+			gravity = Gravity.CENTER_VERTICAL
+			setBackgroundColor(T.surface)
+			setPadding(act.dp(16), act.dp(8), act.dp(12), act.dp(8))
+		}
+		val texts = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+		texts.addView(act.label(title, 16f, T.text))
+		if (detail.isNotEmpty()) texts.addView(act.label(detail, 13f, T.muted))
+		r.addView(texts, LinearLayout.LayoutParams(0, WRAP, 1f))
+		r.addView(android.widget.Switch(act).apply {
+			isChecked = on
+			setOnCheckedChangeListener { _, v -> changed(v) }
+		})
+		column.addView(r, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = 1 })
 	}
 
 	private fun signOut() {
