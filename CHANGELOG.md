@@ -19,6 +19,9 @@
 - Synchronised through your Grindr account: after any sign-in (e-mail, Google, Apple, Facebook, QR code) and when the app comes back, both lists are joined; a phrase deleted on one device is deleted on the other. They also appear in Grindr's own app.
 - Choosing a saved phrase replaces the text being written, ready to send.
 
+**Signing in with the QR code**
+- The theme (mode and colours) comes along: the device that scans takes the one of the device that shows the code.
+
 **Android**
 - Sign in with Apple (Apple's page inside the app).
 - Edit profile and My photos, video calls, Google and Facebook sign-in in the phone's browser.

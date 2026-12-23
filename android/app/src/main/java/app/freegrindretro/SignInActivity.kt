@@ -102,7 +102,7 @@ class SignInActivity : Screen() {
 		Net.bg {
 			val r = Json.parse(try { Core.importSession(session.toString()) } catch (e: Throwable) { "" }) as? JSONObject
 			Net.ui {
-				if (r?.optBoolean("ok") == true) done() else toast(r?.optString("error").orEmpty().ifEmpty { L("Sign-in failed") })
+				if (r?.optBoolean("ok") == true) { Transfer.applyTheme(this@SignInActivity); done() } else toast(r?.optString("error").orEmpty().ifEmpty { L("Sign-in failed") })
 			}
 		}
 	}
