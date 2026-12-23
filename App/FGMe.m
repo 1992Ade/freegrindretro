@@ -57,10 +57,10 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	}];
 }
 
-// Three blocks: my profile, the settings (three submenus, then the QR code,
-// updates and about), then signing out. Home and travel are in Edit profile › Travel.
+// Two blocks: my profile, the settings (three submenus, then the QR code,
+// updates and about). Signing out and deleting the account are in Account. Home and travel are in Edit profile › Travel.
 - (NSArray *)sections {
-	if ([self.menu isEqualToString:@"account"]) return @[@[@"Account & privacy", @"Change password", @"Change email"]];
+	if ([self.menu isEqualToString:@"account"]) return @[@[@"Account & privacy", @"Change password", @"Change email"], @[@"Sign out", @"Delete my account"]];
 	if ([self.menu isEqualToString:@"notifications"])
 		return @[@[@"Notifications", @"Real-time notifications", @"Notification sound"],
 			@[@"Sound in the app", @"Sound when sending", @"Sound when receiving", @"Call ringtone", @"Vibration in the app"]];
@@ -70,7 +70,6 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	return @[
 		@[@"View my profile", @"Edit profile", @"Private photos", @"My albums", @"Blocked profiles", @"Hidden profiles", @"Saved phrases"],
 		@[@"Account", @"Notifications and sounds", @"Display", @"Open on another device", @"Check for updates", @"About Free Grind Retro"],
-		@[@"Sign out", @"Delete my account"],
 	];
 }
 
