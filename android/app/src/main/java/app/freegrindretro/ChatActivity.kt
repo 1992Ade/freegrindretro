@@ -374,15 +374,17 @@ class ChatActivity : Screen() {
 					.setMessage(L("The message is removed from the other person's conversation too. This can't be undone."))
 					.setNegativeButton(L("Cancel"), null)
 					.setPositiveButton(L("Unsend")) { _, _ ->
-						Net.req("POST", "/v4/chat/message/unsend", body) { r ->
-							// 402: Grindr keeps "unsend" for its subscribers (same call as Free Grind and Open Grind).
-							// The Honduras toggle in Me > Privacy clears this for the session's lifetime.
-							when {
-								r.status == 402 -> dialog().setTitle(L("Unsend for everyone")).setMessage(L("Grindr keeps this for its subscribers. You can still delete the message for yourself, or turn on \"Unsend for everyone (Honduras)\" in Me → Privacy.")).setPositiveButton(L("OK"), null).show()
-								r.error != null -> toast(L("Failed") + " (${r.error})")
-								else -> load()
+						// With Honduras on: refresh(Honduras) → unsend → refresh(nil).
+						// With it off: unsend straight, and 402 falls back as before.
+						Honduras.wrap({ done ->
+							Net.req("POST", "/v4/chat/message/unsend", body) { r ->
+								when {
+									r.status == 402 -> dialog().setTitle(L("Unsend for everyone")).setMessage(L("Grindr keeps this for its subscribers. You can still delete the message for yourself, or turn on \"Unsend for everyone (Honduras)\" in Me → Privacy.")).setPositiveButton(L("OK"), null).show()
+									r.error != null -> toast(L("Failed") + " (${r.error})")
+								}
+								done()
 							}
-						}
+						}, then = { load() })
 					}
 					.show()
 			})

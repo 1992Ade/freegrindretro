@@ -131,7 +131,6 @@ static void FGEventTrampoline(const char *type, const char *json, void *ctx) {
 - (void)signOut {
 	self.hasSession = NO;
 	for (NSString *k in @[@"fg.account.method", @"fg.account.email"]) [[NSUserDefaults standardUserDefaults] removeObjectForKey:k];
-	[[FGHonduras shared] stopTimer];
 	dispatch_async(self.queue, ^{ fg_sign_out(); });
 	[[NSFileManager defaultManager] removeItemAtPath:[NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject
 		stringByAppendingPathComponent:@"fg-profiles.json"] error:nil];

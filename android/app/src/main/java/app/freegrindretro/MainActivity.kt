@@ -67,10 +67,6 @@ class MainActivity : Screen() {
 		if (!listening) { listening = true; Notify.listen(this) }
 		Notify.onUnread { n -> (cells.getOrNull(3)?.getChildAt(1) as? TextView)?.text = if (n > 0) "${L(names[3])} ($n)" else L(names[3]) }
 		Notify.countUnread()
-		// Honduras entitlements are session-scoped: send them at launch and
-		// keep the periodic timer running while the app is open.
-		Honduras.refreshNowIfEnabled()
-		Honduras.startTimer()
 		show(Prefs.p.getInt("fg.tab", 0).coerceIn(0, 4))
 	}
 
@@ -107,10 +103,6 @@ class MainActivity : Screen() {
 		Notify.foreground = true
 		if (current >= 0) tabs[current]?.shown()
 		Notify.countUnread()
-		// The automatic refresh the crate runs while the app is in background
-		// wipes the Honduras entitlements: send them again on every return.
-		Honduras.refreshNowIfEnabled()
-		Honduras.startTimer()
 	}
 
 	companion object {

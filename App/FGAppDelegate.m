@@ -106,10 +106,6 @@
 - (void)showMain {
 	[[FGCore shared] start];
 	[FGCalls start];
-	// Honduras entitlements are session-scoped: send them at every launch
-	// and sign-in, then keep the periodic timer going.
-	[[FGHonduras shared] refreshNowIfEnabled];
-	[[FGHonduras shared] startTimer];
 	[[FGNotifier shared] performSelector:@selector(requestBadgePermission)];   // also starts listening
 	[FGAPI taps:^(id json, NSInteger s, NSError *e) {
 		if (!e) [[FGNotifier shared] updateTaps:[FGUtil value:json path:@"profiles"]];
@@ -212,10 +208,6 @@
 	[[FGNotifier shared] resetBadge];
 	[self countUnread];
 	[FGPhrases syncIfDue];   // phrases added or removed on another device
-	// Honduras entitlements expire with the next automatic session refresh:
-	// re-send them on every foreground, and keep the timer running.
-	[[FGHonduras shared] refreshNowIfEnabled];
-	[[FGHonduras shared] startTimer];
 	// Auto: iOS may have switched between light and dark meanwhile. Not over a
 	// call or a photo, which would close.
 	if ([[FGTheme mode] isEqualToString:@"auto"] && !self.window.rootViewController.presentedViewController && [FGTheme refresh]) [self themeChanged:NO];

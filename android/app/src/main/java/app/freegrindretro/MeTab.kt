@@ -265,7 +265,6 @@ class MeTab(act: MainActivity) : Tab(act) {
 
 	private fun signOut() {
 		act.confirm(L("Sign out?"), L("Sign out")) {
-			Honduras.stopTimer()
 			Net.bg {
 				try { Core.signOut() } catch (e: Throwable) {}
 				SentTaps.forget()

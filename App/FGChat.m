@@ -1504,13 +1504,16 @@ static __weak FGChatViewController *FGOpenChat;
 				preferredStyle:UIAlertControllerStyleAlert];
 			[ask addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
 			[ask addAction:[UIAlertAction actionWithTitle:L(@"Unsend") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *y) {
-				[FGAPI unsendMessage:self.conversationId messageId:mid completion:^(id j, NSInteger s, NSError *e) {
-					// 402: Grindr keeps "unsend" for its subscribers. The Honduras
-					// toggle in Me > Privacy clears this for the session's lifetime.
-					if (s == 402) [FGUtil alert:self title:L(@"Unsend for everyone") message:L(@"Grindr keeps this for its subscribers. You can still delete the message for yourself, or turn on \"Unsend for everyone (Honduras)\" in Me → Privacy.")];
-					else if (e) [FGUtil alert:self title:L(@"Failed") message:e.localizedDescription];
-					[self loadLatest];
-				}];
+				// With Honduras on: refresh(Honduras) → unsend → refresh(nil).
+				// With it off: unsend straight, and 402 falls back to "keep it
+				// for yourself" as before.
+				[[FGHonduras shared] wrap:^(void (^done)(void)) {
+					[FGAPI unsendMessage:self.conversationId messageId:mid completion:^(id j, NSInteger s, NSError *e) {
+						if (s == 402) [FGUtil alert:self title:L(@"Unsend for everyone") message:L(@"Grindr keeps this for its subscribers. You can still delete the message for yourself, or turn on \"Unsend for everyone (Honduras)\" in Me → Privacy.")];
+						else if (e) [FGUtil alert:self title:L(@"Failed") message:e.localizedDescription];
+						done();
+					}];
+				} then:^{ [self loadLatest]; }];
 			}]];
 			[self presentViewController:ask animated:YES completion:nil];
 		}]];

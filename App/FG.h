@@ -415,20 +415,21 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 
 #pragma mark - Honduras entitlement (optional, off by default)
 
-// Opt-in toggle that keeps a Honduras geohash on the session's refresh, which
-// Grindr treats as a different pricing region and so grants paid-tier
-// features (notably Unsend) at no cost. Violates Grindr's Terms of Service;
-// never on without an explicit switch flip in Me > Privacy. Also, the account
-// is at risk of being flagged if it currently pays a Grindr subscription
-// tied to a different region (mismatch between payment region and session
-// geohash).
+// Opt-in: at unsend time, briefly refreshes the session with a Honduras
+// geohash (Grindr grants paid-tier features to that region), sends the
+// unsend, then refreshes back with no geohash. Mirrors Open Grind: the
+// spoofing window is ~1 second, not persistent. Violates Grindr's Terms of
+// Service; the account can be flagged if it already pays a subscription
+// tied to another region.
 @interface FGHonduras : NSObject
 + (instancetype)shared;
 @property (nonatomic) BOOL enabled;                   // persisted in NSUserDefaults
 + (NSString *)geohash;                                // the Honduras geohash used
-- (void)refreshNowIfEnabled;                          // called at sign-in, foreground, and on a timer
-- (void)startTimer;                                   // every 15 min while the app runs
-- (void)stopTimer;
+// Refresh(Honduras) → run work → refresh(nil). `work` runs on the main thread
+// after the first refresh completes; `then` runs on the main thread after the
+// final refresh completes (or at once if the toggle is off: work is run
+// straight away, then `then`).
+- (void)wrap:(void (^)(void (^done)(void)))work then:(void (^)(void))then;
 @end
 
 #pragma mark - Screens

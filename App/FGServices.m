@@ -1009,27 +1009,19 @@ static AVAudioPlayer *FGPreviewPlayer;
 //
 // Opt-in: NSUserDefaults key "fg.honduras.enabled".
 //
-// Mechanism (publicly documented on opengrind.org/guides/bypasses, confirmed
-// working Sep 2026): Grindr re-reads the account's tiered feature
-// entitlements at every session refresh, keyed on the geohash sent in the
-// refresh request. Sending a Honduras geohash maps the account to a pricing
-// region where paid features (Unsend, grid unlock, expiring-image limits)
-// are free. The grindr crate's automatic background refreshes send no
-// geohash, so a plain refresh wipes the entitlements; we therefore proactively
-// refresh with the Honduras geohash well before the crate would refresh on
-// its own. Any API call made within the token's validity window still works
-// with the previous entitlements until the next refresh.
+// Mechanism (opengrind.org/guides/bypasses, confirmed Sep 2026): Grindr
+// re-reads tiered entitlements at every session refresh, keyed on the
+// geohash sent in that refresh. A Honduras geohash maps the account to a
+// region where UnsentMessage is free. Open Grind only applies this at the
+// moment of unsend — refresh(Honduras), send the unsend, refresh(nil) — so
+// the account is never shown as being in Honduras for more than one call.
+// We do the same.
 //
-// Keep a precision-10 geohash as the tests in the grindr crate do: these
-// coordinates place the session in central Tegucigalpa.
+// Precision-10 geohash in central Tegucigalpa (same granularity the grindr
+// crate uses in its tests).
 
 static NSString *const FGHondurasGeohash = @"d4ddr0u000";   // ~14.07°N, 87.19°W
 static NSString *const FGHondurasEnabledKey = @"fg.honduras.enabled";
-static const NSTimeInterval FGHondurasRefreshInterval = 15 * 60;   // 15 min
-
-@interface FGHonduras ()
-@property (nonatomic, strong) NSTimer *timer;
-@end
 
 @implementation FGHonduras
 
@@ -1045,35 +1037,22 @@ static const NSTimeInterval FGHondurasRefreshInterval = 15 * 60;   // 15 min
 - (BOOL)enabled { return [[NSUserDefaults standardUserDefaults] boolForKey:FGHondurasEnabledKey]; }
 
 - (void)setEnabled:(BOOL)enabled {
-	BOOL was = self.enabled;
 	[[NSUserDefaults standardUserDefaults] setBool:enabled forKey:FGHondurasEnabledKey];
-	if (enabled && !was) {
-		[self refreshNowIfEnabled];
-		[self startTimer];
-	} else if (!enabled && was) {
-		[self stopTimer];
-		// A plain refresh wipes the Honduras entitlements server-side at Grindr.
-		[[FGCore shared] refreshAtGeohash:nil completion:nil];
+}
+
+- (void)wrap:(void (^)(void (^)(void)))work then:(void (^)(void))then {
+	if (!self.enabled || ![FGCore shared].hasSession) {
+		// Run the work directly; nothing to restore afterwards.
+		work(^{ if (then) then(); });
+		return;
 	}
-}
-
-- (void)refreshNowIfEnabled {
-	if (!self.enabled) return;
-	if (![FGCore shared].hasSession) return;
-	[[FGCore shared] refreshAtGeohash:FGHondurasGeohash completion:nil];
-}
-
-- (void)startTimer {
-	[self stopTimer];
-	if (!self.enabled) return;
-	self.timer = [NSTimer scheduledTimerWithTimeInterval:FGHondurasRefreshInterval
-		target:self selector:@selector(refreshNowIfEnabled) userInfo:nil repeats:YES];
-	self.timer.tolerance = 60;
-}
-
-- (void)stopTimer {
-	[self.timer invalidate];
-	self.timer = nil;
+	[[FGCore shared] refreshAtGeohash:FGHondurasGeohash completion:^(NSDictionary *r) {
+		work(^{
+			[[FGCore shared] refreshAtGeohash:nil completion:^(NSDictionary *r2) {
+				if (then) then();
+			}];
+		});
+	}];
 }
 
 @end
