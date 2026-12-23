@@ -80,10 +80,11 @@ class MeTab(act: MainActivity) : Tab(act) {
 		row(L("My albums"), "") { act.startActivity(Intent(act, MyAlbumsActivity::class.java)) }
 		row(L("Saved phrases"), Phrases.all().size.toString()) { act.startActivity(Intent(act, PhrasesActivity::class.java)) }
 		section(L("Settings"))
-		row(L("Account"), "›") { open("account") }
-		row(L("Notifications and sounds"), "›") { open("notifications") }
+		// A-Z in French: Application, Compte, Confidentialité, Notifications.
 		row(L("App"), "›") { open("display") }   // the app's settings
+		row(L("Account"), "›") { open("account") }
 		row(L("Privacy"), "›") { open("privacy") }
+		row(L("Notifications and sounds"), "›") { open("notifications") }
 		gap()
 		row(L("Open on another device"), "", icon = "qr") { act.startActivity(Intent(act, TransferActivity::class.java)) }
 		row(L("Check for updates"), "") { Updates.check(act) }

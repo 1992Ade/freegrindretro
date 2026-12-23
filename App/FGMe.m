@@ -84,7 +84,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 			@[@"Clear image cache", @"Journal"]];
 	return @[
 		@[@"View my profile", @"Edit profile", @"Private photos", @"My albums", @"Saved phrases"],
-		@[@"Account", @"Notifications and sounds", @"App", @"Privacy"],
+		@[@"App", @"Account", @"Privacy", @"Notifications and sounds"],   // A-Z in French: Application, Compte, Confidentialité, Notifications
 		@[@"Open on another device", @"Check for updates", @"About Free Grind Retro"],
 	];
 }
