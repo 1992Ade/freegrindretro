@@ -316,7 +316,9 @@
 	[self refreshChips];
 	NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
 	[nc addObserver:self selector:@selector(wsEvent:) name:FGWSEventNotification object:nil];
-	[nc addObserver:self selector:@selector(reload) name:FGInboxChangedNotification object:nil];
+	// A chat opened or read: merged into the list as it is (a full reload went back to
+	// the first page only, and so lost my place further down).
+	[nc addObserver:self selector:@selector(inboxChanged) name:FGInboxChangedNotification object:nil];
 
 	// Stays at the top of the screen while the list is frozen: what moved, and a tap to put it in order.
 	self.banner = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -331,6 +333,11 @@
 	self.banner.hidden = YES;
 	[self.banner addTarget:self action:@selector(applyPending) forControlEvents:UIControlEventTouchUpInside];
 	[self.tableView addSubview:self.banner];
+}
+
+- (void)inboxChanged {
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(softUpdate) object:nil];
+	[self performSelector:@selector(softUpdate) withObject:nil afterDelay:0.6];
 }
 
 #pragma mark Frozen list
