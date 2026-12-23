@@ -8,6 +8,9 @@
 	<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 	<uses-permission android:name="android.permission.CAMERA" />
 	<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+	<!-- Real-time notifications ForegroundService: keeps the Grindr WebSocket connected. -->
+	<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 	<uses-permission android:name="android.permission.VIBRATE" />
 	<uses-permission android:name="android.permission.RECORD_AUDIO" />
 	<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -80,5 +83,10 @@
 			android:name=".NotifyJob"
 			android:exported="false"
 			android:permission="android.permission.BIND_JOB_SERVICE" />
+		<!-- Real-time notifications: foreground service keeps the WebSocket alive. -->
+		<service
+			android:name=".RealtimeService"
+			android:exported="false"
+			android:foregroundServiceType="dataSync" />
 	</application>
 </manifest>

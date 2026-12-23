@@ -67,6 +67,8 @@ class MainActivity : Screen() {
 		if (!listening) { listening = true; Notify.listen(this) }
 		Notify.onUnread { n -> (cells.getOrNull(3)?.getChildAt(1) as? TextView)?.text = if (n > 0) "${L(names[3])} ($n)" else L(names[3]) }
 		Notify.countUnread()
+		// Real-time notifications: start the ForegroundService if the user opted in.
+		if (RealtimeService.isEnabled()) RealtimeService.start(this)
 		show(Prefs.p.getInt("fg.tab", 0).coerceIn(0, 4))
 	}
 
@@ -111,7 +113,9 @@ class MainActivity : Screen() {
 
 	override fun onPause() {
 		super.onPause()
-		if (App.hasSession) Net.bg { try { Core.setActive(false) } catch (e: Throwable) {} }
+		// Keep the Grindr WebSocket connected in background when the user asked
+		// for real-time notifications; otherwise let Core sleep to save battery.
+		if (App.hasSession && !RealtimeService.isEnabled()) Net.bg { try { Core.setActive(false) } catch (e: Throwable) {} }
 		Notify.foreground = false
 	}
 

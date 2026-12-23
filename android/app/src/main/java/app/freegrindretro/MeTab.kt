@@ -115,6 +115,19 @@ class MeTab(act: MainActivity) : Tab(act) {
 	private fun notifications() {
 		heading(L("Notifications and sounds"))
 		toggle(L("Notifications"), "fg.notify.off")
+		switchRow(L("Real-time notifications"), L("Instantly notified. Costs more battery."), RealtimeService.isEnabled()) { on ->
+			if (on) {
+				act.dialog()
+					.setTitle(L("Real-time notifications"))
+					.setMessage(L("The app keeps running in the background with a persistent notification, so messages arrive at once. This is the only way to get instant notifications without sending your Grindr session to a third-party server. It uses noticeably more battery. Without it, Android checks for new messages on its own schedule (every 15 minutes or more)."))
+					.setPositiveButton(L("Turn on")) { _, _ -> RealtimeService.setEnabled(act, true); rebuild() }
+					.setNegativeButton(L("Cancel")) { _, _ -> rebuild() }
+					.setOnCancelListener { rebuild() }
+					.show()
+			} else {
+				RealtimeService.setEnabled(act, false)
+			}
+		}
 		gap()
 		toggle(L("Sound in the app"), "fg.inapp.sound.off")
 		row(L("Sound when sending"), Sounds.name(act, "sent")) { Sounds.pick(act, "sent", 21) }
@@ -265,6 +278,7 @@ class MeTab(act: MainActivity) : Tab(act) {
 
 	private fun signOut() {
 		act.confirm(L("Sign out?"), L("Sign out")) {
+			RealtimeService.stop(act)
 			Net.bg {
 				try { Core.signOut() } catch (e: Throwable) {}
 				SentTaps.forget()
