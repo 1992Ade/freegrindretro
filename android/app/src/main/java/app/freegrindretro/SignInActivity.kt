@@ -41,7 +41,7 @@ class SignInActivity : Screen() {
 				Net.ui {
 					go.isEnabled = true
 					go.alpha = 1f
-					if (r?.optBoolean("ok") == true) done() else toast(r?.optString("error").orEmpty().ifEmpty { L("Sign-in failed") })
+					if (r?.optBoolean("ok") == true) { Account.remember("email", e); done() } else toast(r?.optString("error").orEmpty().ifEmpty { L("Sign-in failed") })
 				}
 			}
 		}
@@ -88,7 +88,7 @@ class SignInActivity : Screen() {
 			val r = Json.parse(try { Core.signInThirdParty(provider, tokens.first(), Geo.hash()) } catch (e: Throwable) { "" }) as? JSONObject
 			Net.ui {
 				when {
-					r?.optBoolean("ok") == true -> done()
+					r?.optBoolean("ok") == true -> { Account.remember(provider, null); done() }
 					tokens.size > 1 -> tryTokens(provider, tokens.drop(1))
 					else -> toast(r?.optString("error").orEmpty().ifEmpty { L("Sign-in failed") })
 				}

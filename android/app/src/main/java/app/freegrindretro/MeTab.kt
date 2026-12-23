@@ -52,6 +52,7 @@ class MeTab(act: MainActivity) : Tab(act) {
 			"account" -> account()
 			"notifications" -> notifications()
 			"display" -> display()
+			"privacy" -> privacy()
 			"theme" -> theme()
 			else -> main()
 		}
@@ -77,13 +78,12 @@ class MeTab(act: MainActivity) : Tab(act) {
 		row(L("Edit profile"), "") { act.startActivity(Intent(act, ProfileEditActivity::class.java)) }
 		row(L("My photos"), "") { act.startActivity(Intent(act, MyPhotosActivity::class.java)) }
 		row(L("My albums"), "") { act.startActivity(Intent(act, MyAlbumsActivity::class.java)) }
-		row(L("Blocked profiles"), "") { act.startActivity(Intent(act, PeopleListActivity::class.java)) }
-		row(L("Hidden profiles"), "") { act.startActivity(Intent(act, PeopleListActivity::class.java).putExtra("hidden", true)) }
 		row(L("Saved phrases"), Phrases.all().size.toString()) { act.startActivity(Intent(act, PhrasesActivity::class.java)) }
 		section(L("Settings"))
 		row(L("Account"), "›") { open("account") }
 		row(L("Notifications and sounds"), "›") { open("notifications") }
 		row(L("Display"), "›") { open("display") }
+		row(L("Privacy"), "›") { open("privacy") }
 		gap()
 		row(L("Open on another device"), "", icon = "qr") { act.startActivity(Intent(act, TransferActivity::class.java)) }
 		row(L("Check for updates"), "") { Updates.check(act) }
@@ -97,6 +97,10 @@ class MeTab(act: MainActivity) : Tab(act) {
 
 	private fun account() {
 		heading(L("Account"))
+		row(L("Account type"), Account.methodName()) {}
+		row(L("Email"), Account.email()) {}
+		column.addView(act.label(L("Known from the sign-in on this device (or the device that showed the QR code); Grindr does not send it back."), 13f, T.muted).apply { setPadding(act.dp(16), act.dp(6), act.dp(16), 0) })
+		gap()
 		row(L("Change password"), "") { changePassword() }
 		row(L("Change email"), "") { changeEmail() }
 		gap()
@@ -131,8 +135,18 @@ class MeTab(act: MainActivity) : Tab(act) {
 				d.dismiss(); Prefs.p.edit().putString("fg.maps", choices[i].first).apply(); rebuild()
 			}.show()
 		}
+		gap()
+		row(L("Clear image cache"), "") {
+			Net.bg { Img.clear() }
+			act.toast(L("Done"))
+		}
+	}
+
+	/** Privacy: Grindr's own privacy settings, then blocked and hidden profiles (like the iPhone). */
+	private fun privacy() {
+		heading(L("Privacy"))
 		// Privacy: Grindr's own settings for the account, as in its app (GET/PUT /v3/me/prefs/settings).
-		section(L("Privacy"))
+		section(L("Grindr account"))
 		val s = privacy
 		if (s == null) { loadPrivacy(); row(L("Loading…"), "") {} }
 		else for ((key, title, detail) in privacyRows) {
@@ -144,10 +158,8 @@ class MeTab(act: MainActivity) : Tab(act) {
 			}
 		}
 		gap()
-		row(L("Clear image cache"), "") {
-			Net.bg { Img.clear() }
-			act.toast(L("Done"))
-		}
+		row(L("Blocked profiles"), "") { act.startActivity(Intent(act, PeopleListActivity::class.java)) }
+		row(L("Hidden profiles"), "") { act.startActivity(Intent(act, PeopleListActivity::class.java).putExtra("hidden", true)) }
 	}
 
 	/** Theme: the mode and each palette's colours (FGDisplaySettingsViewController). */
@@ -190,7 +202,7 @@ class MeTab(act: MainActivity) : Tab(act) {
 			// GET gives the preferences at the top level ({incognito, …}); PUT takes them under "settings".
 			val o = r.json as? JSONObject ?: return@req
 			privacy = o.optJSONObject("settings") ?: o
-			if (menu == "display") rebuild()
+			if (menu == "privacy") rebuild()
 		}
 	}
 
@@ -217,6 +229,7 @@ class MeTab(act: MainActivity) : Tab(act) {
 			Net.bg {
 				try { Core.signOut() } catch (e: Throwable) {}
 				SentTaps.forget()
+				Account.forget()
 				Net.ui {
 					// Nothing of the account stays in the notification shade.
 					Notify.clearAll(act)

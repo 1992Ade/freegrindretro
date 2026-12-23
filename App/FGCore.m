@@ -92,7 +92,10 @@ static void FGEventTrampoline(const char *type, const char *json, void *ctx) {
 	NSString *geohash = [FGLocation shared].geohash;
 	dispatch_async(self.queue, ^{
 		NSString *text = FGTake(fg_sign_in_email(email.UTF8String, password.UTF8String, geohash.UTF8String));
-		[self signInResult:text completion:completion];
+		[self signInResult:text completion:^(NSDictionary *r) {
+			if (FGFlag(r[@"ok"])) [FGCore rememberAccount:@"email" email:email];
+			completion(r);
+		}];
 	});
 }
 
@@ -100,12 +103,24 @@ static void FGEventTrampoline(const char *type, const char *json, void *ctx) {
 	NSString *geohash = [FGLocation shared].geohash;
 	dispatch_async(self.queue, ^{
 		NSString *text = FGTake(fg_sign_in_third_party(provider.UTF8String, token.UTF8String, geohash.UTF8String));
-		[self signInResult:text completion:completion];
+		[self signInResult:text completion:^(NSDictionary *r) {
+			if (FGFlag(r[@"ok"])) [FGCore rememberAccount:provider email:nil];
+			completion(r);
+		}];
 	});
+}
+
+// How this account signs in (email, google, apple, facebook) and its e-mail when known,
+// kept on the phone for Me › Account (Grindr does not give them back).
++ (void)rememberAccount:(NSString *)method email:(nullable NSString *)email {
+	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+	[d setObject:method forKey:@"fg.account.method"];
+	if (email.length) [d setObject:email forKey:@"fg.account.email"]; else [d removeObjectForKey:@"fg.account.email"];
 }
 
 - (void)signOut {
 	self.hasSession = NO;
+	for (NSString *k in @[@"fg.account.method", @"fg.account.email"]) [[NSUserDefaults standardUserDefaults] removeObjectForKey:k];
 	dispatch_async(self.queue, ^{ fg_sign_out(); });
 	[[NSFileManager defaultManager] removeItemAtPath:[NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject
 		stringByAppendingPathComponent:@"fg-profiles.json"] error:nil];

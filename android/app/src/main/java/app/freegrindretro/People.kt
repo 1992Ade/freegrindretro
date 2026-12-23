@@ -191,3 +191,18 @@ object SentTaps {
 		Prefs.p.edit().remove(KEY).apply()
 	}
 }
+
+/** How this account signs in (email, google, apple, facebook) and its e-mail when known,
+ *  kept on the phone for Me › Account (Grindr does not give them back). Same as the iPhone. */
+object Account {
+	fun remember(method: String, email: String?) {
+		Prefs.p.edit().putString("fg.account.method", method).apply {
+			if (email.isNullOrEmpty()) remove("fg.account.email") else putString("fg.account.email", email)
+		}.apply()
+	}
+	fun forget() = Prefs.p.edit().remove("fg.account.method").remove("fg.account.email").apply()
+	fun methodName(): String = when (Prefs.p.getString("fg.account.method", "")) {
+		"email" -> L("Email and password"); "google" -> "Google"; "apple" -> "Apple"; "facebook" -> "Facebook"; else -> L("Not known")
+	}
+	fun email(): String = Prefs.p.getString("fg.account.email", "")?.takeIf { it.isNotEmpty() } ?: L("Not known")
+}

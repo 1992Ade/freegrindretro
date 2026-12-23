@@ -821,3 +821,8 @@
 "Privacy" = "隐私";
 "Show nudity" = "显示裸露内容";
 "App lock, read receipts and typing are kept on this device; the others are your Grindr account's, as in Grindr's app." = "应用锁、已读回执和“正在输入”保存在本设备；其余为你的 Grindr 账户设置，与 Grindr 应用一致。";
+"Account type" = "账户类型";
+"Not known" = "未知";
+"Email and password" = "邮箱和密码";
+"Grindr account" = "Grindr 账户";
+"Known from the sign-in on this device (or the device that showed the QR code); Grindr does not send it back." = "来自本设备（或显示二维码的设备）上的登录；Grindr 不会返回此信息。";

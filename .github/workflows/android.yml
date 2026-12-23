@@ -7,7 +7,7 @@ name: Build the Android .apk
 # iPhone release never brings a half-finished Android version with it.
 on:
   push:
-    branches: [main, android]
+    branches: [main]
     paths: ['android/**', 'core/**', 'Resources/**', '.github/workflows/android.yml']
   workflow_dispatch:
     inputs:

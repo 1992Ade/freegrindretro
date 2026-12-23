@@ -38,7 +38,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 - (instancetype)initWithMenu:(NSString *)menu {
 	if ((self = [super initWithStyle:UITableViewStyleGrouped])) {
 		_menu = [menu copy];
-		self.title = menu ? L((@{@"account": @"Account", @"notifications": @"Notifications and sounds", @"display": @"Display"}[menu])) : nil;
+		self.title = menu ? L((@{@"account": @"Account", @"notifications": @"Notifications and sounds", @"display": @"Display", @"privacy": @"Privacy"}[menu])) : nil;
 	}
 	return self;
 }
@@ -46,7 +46,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 - (void)viewDidLoad {
 	[super viewDidLoad];
 	self.tableView.backgroundColor = [FGTheme background];
-	if ([self.menu isEqualToString:@"display"]) [self loadPrivacy];
+	if ([self.menu isEqualToString:@"privacy"]) [self loadPrivacy];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -62,17 +62,18 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 // Three blocks: my profile, the settings (three submenus), then the QR code,
 // updates and about on their own. Signing out and deleting the account are in Account. Home and travel are in Edit profile › Travel.
 - (NSArray *)sections {
-	if ([self.menu isEqualToString:@"account"]) return @[@[@"Change password", @"Change email"], @[@"Sign out", @"Delete my account"]];
+	if ([self.menu isEqualToString:@"account"]) return @[@[@"Account type", @"Email"], @[@"Change password", @"Change email"], @[@"Sign out", @"Delete my account"]];
+	if ([self.menu isEqualToString:@"privacy"])
+		return @[@[@"App lock", @"Send read receipts", @"Show when I'm typing"], self.privacyShown.count ? self.privacyShown : @[@"Loading…"], @[@"Blocked profiles", @"Hidden profiles"]];
 	if ([self.menu isEqualToString:@"notifications"])
 		return @[@[@"Notifications", @"Real-time notifications", @"Notification sound"],
 			@[@"Sound in the app", @"Sound when sending", @"Sound when receiving", @"Call ringtone", @"Vibration in the app"]];
 	if ([self.menu isEqualToString:@"display"])
 		return @[@[@"Theme", @"Language", @"Units", @"Grid columns", @"App icon", @"Maps app", @"GIF search (GIPHY)"],
-			[@[@"App lock", @"Send read receipts", @"Show when I'm typing"] arrayByAddingObjectsFromArray:self.privacyShown],
 			@[@"Clear image cache", @"Journal"]];
 	return @[
-		@[@"View my profile", @"Edit profile", @"Private photos", @"My albums", @"Blocked profiles", @"Hidden profiles", @"Saved phrases"],
-		@[@"Account", @"Notifications and sounds", @"Display"],
+		@[@"View my profile", @"Edit profile", @"Private photos", @"My albums", @"Saved phrases"],
+		@[@"Account", @"Notifications and sounds", @"Display", @"Privacy"],
 		@[@"Open on another device", @"Check for updates", @"About Free Grind Retro"],
 	];
 }
@@ -124,7 +125,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-	if ([self.menu isEqualToString:@"display"] && section == 1) return L(@"Privacy");
+	if ([self.menu isEqualToString:@"privacy"] && section == 1) return L(@"Grindr account");
 	if (self.menu) return nil;
 	if (section == 0) {
 		NSString *name = [FGUtil str:self.me[@"displayName"]];
@@ -135,7 +136,8 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
 	if ([self.menu isEqualToString:@"display"] && section == 0) return L(@"GIF search off: the button is hidden and the app never contacts GIPHY.");
-	if ([self.menu isEqualToString:@"display"] && section == 1) return L(@"App lock, read receipts and typing are kept on this device; the others are your Grindr account's, as in Grindr's app.");
+	if ([self.menu isEqualToString:@"privacy"] && section == 0) return L(@"App lock, read receipts and typing are kept on this device; the others are your Grindr account's, as in Grindr's app.");
+	if ([self.menu isEqualToString:@"account"] && section == 0) return L(@"Known from the sign-in on this device (or the device that showed the QR code); Grindr does not send it back.");
 	if ([self.menu isEqualToString:@"notifications"] && section == 0) {
 		return L(@"Notifications: Grindr only pushes to its own app. Free Grind Retro checks your inbox when iOS wakes it in the background (every 15 minutes or more) and shows a local notification.\n\nReal time keeps the app running in the background with a silent audio session, so every message is notified at once, and the inbox is also checked every minute. It uses more battery, and iOS can still close the app when memory runs low.");
 	}
@@ -171,7 +173,18 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		[s addTarget:self action:@selector(realtimeToggled:) forControlEvents:UIControlEventValueChanged];
 		cell.accessoryView = s;
 		cell.selectionStyle = UITableViewCellSelectionStyleNone;
-	} else if ([self.menu isEqualToString:@"display"] && [self privacyRow:title]) {
+	} else if ([title isEqualToString:@"Account type"] || [title isEqualToString:@"Email"]) {
+		NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+		NSString *method = [d stringForKey:@"fg.account.method"];
+		NSDictionary *names = @{@"email": @"Email and password", @"google": @"Google", @"apple": @"Apple", @"facebook": @"Facebook"};
+		cell.detailTextLabel.text = [title isEqualToString:@"Email"] ? ([d stringForKey:@"fg.account.email"] ?: L(@"Not known"))
+			: (names[method] ? L(names[method]) : L(@"Not known"));
+		cell.accessoryType = UITableViewCellAccessoryNone;
+		cell.selectionStyle = UITableViewCellSelectionStyleNone;
+	} else if ([title isEqualToString:@"Loading…"]) {
+		cell.accessoryType = UITableViewCellAccessoryNone;
+		cell.textLabel.textColor = [FGTheme muted];
+	} else if ([self.menu isEqualToString:@"privacy"] && [self privacyRow:title]) {
 		NSArray *r = [self privacyRow:title];
 		UITableViewCell *sub = FGCell(UITableViewCellStyleSubtitle);
 		sub.textLabel.text = L(title);
@@ -373,6 +386,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	else if ([title isEqualToString:@"Account"]) vc = [[FGMeViewController alloc] initWithMenu:@"account"];
 	else if ([title isEqualToString:@"Notifications and sounds"]) vc = [[FGMeViewController alloc] initWithMenu:@"notifications"];
 	else if ([title isEqualToString:@"Display"]) vc = [[FGMeViewController alloc] initWithMenu:@"display"];
+	else if ([title isEqualToString:@"Privacy"]) vc = [[FGMeViewController alloc] initWithMenu:@"privacy"];
 	else if ([title isEqualToString:@"Clear image cache"]) { [self clearCache]; return; }
 	else if ([title isEqualToString:@"Check for updates"]) { [self checkUpdates]; return; }
 	else if ([title isEqualToString:@"Maps app"]) { [self pickMaps]; return; }

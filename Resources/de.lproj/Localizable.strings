@@ -821,3 +821,8 @@
 "Privacy" = "Datenschutz";
 "Show nudity" = "Nacktheit anzeigen";
 "App lock, read receipts and typing are kept on this device; the others are your Grindr account's, as in Grindr's app." = "App-Sperre, Lesebestätigungen und Tippanzeige bleiben auf diesem Gerät; die anderen gehören zu deinem Grindr-Konto, wie in der Grindr-App.";
+"Account type" = "Kontotyp";
+"Not known" = "Unbekannt";
+"Email and password" = "E-Mail und Passwort";
+"Grindr account" = "Grindr-Konto";
+"Known from the sign-in on this device (or the device that showed the QR code); Grindr does not send it back." = "Bekannt von der Anmeldung auf diesem Gerät (oder dem Gerät, das den QR-Code zeigte); Grindr gibt es nicht zurück.";

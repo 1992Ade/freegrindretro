@@ -196,7 +196,8 @@ static NSString *const FGTransferMark = @"FGR1:";
 	// The theme goes with the account: the device that scans takes it (same keys on Android).
 	NSMutableDictionary *theme = [NSMutableDictionary dictionary];
 	for (NSString *k in @[@"fg.theme", @"fg.theme.dark.background", @"fg.theme.dark.accent", @"fg.theme.dark.received", @"fg.theme.light.background", @"fg.theme.light.accent", @"fg.theme.light.received"]) { NSString *v = [[NSUserDefaults standardUserDefaults] stringForKey:k]; if (v) theme[k] = v; }
-	NSString *text = [FGTransferMark stringByAppendingString:[FGUtil jsonString:@{@"s": session, @"t": @((long long)[[NSDate date] timeIntervalSince1970]), @"th": theme}]];
+	NSString *text = [FGTransferMark stringByAppendingString:[FGUtil jsonString:@{@"s": session, @"t": @((long long)[[NSDate date] timeIntervalSince1970]), @"th": theme,
+		@"a": @{@"m": [[NSUserDefaults standardUserDefaults] stringForKey:@"fg.account.method"] ?: @"", @"e": [[NSUserDefaults standardUserDefaults] stringForKey:@"fg.account.email"] ?: @""}}]];
 	CIFilter *f = [CIFilter filterWithName:@"CIQRCodeGenerator"];
 	[f setValue:[text dataUsingEncoding:NSUTF8StringEncoding] forKey:@"inputMessage"];
 	[f setValue:@"L" forKey:@"inputCorrectionLevel"];
@@ -282,6 +283,8 @@ static NSString *const FGTransferMark = @"FGR1:";
 		NSDictionary *theme = [d[@"th"] isKindOfClass:[NSDictionary class]] ? d[@"th"] : nil;
 		[[FGCore shared] importSession:session completion:^(NSDictionary *result) {
 			[FGPhrases sync];   // the other device's phrases, joined with mine
+			NSDictionary *acct = [d[@"a"] isKindOfClass:[NSDictionary class]] ? d[@"a"] : nil;
+			if (FGFlag(result[@"ok"]) && [FGUtil str:acct[@"m"]].length) [FGCore rememberAccount:[FGUtil str:acct[@"m"]] email:[FGUtil str:acct[@"e"]]];
 			if (theme.count && FGFlag(result[@"ok"])) {
 				// The other device's theme: mode and its colours (those it did not change are reset).
 				NSUserDefaults *u = [NSUserDefaults standardUserDefaults];

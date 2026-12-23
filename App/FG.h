@@ -106,6 +106,7 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 @interface FGCore : NSObject
 + (instancetype)shared;
 @property (nonatomic, readonly) BOOL hasSession;
++ (void)rememberAccount:(NSString *)method email:(nullable NSString *)email;
 @property (nonatomic, readonly) BOOL wsConnected;
 @property (nonatomic, readonly, copy) NSString *profileId;
 - (void)start;
