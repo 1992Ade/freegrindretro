@@ -867,3 +867,7 @@
 "Keeps the connection open so messages arrive at once." = "保持连接开启,让消息立即送达。";
 "Grindr is kept connected. Tap to open the app." = "Grindr 保持连接。点击打开应用。";
 "The app keeps running in the background with a persistent notification, so messages arrive at once. This is the only way to get instant notifications without sending your Grindr session to a third-party server. It uses noticeably more battery. Without it, Android checks for new messages on its own schedule (every 15 minutes or more)." = "应用通过一个常驻通知在后台持续运行,让消息立即送达。这是在不把你的 Grindr 会话发送给第三方服务器的前提下获得即时通知的唯一方式。它会明显更耗电。否则,Android 会按自己的节奏检查新消息（每 15 分钟或更久）。";
+
+/* 1.3.6 Android: view-once photo send */
+"Send as view-once" = "x";
+"Send %ld photo(s)" = "以仅看一次发送";

@@ -867,3 +867,7 @@
 "Keeps the connection open so messages arrive at once." = "Garde la connexion ouverte pour que les messages arrivent tout de suite.";
 "Grindr is kept connected. Tap to open the app." = "Grindr reste connecté. Touche pour ouvrir l'app.";
 "The app keeps running in the background with a persistent notification, so messages arrive at once. This is the only way to get instant notifications without sending your Grindr session to a third-party server. It uses noticeably more battery. Without it, Android checks for new messages on its own schedule (every 15 minutes or more)." = "L'app continue de tourner en arrière-plan avec une notification persistante, pour que les messages arrivent tout de suite. C'est la seule façon d'avoir des notifications instantanées sans envoyer ta session Grindr à un serveur tiers. Ça consomme nettement plus de batterie. Sans ça, Android vérifie les nouveaux messages à son propre rythme (toutes les 15 minutes ou plus).";
+
+/* 1.3.6 Android: view-once photo send */
+"Send as view-once" = "x";
+"Send %ld photo(s)" = "Envoyer en vue unique";

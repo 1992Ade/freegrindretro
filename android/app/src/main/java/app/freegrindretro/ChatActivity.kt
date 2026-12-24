@@ -287,8 +287,17 @@ class ChatActivity : Screen() {
 			}
 			return
 		}
+		sendOutbound(ref, type, body, outbound, restore)
+	}
+
+	private fun sendOutbound(ref: String, type: String, body: Map<String, Any>, outbound: HashMap<String, Any>, restore: String?) {
 		Net.req("POST", "/v4/chat/message/send", outbound) { r ->
-			if (r.error != null) { failed(ref, r.error, restore); return@req }
+			if (r.error != null) {
+				// 402 on a view-once: Grindr limits them on free accounts since Sep 2026.
+				// Offer the Honduras bypass for this send only (mirrors iOS).
+				if (r.status == 402 && type == "ExpiringImage") { offerHondurasForViewOnce(ref, type, body, outbound, restore); return@req }
+				failed(ref, r.error, restore); return@req
+			}
 			val sent = r.json as? JSONObject
 			val i = messages.indexOfFirst { it.str("messageId") == ref }
 			if (sent != null && sent.str("messageId").isNotEmpty() && i >= 0) {
@@ -296,6 +305,31 @@ class ChatActivity : Screen() {
 				list.adapter?.notifyItemChanged(i)
 			} else load()
 		}
+	}
+
+	private fun offerHondurasForViewOnce(ref: String, type: String, body: Map<String, Any>, outbound: HashMap<String, Any>, restore: String?) {
+		val alreadyOn = Honduras.enabled
+		dialog()
+			.setTitle(L("View-once limited"))
+			.setMessage(if (alreadyOn) L("Grindr returned 402 even with Honduras on. Retry?")
+				else L("Grindr limits view-once photos on free accounts. Turn on \"Unsend for everyone (Honduras)\" for this send and retry? It violates Grindr's Terms of Service; the switch warns about it in Me → Privacy."))
+			.setNegativeButton(L("Cancel")) { _, _ -> failed(ref, L("View-once refused by Grindr (free limit)."), restore) }
+			.setPositiveButton(if (alreadyOn) L("Retry") else L("Turn on and retry")) { _, _ ->
+				if (!alreadyOn) Honduras.enabled = true
+				// Re-send wrapped: refresh(Honduras) → send → refresh(nil). Reuse the same ref/row.
+				Honduras.wrap({ done ->
+					Net.req("POST", "/v4/chat/message/send", outbound) { r ->
+						if (r.error != null) failed(ref, r.error, restore)
+						else {
+							val sent = r.json as? JSONObject
+							val i = messages.indexOfFirst { it.str("messageId") == ref }
+							if (sent != null && sent.str("messageId").isNotEmpty() && i >= 0) { messages[i] = sent; list.adapter?.notifyItemChanged(i) } else load()
+						}
+						done()
+					}
+				}, then = {})
+			}
+			.show()
 	}
 
 	private fun failed(ref: String, why: String, restore: String?) {
@@ -324,11 +358,17 @@ class ChatActivity : Screen() {
 		val uris = ArrayList<Uri>()
 		data.clipData?.let { c -> for (i in 0 until c.itemCount) uris.add(c.getItemAt(i).uri) }
 		if (uris.isEmpty()) data.data?.let { uris.add(it) }
-		uploadNext(uris.take(10), 0)
+		val picked = uris.take(10)
+		// Ask normal vs view-once, like Grindr.
+		dialog()
+			.setTitle(if (picked.size > 1) Lf("Send %ld photo(s)", picked.size.toLong()) else L("Send a photo"))
+			.setItems(arrayOf(L("Send"), L("Send as view-once"))) { _, which -> uploadNext(picked, 0, which == 1) }
+			.setNegativeButton(L("Cancel"), null)
+			.show()
 	}
 
-	/** One after the other: a JPEG at most 1600 px, uploaded, then sent. */
-	private fun uploadNext(uris: List<Uri>, i: Int) {
+	/** One after the other: a JPEG at most 1600 px, uploaded, then sent (normal or view-once). */
+	private fun uploadNext(uris: List<Uri>, i: Int, viewOnce: Boolean) {
 		if (i >= uris.size) return
 		toast(if (uris.size > 1) "${i + 1} / ${uris.size}" else L("Sending…"))
 		Net.bg {
@@ -340,8 +380,9 @@ class ChatActivity : Screen() {
 			val mediaId = r.json.num("mediaId").toLong()
 			Net.ui {
 				if (r.error != null || mediaId == 0L) toast(L("Upload failed") + (r.error?.let { " ($it)" } ?: ""))
+				else if (viewOnce) send("ExpiringImage", mapOf("mediaId" to mediaId, "expiring" to true))
 				else send("Image", mapOf("mediaId" to mediaId), preview = JSONObject().put("mediaId", mediaId).put("url", r.json.str("url")))
-				uploadNext(uris, i + 1)
+				uploadNext(uris, i + 1, viewOnce)
 			}
 		}
 	}
