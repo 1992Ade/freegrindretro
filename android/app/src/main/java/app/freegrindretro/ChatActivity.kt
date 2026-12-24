@@ -43,6 +43,12 @@ class ChatActivity : Screen() {
 	private val me = App.me
 	// messageId → translated text, shown under the original (like iOS).
 	private val translations = HashMap<String, String>()
+	// Typing indicator, both directions (like iOS).
+	private var title: TextView? = null
+	private var theyType = false
+	private var typingSentAt = 0L
+	private val clearTheirTyping = Runnable { setTheyTyping(false) }
+	private val clearMyTyping = Runnable { sendTyping(false) }
 	private val live: (String, JSONObject) -> Unit = { type, payload -> event(type, payload) }
 
 	companion object {
@@ -62,6 +68,7 @@ class ChatActivity : Screen() {
 		}
 		if (profile.isEmpty()) profile = conversation.split(":").firstOrNull { it != me }.orEmpty()
 		val bar = bar(name.ifEmpty { L("Chat") })
+		title = bar.getChildAt(1) as? TextView
 		// The name opens the profile; favourite (filled when on), photos of the conversation, menu.
 		bar.getChildAt(1).setOnClickListener { startActivity(Intent(this, ProfileActivity::class.java).putExtra("id", profile)) }
 		favorite = People.favorite(profile) ?: false
@@ -119,6 +126,15 @@ class ChatActivity : Screen() {
 			maxLines = 10
 			background = rounded(T.surface2, dp(18).toFloat())
 			setPadding(dp(14), dp(8), dp(14), dp(8))
+			// Announce typing to the other person (throttled), unless turned off.
+			addTextChangedListener(object : android.text.TextWatcher {
+				override fun afterTextChanged(s: android.text.Editable?) {
+					if (Prefs.p.getBoolean("fg.typing.off", false)) return
+					if ((s?.length ?: 0) > 0) sendTyping(true)
+				}
+				override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+				override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+			})
 		}
 		row.addView(input, LinearLayout.LayoutParams(0, WRAP, 1f))
 		val send = ImageView(this).apply {
@@ -169,7 +185,38 @@ class ChatActivity : Screen() {
 		if (messageId.isNotEmpty()) Net.req("POST", "/v4/chat/conversation/$conversation/read/$messageId") { Notify.countUnread() }
 	}
 
+	/** Show "typing…" in the bar while the other person types; clear after 10s if no stop event. */
+	private fun setTheyTyping(typing: Boolean) {
+		theyType = typing
+		Net.main.removeCallbacks(clearTheirTyping)
+		if (typing) Net.main.postDelayed(clearTheirTyping, 10_000L)
+		title?.text = if (theyType) "${name.ifEmpty { L("Chat") }} · ${L("typing…")}" else name.ifEmpty { L("Chat") }
+		title?.setTextColor(if (theyType) T.accent else T.text)
+	}
+
+	/** Announce my own typing to Grindr, at most one request every 5 seconds. */
+	private fun sendTyping(typing: Boolean) {
+		Net.main.removeCallbacks(clearMyTyping)
+		if (typing) {
+			Net.main.postDelayed(clearMyTyping, 6_000L)
+			val now = System.currentTimeMillis()
+			if (now - typingSentAt < 5_000L) return
+			typingSentAt = now
+		} else {
+			if (typingSentAt == 0L) return
+			typingSentAt = 0L
+		}
+		Net.req("POST", "/v4/chatstatus/typing", mapOf("conversationId" to conversation, "status" to if (typing) "Typing" else "Cleared"))
+	}
+
 	private fun event(type: String, payload: JSONObject) {
+		// Typing status from the other person: show "typing…" in the bar for a few seconds.
+		if (type == "chat.v1.typing_status") {
+			val msg = Events.message(payload)
+			if (msg.str("conversationId") != conversation) return
+			if (msg.str("profileId") != me) setTheyTyping(msg.str("status") == "Typing")
+			return
+		}
 		if (!type.startsWith("chat.v1.message") || type == "chat.v1.message.send.response") return
 		val m = Events.message(payload)
 		if (m.str("conversationId") != conversation) return
@@ -206,6 +253,7 @@ class ChatActivity : Screen() {
 		val text = input.text.toString().trim()
 		if (text.isEmpty() || profile.isEmpty()) return
 		input.setText("")
+		sendTyping(false)   // the message is on its way: stop announcing typing
 		send("Text", mapOf("text" to text), restore = text)
 	}
 
