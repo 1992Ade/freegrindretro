@@ -1,21 +1,15 @@
 # Changelog
 
-## 1.3.9
-
-**Android**
-- Terminal (command center) added to the grid, like the iPhone app: `#12345` opens a profile, `?online=true&age=25-40&position=top` filters the grid, `/messages` jumps to a screen, `@u09tvw` moves to a geohash. A pin button on the grid opens Location, and a Terminal button opens the command center.
-
-## 1.3.8
-
-**Android**
-- Crash catcher: if the app closes unexpectedly, the next launch shows the full error with a Copy/Share button, and the app always reopens (a tab that crashed no longer traps the app shut). Helps report and fix crashes without a computer.
-
 ## 1.3.7
 
 **Fixes**
 - "Unsend for everyone (Honduras)" now actually removes the message. The entitlement is granted on the account's location, not only the session's geohash, so — like Open Grind — the location is moved to Honduras (and the session refreshed) before the unsend, then both are moved back to the real location right after. Before this, the switch could be on yet the unsend still hit Grindr's paywall.
 - View-once photos you sent can be reopened again, on Android too (they already could on iOS), the same way Grindr's own app lets the sender look back at them.
 - Shared-album tiles show the owner's photo centred on the tile instead of tucked in the top-left corner (Android now shows it as well).
+
+**Android catching up to the iPhone app**
+- Terminal (command center) on the grid, like the iPhone app: `#12345` opens a profile, `?online=true&age=25-40&position=top` filters the grid, `/messages` jumps to a screen, `@u09tvw` moves to a geohash. A pin button on the grid opens Location, and a Terminal button opens the command center.
+- Crash catcher: if the app closes unexpectedly, the next launch shows the full error with a Copy/Share button, and the app always reopens (a tab that crashed no longer traps the app shut). Helps report and fix crashes without a computer.
 
 ## 1.3.6
 
