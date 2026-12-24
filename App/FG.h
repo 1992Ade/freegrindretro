@@ -95,6 +95,14 @@ CGFloat FGLuma(UIColor *c);   // 0 black … 1 white
 @property (nonatomic) NSInteger selectedSegmentIndex;
 @end
 
+// Buttons of a title bar, close together and always the same size: left to
+// itself, the navigation bar shrinks its icons when it is short of room.
+@interface FGBar : NSObject
++ (UIButton *)button:(NSString *)icon label:(NSString *)label target:(id)target action:(SEL)action;
++ (UIBarButtonItem *)left:(NSArray<UIButton *> *)buttons;
++ (UIBarButtonItem *)right:(NSArray<UIButton *> *)buttons;
+@end
+
 @interface FGRoundButton : UIButton
 + (instancetype)icon:(NSString *)icon color:(UIColor *)color symbol:(UIColor *)symbol label:(NSString *)label;
 @end
@@ -488,6 +496,11 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 - (instancetype)initWithProfileId:(NSString *)profileId;
 @end
 
+// The profiles of the grid, swiped from one to the next.
+@interface FGProfilePager : UIViewController
++ (UIViewController *)openerFor:(NSString *)profileId among:(NSArray<NSDictionary *> *)people;
+@end
+
 // Messages tab: conversations and albums shared with me.
 @interface FGMessagesViewController : UIViewController
 @end
@@ -567,6 +580,7 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 @property (nonatomic, copy) void (^onChange)(void);
 @property (nonatomic) BOOL inbox;           // the filters of Messages instead of the grid
 + (NSDictionary *)currentFilters;          // cascade query parameters
++ (NSDictionary *)active:(NSDictionary *)filters;   // only what filters something
 + (NSMutableDictionary *)stored;            // raw stored filters
 + (void)store:(NSDictionary *)filters;
 + (NSArray *)lists;                         // key, title, options (value, label)

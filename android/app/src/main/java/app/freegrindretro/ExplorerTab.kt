@@ -54,6 +54,8 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 		put(pin); put(up)
 		bar.addView(chips, LinearLayout.LayoutParams(0, MATCH, 1f))
 		put(terminal); put(sliders)
+		// The outer icons against the margins, the four of the sides close to each other.
+		pin.setPadding(act.dp(4), act.dp(12), act.dp(8), act.dp(12)); sliders.setPadding(act.dp(8), act.dp(12), act.dp(4), act.dp(12))
 		box.addView(bar, LinearLayout.LayoutParams(MATCH, act.dp(NavBar.HEIGHT)))
 		box.addView(View(act).apply { setBackgroundColor(T.border) }, LinearLayout.LayoutParams(MATCH, 1))
 		val frame = FrameLayout(act)
@@ -102,7 +104,7 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 		up.isEnabled = scrolled
 		terminal.setImageDrawable(act.icon("terminal", T.accent))
 		val more = Filters.others(false, QUICK)
-		sliders.setImageDrawable(act.icon("sliders", if (more > 0) T.accent else T.text))
+		sliders.setImageDrawable(act.icon("sliders", if (more > 0) T.accent else T.muted))
 	}
 
 	private fun paint() {
@@ -117,7 +119,7 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 			Chip("dot", if (online) T.online else T.muted, "", online, L("Online now")) { toggle("onlineOnly") },
 			Chip("splash", if (rn) T.rightNow else T.muted, "", rn, L("Right Now")) { toggle("rightNow") },
 			Chip("roles", if (roles.isNotEmpty()) T.accent else T.muted, "", roles.isNotEmpty(), L("Position")) {
-				Filters.positions(act, roles) { Filters.put(false, "sexualPositions", if (it.isEmpty()) null else JSONArray(it)) }
+				Filters.positions(act, roles) { Filters.put(false, "sexualPositions", if (it.isEmpty()) null else JSONArray(it)); paint(); reload() }
 			})
 		// The same widths as on the iPhone; a little less on a narrow phone.
 		val room = act.resources.displayMetrics.widthPixels - act.dp(12 + 4 * 38 + 8)
@@ -266,7 +268,7 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 		val p = profiles.getOrNull(position) ?: return
 		if (chat) { act.openChat(p.str("profileId"), p.str("displayName")); return }
 		// The order of the grid, so that a swipe on the profile goes to the neighbours.
-		act.openProfile(p.str("profileId"), profiles.mapNotNull { it.str("profileId").ifEmpty { null } })
+		act.openProfile(p.str("profileId"), ArrayList(profiles))
 	}
 
 	companion object { val QUICK = listOf("favorites", "onlineOnly", "rightNow", "sexualPositions") }
@@ -278,7 +280,7 @@ class HalfShade(ctx: Context) : View(ctx) {
 	override fun onDraw(c: android.graphics.Canvas) { d.setBounds(0, height / 2, width, height); d.draw(c) }
 }
 
-fun android.app.Activity.openProfile(id: String, order: List<String> = emptyList()) {
+fun android.app.Activity.openProfile(id: String, order: List<JSONObject> = emptyList()) {
 	if (id.isEmpty()) return
 	ProfileActivity.order = order
 	startActivity(Intent(this, ProfileActivity::class.java).putExtra("id", id))

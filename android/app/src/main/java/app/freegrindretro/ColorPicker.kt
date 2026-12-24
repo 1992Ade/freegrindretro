@@ -17,7 +17,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 
-/** Hue, saturation, intensity and opacity, ready-made colours and a hex code (FGColorPickerViewController). */
+/** A spectrum; hue, saturation, intensity and opacity, ready-made colours and a hex code (FGColorPickerViewController). */
 class ColorActivity : Screen() {
 	companion object {
 		private val presets = longArrayOf(0xFFCC01, 0xFF7400, 0xFF3B30, 0xFF2D92, 0xAF52DE, 0x5856D6, 0x007AFF, 0x32ADE6, 0x34C759, 0x00C7BE,
@@ -64,6 +64,7 @@ class ColorActivity : Screen() {
 		val bars = ArrayList<GradientBar>(); val values = ArrayList<TextView>()
 		val hex = field("#RRGGBB").apply { typeface = android.graphics.Typeface.MONOSPACE; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS }
 		var typing = false
+		var marks: Spectrum? = null
 		fun update(hexToo: Boolean) {
 			preview.background = android.graphics.drawable.LayerDrawable(arrayOf(checker(a, 14f), rounded(color(), dp(14).toFloat(), dp(1), T.border)))
 			val v = floatArrayOf(hsv[0] / 360f, hsv[1], hsv[2], opacity)
@@ -73,6 +74,7 @@ class ColorActivity : Screen() {
 				intArrayOf(full(hsv[0], 0f, hsv[2]), full(hsv[0], 1f, hsv[2])),
 				intArrayOf(0xFF000000.toInt(), full(hsv[0], hsv[1], 1f)),
 				intArrayOf(full(hsv[0], hsv[1], hsv[2]) and 0xFFFFFF, full(hsv[0], hsv[1], hsv[2])))
+			marks?.show(hsv)
 			for (i in 0 until 4) {
 				bars[i].show(v[i], tracks[i])
 				values[i].text = if (i == 0) "%.0f°".format(hsv[0]) else "%.0f %%".format(v[i] * 100)
@@ -91,6 +93,11 @@ class ColorActivity : Screen() {
 			hsv[1] = h[1]; hsv[2] = h[2]
 		}
 
+		// The spectrum: any colour under the finger, then refined with the sliders.
+		val spectrum = Spectrum(a) { h, sat, v -> if (sat > 0.01f) hsv[0] = h; hsv[1] = sat; hsv[2] = v; update(true) }
+		spectrum.contentDescription = L("Spectrum")
+		column.addView(spectrum, LinearLayout.LayoutParams(MATCH, dp(170)).apply { topMargin = dp(14) })
+		marks = spectrum
 		for (line in 0 until presets.size / 10) {
 			val row = LinearLayout(a)
 			for (i in 0 until 10) {
@@ -133,6 +140,49 @@ class ColorActivity : Screen() {
 	}
 
 	override fun onDestroy() { super.onDestroy(); if (isFinishing) pending = null }
+}
+
+/** All the colours in one picture, as in iOS's picker: the hue from left to right; from
+ *  white at the top, through the full colour in the middle, to black at the bottom. */
+class Spectrum(ctx: Context, private val picked: (Float, Float, Float) -> Unit) : View(ctx) {
+	private var hue = 0f; private var sat = 0f; private var value = 0f
+	private var picture: Bitmap? = null
+	private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+	init { clipRounded(dp(12).toFloat(), T.surface2) }
+
+	fun show(hsv: FloatArray) { hue = hsv[0]; sat = hsv[1]; value = hsv[2]; invalidate() }
+
+	override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+		if (w <= 0 || h <= 0) return
+		// Two gradients one over the other: no calculation pixel by pixel.
+		val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+		val c = Canvas(b)
+		val p = Paint()
+		p.shader = android.graphics.LinearGradient(0f, 0f, w.toFloat(), 0f, IntArray(7) { Color.HSVToColor(floatArrayOf(it * 60f % 360f, 1f, 1f)) }, null, Shader.TileMode.CLAMP)
+		c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
+		p.shader = android.graphics.LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(-1, 0x00FFFFFF, 0x00000000, 0xFF000000.toInt()), floatArrayOf(0f, 0.5f, 0.5f, 1f), Shader.TileMode.CLAMP)
+		c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
+		picture = b
+	}
+
+	override fun onDraw(c: Canvas) {
+		picture?.let { c.drawBitmap(it, 0f, 0f, null) }
+		// Where the colour is: exact on the edges of the colour solid, the nearest otherwise.
+		val y = if (value >= 0.999f) sat * 0.5f else 0.5f + (1 - value) * 0.5f
+		val px = (hue / 360f * width).coerceIn(dp(9).toFloat(), width - dp(9).toFloat()); val py = (y * height).coerceIn(dp(9).toFloat(), height - dp(9).toFloat())
+		paint.style = Paint.Style.STROKE
+		paint.strokeWidth = dp(4).toFloat(); paint.color = 0x66000000; c.drawCircle(px, py, dp(8).toFloat(), paint)
+		paint.strokeWidth = dp(2).toFloat(); paint.color = -1; c.drawCircle(px, py, dp(8).toFloat(), paint)
+	}
+
+	@Suppress("ClickableViewAccessibility")
+	override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+		if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) parent?.requestDisallowInterceptTouchEvent(true)
+		if (e.actionMasked == android.view.MotionEvent.ACTION_CANCEL) return true
+		val h = (e.x / width).coerceIn(0f, 1f) * 359.9f; val y = (e.y / height).coerceIn(0f, 1f)
+		if (y < 0.5f) picked(h, y * 2, 1f) else picked(h, 1f, 1 - (y - 0.5f) * 2)
+		return true
+	}
 }
 
 /** A slider whose track shows the colours it goes through. */

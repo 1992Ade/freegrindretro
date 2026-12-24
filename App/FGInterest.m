@@ -467,7 +467,7 @@
 	cell.title.text = name.length && ![name isEqualToString:@"4"] ? name : L(@"Blocked profile");
 	NSString *hash = [FGUtil str:FGDicts(p[@"medias"]).firstObject[@"mediaHash"]];
 	[cell.picture fg_setURL:hash.length ? [FGUtil thumbURL:hash] : nil placeholder:hash.length ? nil : [FGIcons noPhoto]];
-	cell.detail.text = [NSString stringWithFormat:L(@"ID %@ · blocked %@ ago"), pid, [FGUtil agoText:b[@"blockedTime"]]];
+	cell.detail.text = [@"ID " stringByAppendingString:pid];
 	return cell;
 }
 

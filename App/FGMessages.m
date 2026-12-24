@@ -34,7 +34,7 @@
 	[self.segment addTarget:self action:@selector(switched) forControlEvents:UIControlEventValueChanged];
 	self.navigationItem.titleView = self.segment;
 	// Selection: a round "…" as in iOS apps; "Done" while selecting.
-	UIBarButtonItem *select = [[UIBarButtonItem alloc] initWithImage:[FGIcons named:@"more"] style:UIBarButtonItemStylePlain target:self action:@selector(select)];
+	UIBarButtonItem *select = [[UIBarButtonItem alloc] initWithImage:[FGIcons named:@"dots-v"] style:UIBarButtonItemStylePlain target:self action:@selector(select)];
 	select.accessibilityLabel = L(@"Select");
 	self.countLabel = [FGTheme label:15 weight:UIFontWeightRegular color:[FGTheme muted]];
 	self.countLabel.translatesAutoresizingMaskIntoConstraints = YES;
@@ -108,7 +108,7 @@
 	if (on ? self.showsAlbums : self.albums.isEditing) [self.albums toggleSelect];
 	if (on ? !self.showsAlbums : self.inbox.selecting) [self.inbox toggleSelect];
 	UIBarButtonItem *button = self.navigationItem.leftBarButtonItems.firstObject;
-	button.image = on ? nil : [FGIcons named:@"more"];
+	button.image = on ? nil : [FGIcons named:@"dots-v"];
 	button.title = on ? L(@"Done") : nil;
 	button.style = on ? UIBarButtonItemStyleDone : UIBarButtonItemStylePlain;
 	[self showPicked:0];
@@ -1133,6 +1133,7 @@ static BOOL FGWithin(id value, id low, id high) {
 @property (nonatomic, strong) UILabel *info;
 @property (nonatomic, strong) UILabel *count;
 @property (nonatomic, strong) UILabel *flag;
+@property (nonatomic) BOOL locked;
 @property (nonatomic, strong) UILabel *check;
 @property (nonatomic, copy) void (^onOwner)(void);
 @end
@@ -1209,7 +1210,7 @@ static BOOL FGWithin(id value, id low, id high) {
 	self.count.hidden = !self.count.text.length;
 	self.count.frame = CGRectMake(6, 6, [self.count sizeThatFits:CGSizeMake(200, 16)].width + 12, 16);
 	CGFloat fw = MIN(w - 50, [self.flag sizeThatFits:CGSizeMake(200, 16)].width + 12);
-	self.flag.frame = CGRectMake(w - fw - 6, 6, fw, 16);
+	self.flag.frame = CGRectMake(w - fw - 6, self.locked ? h - 22 : 6, fw, 16);   // NEW at the top, the lock at the bottom
 	self.check.frame = CGRectMake(w - 30, 6, 24, 24);
 }
 
@@ -1326,6 +1327,7 @@ static BOOL FGWithin(id value, id low, id high) {
 	BOOL locked = a[@"albumViewable"] && !FGFlag(a[@"albumViewable"]);
 	t.cover.alpha = locked ? 0.35 : 1;
 	t.flag.hidden = self.isEditing || !(locked || FGFlag(a[@"hasUnseenContent"]));
+	t.locked = locked;
 	t.flag.text = locked ? @"🔒" : L(@"NEW");
 	t.flag.backgroundColor = locked ? [UIColor colorWithWhite:0 alpha:0.5] : [FGTheme accent];
 	t.flag.textColor = [FGTheme accentText];

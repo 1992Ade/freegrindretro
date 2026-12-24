@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Who the app is, in full. Without it, TrollStore signs "TROLLTROLL.*", and iOS then
+	     refuses to change the app's icon (OSStatus -54): it does not know which app asks. -->
+	<key>application-identifier</key>
+	<string>TROLLTROLL.io.github.1992ade.freegrindretro</string>
+	<key>com.apple.developer.team-identifier</key>
+	<string>TROLLTROLL</string>
+</dict>
+</plist>

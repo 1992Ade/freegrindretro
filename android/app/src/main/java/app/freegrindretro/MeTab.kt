@@ -79,7 +79,8 @@ class SettingsActivity : Screen() {
 		if (menu == "privacy") loadPrivacy()
 	}
 
-	override fun onResume() { super.onResume(); rebuild() }
+	override fun onResume() { super.onResume(); Fcm.changed = { if (menu == "notifications") rebuild() }; rebuild() }
+	override fun onPause() { Fcm.changed = null; super.onPause() }
 
 	private fun rebuild() {
 		if (isFinishing) return
@@ -128,7 +129,7 @@ class SettingsActivity : Screen() {
 		form.row(L("App icon"), AppIcons.currentName(this)) { startActivity(Intent(this, AppIconActivity::class.java)) }
 		form.row(L("Maps app"), Maps.name(this)) {
 			val choices = Maps.choices(this)
-			choose(L("Maps app"), choices.map { it.second }, choices.indexOfFirst { it.first == (p.getString("fg.maps", "ask") ?: "ask") }) { i -> p.edit().putString("fg.maps", choices[i].first).apply() }
+			choose(L("Maps app"), choices.map { it.second }, choices.indexOfFirst { it.first == Maps.choice(this) }) { i -> p.edit().putString("fg.maps", choices[i].first).apply() }
 		}
 		form.gap()
 		form.row(L("Clear image cache"), chevron = false) {
@@ -155,8 +156,8 @@ class SettingsActivity : Screen() {
 	private fun signOut() {
 		confirm(L("Sign out?"), L("Sign out")) {
 			RealtimeService.stop(this)
-			if (Fcm.isEnabled()) Fcm.disable(this)   // drop the push token on the way out
 			Net.bg {
+				Fcm.signOut()   // drop the push token on the way out
 				try { Core.signOut() } catch (e: Throwable) {}
 				SentTaps.forget()
 				People.forget()
@@ -199,6 +200,18 @@ class SettingsActivity : Screen() {
 		form.gap()
 		kept("Notifications", "fg.notify.off") { on -> if (!on) { RealtimeService.setEnabled(this, false); if (Fcm.isEnabled()) Fcm.disable(this) }; rebuild() }
 		if (!Prefs.p.getBoolean("fg.notify.off", false)) form.row(L("Delivery method"), notifyMethodName()) { chooseNotifyMethod() }
+		// The companion was just installed from here: on at once.
+		if (Prefs.p.getBoolean("fg.fcm.wanted", false) && Fcm.companionInstalled(this)) {
+			Prefs.p.edit().remove("fg.fcm.wanted").apply()
+			RealtimeService.setEnabled(this, false); Fcm.enable(this)
+			Net.main.post { rebuild() }
+		}
+		if (Fcm.isEnabled()) form.row(L("Companion app"), when {
+			Fcm.state == "ready" -> L("Ready")
+			Fcm.state.startsWith("error:companion") -> L("Not installed")
+			Fcm.state.startsWith("error:") -> L("Failed")
+			else -> L("Waiting…")
+		}, color = T.text) { fcmState() }
 		val sounds = listOf("" to L("Phone's sound"), "freegrind" to L("Free Grind sound"), "none" to L("Silent"))
 		val now = sounds.indexOfFirst { it.first == Prefs.p.getString("fg.sound", "") }.coerceAtLeast(0)
 		form.row(L("Notification sound"), sounds[now].second) {
@@ -211,6 +224,18 @@ class SettingsActivity : Screen() {
 		kept("Vibration in the app", "fg.inapp.vibration.off")
 	}
 
+	/** What the registration is waiting for, and another try. */
+	private fun fcmState() {
+		val s = Fcm.state
+		dialog().setTitle(L("Companion app")).setMessage(when {
+			s == "ready" -> L("Registered with Grindr. New messages arrive at once, even with the app closed.")
+			s.startsWith("error:companion") -> L("The companion app is not installed, or not signed like this one. Install the one of the same release.")
+			s.startsWith("error:Grindr") -> L("Grindr refused the registration.") + " (" + s.removePrefix("error:") + ")"
+			s.startsWith("error:") -> L("Google did not give an address for the pushes. Check that Google Play Services or microG is installed and, in microG, that device registration and Cloud Messaging are on.") + " (" + s.removePrefix("error:") + ")"
+			else -> L("Waiting for Google's answer.")
+		}).setNegativeButton(L("OK"), null).setPositiveButton(L("Try again")) { _, _ -> Fcm.enable(this); rebuild() }.show()
+	}
+
 	private fun currentMethod(): String = when {
 		Fcm.isEnabled() -> "fcm"
 		RealtimeService.isEnabled() -> "realtime"
@@ -218,17 +243,17 @@ class SettingsActivity : Screen() {
 	}
 
 	private fun notifyMethodName() = when (currentMethod()) {
-		"fcm" -> L("Instant (FCM)")
+		"fcm" -> L("Instant (Google Firebase)")
 		"realtime" -> L("Instant (on-device)")
-		else -> L("Battery-saving")
+		else -> L("Periodic")
 	}
 
 	private fun chooseNotifyMethod() {
 		val keys = listOf("periodic", "realtime", "fcm")
 		val labels = arrayOf<CharSequence>(
-			L("Battery-saving") + "\n" + L("Android checks about every 15 minutes. No server, least battery."),
-			L("Instant (on-device)") + "\n" + L("Keeps the app running in the background. No third-party server. More battery."),
-			L("Instant (FCM)") + "\n" + L("Through Google Firebase, like the official app. Needs Google Play Services or microG and the companion app. No Grindr session leaves to any third-party server."))
+			L("Periodic") + "\n" + L("Very easy on the battery. Android checks your messages about every 15 minutes, so they can arrive late."),
+			L("Instant (on-device)") + "\n" + L("Uses more battery. The app stays connected to Grindr in the background, with a permanent notification."),
+			L("Instant (Google Firebase)") + "\n" + L("Easy on the battery. Grindr sends its notifications through Google, as for the official app. Needs the companion app, and Google Play Services or microG."))
 		dialog().setTitle(L("Delivery method"))
 			.setSingleChoiceItems(labels, keys.indexOf(currentMethod())) { d, which -> d.dismiss(); applyMethod(keys[which]) }
 			.setNegativeButton(L("Cancel"), null)
@@ -240,20 +265,31 @@ class SettingsActivity : Screen() {
 			"periodic" -> { RealtimeService.setEnabled(this, false); Fcm.disable(this); rebuild() }
 			"realtime" -> dialog()
 				.setTitle(L("Instant (on-device)"))
-				.setMessage(L("The app keeps running in the background with a persistent notification, so messages arrive at once. No third-party server. It uses noticeably more battery."))
+				.setMessage(L("Messages arrive at once. The app stays connected in the background, with a permanent notification, and uses noticeably more battery. Nothing goes through a third-party server."))
 				.setPositiveButton(L("Turn on")) { _, _ -> Fcm.disable(this); RealtimeService.setEnabled(this, true); rebuild() }
 				.setNegativeButton(L("Cancel")) { _, _ -> rebuild() }
 				.setOnCancelListener { rebuild() }
 				.show()
 			"fcm" -> if (!Fcm.companionInstalled(this)) {
-				dialog().setTitle(L("Instant (FCM)"))
-					.setMessage(L("This needs the separate Free Grind Retro FCM companion app (plus Google Play Services or microG). Install it from the releases page, then choose this method again. No Grindr session leaves to any third-party server — Grindr pushes through Google Firebase, like the official app."))
-					.setPositiveButton(L("OK")) { _, _ -> rebuild() }
+				val old = android.os.Build.VERSION.SDK_INT < 28
+				dialog().setTitle(L("Instant (Google Firebase)"))
+					.setMessage(if (old) L("The companion app needs Android 9 or later. On this phone, use Instant (on-device).")
+						else L("Install the companion app, then come back here: it turns itself on. It also needs Google Play Services or microG (with microG, turn on Cloud Messaging in its settings). Your Grindr session stays on this phone."))
 					.setOnCancelListener { rebuild() }
-					.show()
+					.apply {
+						if (old) setPositiveButton(L("OK")) { _, _ -> rebuild() }
+						else {
+							setNegativeButton(L("Cancel")) { _, _ -> rebuild() }
+							setPositiveButton(L("Download")) { _, _ ->
+								Prefs.p.edit().putBoolean("fg.fcm.wanted", true).apply()
+								val v = packageManager.getPackageInfo(packageName, 0).versionName
+								startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/1992Ade/freegrindretro/releases/download/v$v/FreeGrindRetro-$v-fcm-companion.apk")))
+							}
+						}
+					}.show()
 			} else {
-				dialog().setTitle(L("Instant (FCM)"))
-					.setMessage(L("Grindr will push through Google Firebase to the companion app. Needs Google Play Services or microG. No Grindr session leaves to any third-party server."))
+				dialog().setTitle(L("Instant (Google Firebase)"))
+					.setMessage(L("Messages arrive at once and the battery is spared. Grindr sends its notifications through Google to the companion app; your Grindr session stays on this phone."))
 					.setPositiveButton(L("Turn on")) { _, _ -> RealtimeService.setEnabled(this, false); Fcm.enable(this); rebuild() }
 					.setNegativeButton(L("Cancel")) { _, _ -> rebuild() }
 					.setOnCancelListener { rebuild() }

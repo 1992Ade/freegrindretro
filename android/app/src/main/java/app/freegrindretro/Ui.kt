@@ -35,9 +35,13 @@ fun rounded(color: Int, radius: Float, stroke: Int = 0, strokeColor: Int = 0) = 
 	if (stroke > 0) setStroke(stroke, strokeColor)
 }
 
+/** The iPhone's sizes look large next to Android's own screens: brought to the
+ *  usual ones (titles of rows 14-15, texts 13-14); the small ones stay readable. */
+fun type(size: Float) = when { size >= 16f -> size * 0.92f; size >= 14f -> size - 0.8f; size > 12f -> size - 0.5f; else -> size }
+
 fun Context.label(text: CharSequence = "", size: Float = 15f, color: Int = T.text, bold: Boolean = false) = TextView(this).apply {
 	this.text = text
-	setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
+	setTextSize(TypedValue.COMPLEX_UNIT_SP, type(size))
 	setTextColor(color)
 	if (bold) typeface = Typeface.DEFAULT_BOLD
 }
@@ -60,7 +64,7 @@ fun <V : TextView> V.justified(): V {
 fun Context.field(hint: String = "", text: String = "", lines: Int = 1) = EditText(this).apply {
 	this.hint = hint
 	setText(text)
-	setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+	setTextSize(TypedValue.COMPLEX_UNIT_SP, type(16f))
 	setTextColor(T.text)
 	setHintTextColor(T.muted)
 	background = rounded(T.field, dp(12).toFloat(), dp(1), T.border)
@@ -93,12 +97,94 @@ fun Context.toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).
 
 fun Context.dialog(): AlertDialog.Builder = AppDialog(this)
 
-/** The dialogs in the app's palette: card colour, buttons in the main colour, long texts justified. */
+/** The dialogs in the app's palette, no larger than what they say: card colour,
+ *  buttons in the main colour, long texts justified. */
 class AppDialog(private val ctx: Context) : AlertDialog.Builder(ctx, if (T.light) R.style.FGDialogLight else R.style.FGDialog) {
+	/** The choices as the app writes them; the one in use is ticked. */
+	private inner class Rows(private val items: List<CharSequence>, private val on: Int) : android.widget.BaseAdapter() {
+		override fun getCount() = items.size
+		override fun getItem(i: Int): Any = items[i]
+		override fun getItemId(i: Int) = i.toLong()
+		override fun getView(i: Int, old: View?, parent: ViewGroup): View = LinearLayout(ctx).apply {
+			gravity = Gravity.CENTER_VERTICAL
+			minimumHeight = ctx.dp(42)
+			setPadding(ctx.dp(20), ctx.dp(7), ctx.dp(16), ctx.dp(7))
+			addView(ctx.label(items[i], 15f, if (i == on) T.accent else T.text), LinearLayout.LayoutParams(0, WRAP, 1f))
+			if (i == on) addView(ctx.label("✓", 16f, T.accent, true).apply { includeFontPadding = false; setPadding(ctx.dp(8), 0, 0, 0) })
+		}
+	}
+
+	override fun setTitle(title: CharSequence?): AlertDialog.Builder =
+		if (title.isNullOrEmpty()) this else setCustomTitle(ctx.label(title, 17f, T.text, true).apply { setPadding(ctx.dp(20), ctx.dp(16), ctx.dp(20), ctx.dp(8)) })
+	override fun setItems(items: Array<out CharSequence>, run: android.content.DialogInterface.OnClickListener?): AlertDialog.Builder = setAdapter(Rows(items.toList(), -1), run)
+	override fun setSingleChoiceItems(items: Array<out CharSequence>, on: Int, run: android.content.DialogInterface.OnClickListener?): AlertDialog.Builder = setAdapter(Rows(items.toList(), on), run)
+
 	override fun show(): AlertDialog = super.show().apply {
-		window?.setBackgroundDrawable(android.graphics.drawable.InsetDrawable(rounded(T.surface, ctx.dp(18).toFloat()), ctx.dp(20)))
-		for (which in listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL)) getButton(which)?.setTextColor(T.accent)
-		findViewById<TextView>(android.R.id.message)?.let { it.setTextColor(T.muted); it.justified() }
+		window?.setBackgroundDrawable(android.graphics.drawable.InsetDrawable(rounded(T.surface, ctx.dp(16).toFloat()), ctx.dp(16)))
+		window?.setLayout(minOf(ctx.dp(344), ctx.resources.displayMetrics.widthPixels - ctx.dp(8)), WRAP)
+		listView?.apply { divider = null; setPadding(0, ctx.dp(6), 0, ctx.dp(6)); clipToPadding = false }
+		for (which in listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL)) getButton(which)?.apply {
+			setTextColor(T.accent); isAllCaps = false; setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+		}
+		findViewById<TextView>(android.R.id.message)?.let { it.setTextColor(T.muted); it.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); it.justified() }
+	}
+}
+
+/** A small card under the button that opens it, as large as what it holds: the quick
+ *  filters. What was chosen is applied when it closes (a tap beside it, or Back). */
+object Popup {
+	/** The last filter touched (see chipView). */
+	var anchor: View? = null
+
+	fun show(act: Activity, content: View, width: Int, closed: () -> Unit) {
+		val from = anchor
+		val card = LinearLayout(act).apply {
+			orientation = LinearLayout.VERTICAL
+			background = rounded(T.surface2, act.dp(14).toFloat(), act.dp(1), T.border)
+			setPadding(act.dp(4), act.dp(6), act.dp(4), act.dp(6))
+			addView(content, LinearLayout.LayoutParams(MATCH, WRAP))
+		}
+		val w = minOf(act.dp(width), act.resources.displayMetrics.widthPixels - act.dp(16))
+		val p = android.widget.PopupWindow(card, w, WRAP, true)
+		p.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0))   // else a tap beside does not close it on Android 5
+		p.isOutsideTouchable = true
+		p.elevation = act.dp(12).toFloat()
+		p.setOnDismissListener { closed() }
+		val at = IntArray(2)
+		from?.getLocationInWindow(at)
+		val middle = at[0] + (from?.width ?: act.resources.displayMetrics.widthPixels) / 2
+		val x = (middle - w / 2).coerceIn(act.dp(8), maxOf(act.dp(8), act.resources.displayMetrics.widthPixels - w - act.dp(8)))
+		p.showAtLocation(act.window.decorView, Gravity.TOP or Gravity.START, x, if (from == null) act.dp(90) else at[1] + from.height + act.dp(6))
+	}
+
+	/** Several choices to tick; "Clear" when there are some. */
+	fun choices(act: Activity, title: String, options: List<Pair<Any, String>>, chosen: List<Any>, done: (List<Any>) -> Unit) {
+		val before = chosen.map { it.toString() }.toSet()
+		val picked = LinkedHashSet(before)
+		val box = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+		val head = LinearLayout(act).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(act.dp(12), act.dp(4), act.dp(6), act.dp(2)) }
+		head.addView(act.label(title, 13f, T.muted), LinearLayout.LayoutParams(0, WRAP, 1f))
+		val clear = act.label(L("Clear"), 13f, T.accent).apply { setPadding(act.dp(8), act.dp(5), act.dp(8), act.dp(5)) }
+		head.addView(clear)
+		box.addView(head)
+		val ticks = ArrayList<Pair<String, TextView>>()
+		fun paint() { for ((k, t) in ticks) t.text = if (k in picked) "✓" else ""; clear.visibility = if (picked.isEmpty()) View.INVISIBLE else View.VISIBLE }
+		for ((v, name) in options) {
+			val k = v.toString()
+			val tick = act.label("", 15f, T.accent, true).apply { includeFontPadding = false }
+			ticks.add(k to tick)
+			box.addView(LinearLayout(act).apply {
+				gravity = Gravity.CENTER_VERTICAL
+				background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(T.border), null, rounded(-1, act.dp(8).toFloat()))
+				setPadding(act.dp(12), 0, act.dp(12), 0)
+				addView(act.label(L(name), 15f, T.text), LinearLayout.LayoutParams(0, WRAP, 1f))
+				addView(tick)
+				setOnClickListener { if (!picked.remove(k)) picked.add(k); paint() }
+			}, LinearLayout.LayoutParams(MATCH, act.dp(36)))
+		}
+		clear.setOnClickListener { picked.clear(); paint() }
+		paint()
+		show(act, box, 210) { if (picked != before) done(options.filter { it.first.toString() in picked }.map { it.first }) }
 	}
 }
 

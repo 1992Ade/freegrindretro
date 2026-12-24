@@ -82,13 +82,13 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 
 	init {
 		val box = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
-		// Top: "…" (select) and the number ticked; Messages | Albums; arrows and the count at the far right.
+		// Top: the three dots (select) and the number ticked; Messages | Albums; arrows and the count at the far right.
 		val bar = LinearLayout(act).apply {
 			gravity = Gravity.CENTER_VERTICAL
 			setBackgroundColor(T.surface)
 			setPadding(act.dp(6), 0, act.dp(8), 0)
 		}
-		selectButton.setImageDrawable(act.icon("more", T.accent))
+		selectButton.setImageDrawable(act.icon("dots-v", T.accent))
 		selectButton.scaleType = ImageView.ScaleType.CENTER_INSIDE
 		selectButton.contentDescription = L("Select")
 		selectButton.setOnClickListener { toggleSelect() }
@@ -185,7 +185,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 			Chip("splash", if (on("rightNowOnly")) T.rightNow else T.muted, "", on("rightNowOnly"), L("Right Now")) { toggle("rightNowOnly") },
 			Chip("checks", if (on("readByThem")) T.read else T.muted, "", on("readByThem"), L("Read by the other person")) { toggle("readByThem") },
 			Chip("roles", if (roles.isNotEmpty()) T.accent else T.muted, if (roles.isNotEmpty()) "${roles.size}" else "", roles.isNotEmpty(), L("Position")) {
-				Filters.positions(act, roles) { p -> Filters.put(true, "sexualPositions", if (p.isEmpty()) null else JSONArray(p)) }
+				Filters.positions(act, roles) { p -> Filters.put(true, "sexualPositions", if (p.isEmpty()) null else JSONArray(p)); paintChips(); reload() }
 			},
 			Chip("sort", if (on("oldestFirst")) T.accent else T.muted, "", on("oldestFirst"), L("Oldest first")) { toggle("oldestFirst") },
 			Chip("sliders", if (more > 0) T.accent else T.muted, if (more > 0) "$more" else "", more > 0, L("Filters")) {
@@ -634,7 +634,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 	}
 
 	/** Cover, the owner's face in the middle, name and time left at the bottom, photos and
-	 *  videos at the top left, NEW or a lock at the top right (FGAlbumTile). */
+	 *  videos at the top left, NEW at the top right, a lock at the bottom right (FGAlbumTile). */
 	private class AlbumTile(ctx: Context) : RecyclerView.ViewHolder(Ratio(ctx, 1.25f)) {
 		val box = itemView as Ratio
 		val cover = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
@@ -697,6 +697,12 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 			t.flag.background = rounded(if (locked) 0x99000000.toInt() else T.accent, act.dp(9).toFloat())
 			t.flag.setTextColor(if (locked) 0xFFFFFFFF.toInt() else T.accentText)
 			t.flag.visibility = if (!selecting && (locked || fresh)) View.VISIBLE else View.GONE
+			// NEW at the top, the lock at the bottom right.
+			(t.flag.layoutParams as FrameLayout.LayoutParams).let { p ->
+				p.gravity = (if (locked) Gravity.BOTTOM else Gravity.TOP) or Gravity.END
+				p.bottomMargin = if (locked) act.dp(5) else 0
+				t.flag.layoutParams = p
+			}
 			val on = selecting && id in picked
 			t.check.visibility = if (selecting) View.VISIBLE else View.GONE
 			t.check.text = if (on) "✓" else ""

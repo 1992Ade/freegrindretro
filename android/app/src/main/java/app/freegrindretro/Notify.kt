@@ -88,6 +88,17 @@ object Notify {
 		}
 	}
 
+	/** A push came but the inbox could not be read: no name, no text; a tap opens the app. */
+	fun something(ctx: Context) {
+		if (Prefs.p.getBoolean("fg.notify.off", false)) return
+		val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
+		val tap = PendingIntent.getActivity(ctx, 2, Intent(ctx, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
+		@Suppress("DEPRECATION")
+		val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(ctx, CHANNEL) else Notification.Builder(ctx).setPriority(Notification.PRIORITY_HIGH)
+		b.setSmallIcon(smallIcon(ctx)).setColor(T.accent).setContentTitle(L("New activity")).setAutoCancel(true).setContentIntent(tap)
+		try { (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(9002, b.build()) } catch (e: SecurityException) {}
+	}
+
 	/** The small sign in the status bar and on the notification: the app's mask, in white as Android
 	 *  wants it. With a disguised app icon, a plain bubble, so that the mask does not give it away. */
 	fun smallIcon(ctx: Context): Int {
@@ -131,11 +142,12 @@ object Notify {
 	}
 
 	/** In the background: conversations with something new since the last look. */
-	fun check(ctx: Context) {
-		if (!App.hasSession) return
+	/** false when Grindr could not be asked. */
+	fun check(ctx: Context): Boolean {
+		if (!App.hasSession) return true
 		val raw = try { Core.request("POST", "/v4/inbox?page=1", null) } catch (e: Throwable) { "" }
 		val r = Net.finish(raw)
-		if (r.error != null) return
+		if (r.error != null) return false
 		val seen = Json.parse(Prefs.p.getString("fg.notify.seen", "")) as? JSONObject ?: JSONObject()
 		val next = JSONObject(seen.toString())
 		for (e in r.json.objects("entries")) {
@@ -150,6 +162,7 @@ object Notify {
 				show(ctx, cid, other, d.str("name"), MessagesTab.preview(d).ifEmpty { L("New message") })
 		}
 		Prefs.p.edit().putString("fg.notify.seen", next.toString()).apply()
+		return true
 	}
 }
 

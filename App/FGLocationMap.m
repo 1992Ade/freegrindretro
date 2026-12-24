@@ -10,12 +10,15 @@
 @property (nonatomic, strong) MKPointAnnotation *pin;
 @property (nonatomic, strong) UISearchBar *search;
 @property (nonatomic, strong) UILabel *status;
-@property (nonatomic, strong) UIButton *useHere;
+@property (nonatomic, strong) UIButton *play;            // on / off
+@property (nonatomic, strong) UIButton *removeButton;
 @property (nonatomic, copy) NSString *pinName;
 @property (nonatomic, strong) NSArray<UIButton *> *pinButtons;   // save, remove, centre: only with a pin
 @end
 
 #pragma mark - Opening a place
+
+static UIColor *FGRealPlace(void) { return [UIColor colorWithRed:0.04 green:0.52 blue:1 alpha:1]; }
 
 @interface FGMaps ()
 + (void)open:(CLLocationCoordinate2D)p with:(NSString *)app name:(NSString *)name from:(UIViewController *)vc;
@@ -123,6 +126,7 @@
 	MKMapView *map = [[MKMapView alloc] initWithFrame:self.view.bounds];
 	map.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
 	map.showsUserLocation = YES;
+	map.tintColor = FGRealPlace();   // the dot of my position, blue as everywhere
 	[self.view addSubview:map];
 	MKPointAnnotation *pin = [MKPointAnnotation new];
 	pin.coordinate = self.place;
@@ -161,6 +165,7 @@
 	self.map.translatesAutoresizingMaskIntoConstraints = NO;
 	self.map.delegate = self;
 	self.map.showsUserLocation = YES;
+	self.map.tintColor = FGRealPlace();   // the dot of my position, blue as everywhere
 	[self.map addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(pressed:)]];
 	UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapped:)];
 	tap.numberOfTapsRequired = 1;
@@ -178,49 +183,42 @@
 	self.search.delegate = self;
 	[self.view addSubview:self.search];
 
-	UIView *panel = [UIView new];
-	panel.translatesAutoresizingMaskIntoConstraints = NO;
-	panel.backgroundColor = [FGTheme surface];
-	panel.layer.cornerRadius = 16;
-	[self.view addSubview:panel];
+	// Where I am for Grindr, in one line over the map.
+	UIView *chip = [UIView new];
+	chip.translatesAutoresizingMaskIntoConstraints = NO;
+	chip.backgroundColor = [[FGTheme surface] colorWithAlphaComponent:0.88];
+	chip.layer.cornerRadius = 13;
+	chip.userInteractionEnabled = NO;
+	self.status = [FGTheme label:12 weight:UIFontWeightMedium color:[FGTheme text]];
+	[chip addSubview:self.status];
+	[self.view addSubview:chip];
 
-	self.status = [FGTheme label:13 weight:UIFontWeightRegular color:[FGTheme muted]];
-	self.status.numberOfLines = 2;
-	self.useHere = [FGTheme primaryButton:L(@"Move here")];
-	[self.useHere addTarget:self action:@selector(moveHere) forControlEvents:UIControlEventTouchUpInside];
-	UIButton *gps = [FGTheme secondaryButton:L(@"Use my GPS")];
-	[gps addTarget:self action:@selector(useGPS) forControlEvents:UIControlEventTouchUpInside];
-	UIStackView *buttons = [[UIStackView alloc] initWithArrangedSubviews:@[gps, self.useHere]];
-	buttons.spacing = 10;
-	buttons.distribution = UIStackViewDistributionFillEqually;
-	UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.status, buttons]];
-	stack.axis = UILayoutConstraintAxisVertical;
-	stack.spacing = 10;
-	stack.translatesAutoresizingMaskIntoConstraints = NO;
-	[panel addSubview:stack];
-
-	// Above the panel, on the right: saved places, save the pin, remove it, centre on it, my position.
+	// On the right, as in TrollBox's LocSim: saved places, save the pin, remove it, centre on it,
+	// on / off, my position.
 	UIStackView *column = [UIStackView new];
 	column.translatesAutoresizingMaskIntoConstraints = NO;
 	column.axis = UILayoutConstraintAxisVertical;
+	column.alignment = UIStackViewAlignmentCenter;
 	column.spacing = 12;
 	NSMutableArray *pinButtons = [NSMutableArray array];
 	for (NSArray *b in @[@[@"star-on", @"Saved places", @"saved"], @[@"plus", @"Save this place", @"savePin"], @[@"pin-off", @"Remove the pin", @"removePin"],
-		@[@"target", @"Centre on the pin", @"centrePin"], @[@"locate", @"My GPS position", @"centreMe"]]) {
+		@[@"target", @"Centre on the pin", @"centrePin"], @[self.onPick ? @"check-bold" : @"play-on", self.onPick ? @"Use this place" : @"Move here", @"onOff"], @[@"locate", @"My GPS position", @"centreMe"]]) {
 		BOOL me = [b[0] isEqualToString:@"locate"];
-		FGRoundButton *round = [FGRoundButton icon:b[0] color:me ? [UIColor colorWithRed:0.04 green:0.52 blue:1 alpha:1] : [FGTheme accent]
+		FGRoundButton *round = [FGRoundButton icon:b[0] color:me ? FGRealPlace() : [FGTheme accent]
 			symbol:me ? [UIColor whiteColor] : [FGTheme accentText] label:L(b[1])];
 		[round addTarget:self action:NSSelectorFromString(b[2]) forControlEvents:UIControlEventTouchUpInside];
 		[column addArrangedSubview:round];
-		if (!me && ![b[0] isEqualToString:@"star-on"]) [pinButtons addObject:round];
+		if ([b[2] isEqualToString:@"onOff"]) self.play = round;
+		else if ([b[2] isEqualToString:@"removePin"]) self.removeButton = round;
+		else if (!me && ![b[0] isEqualToString:@"star-on"]) [pinButtons addObject:round];
 	}
 	self.pinButtons = pinButtons;
 	[self.view addSubview:column];
 
 	UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
 	[NSLayoutConstraint activateConstraints:@[
-		[column.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16],
-		[column.bottomAnchor constraintEqualToAnchor:panel.topAnchor constant:-14],
+		[column.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-14],
+		[column.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-24],
 		[self.search.topAnchor constraintEqualToAnchor:safe.topAnchor],
 		[self.search.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
 		[self.search.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
@@ -228,19 +226,14 @@
 		[self.map.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
 		[self.map.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
 		[self.map.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
-		[panel.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:12],
-		[panel.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-12],
-		[panel.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-12],
-		[stack.topAnchor constraintEqualToAnchor:panel.topAnchor constant:12],
-		[stack.bottomAnchor constraintEqualToAnchor:panel.bottomAnchor constant:-12],
-		[stack.leadingAnchor constraintEqualToAnchor:panel.leadingAnchor constant:12],
-		[stack.trailingAnchor constraintEqualToAnchor:panel.trailingAnchor constant:-12],
+		[chip.topAnchor constraintEqualToAnchor:self.map.topAnchor constant:8], [chip.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:10],
+		[chip.trailingAnchor constraintLessThanOrEqualToAnchor:self.view.trailingAnchor constant:-10], [chip.heightAnchor constraintEqualToConstant:26],
+		[self.status.leadingAnchor constraintEqualToAnchor:chip.leadingAnchor constant:10], [self.status.trailingAnchor constraintEqualToAnchor:chip.trailingAnchor constant:-10],
+		[self.status.centerYAnchor constraintEqualToAnchor:chip.centerYAnchor],
 	]];
 
 	if (self.onPick) {
 		self.title = L(@"Home");
-		[self.useHere setTitle:L(@"Set as home") forState:UIControlStateNormal];
-		[gps setTitle:L(@"My GPS position") forState:UIControlStateNormal];
 	}
 	FGLocation *loc = [FGLocation shared];
 	if (loc.geohash.length) {
@@ -252,19 +245,22 @@
 }
 
 - (void)updateStatus {
+	FGLocation *loc = [FGLocation shared];
+	BOOL on = !self.onPick && loc.manual;
 	for (UIButton *b in self.pinButtons) b.hidden = self.pin == nil;
+	self.removeButton.hidden = self.pin == nil || on;   // while on, "stop" first, as in LocSim
+	self.play.hidden = self.onPick && !self.pin;
 	if (self.onPick) {
 		self.status.text = self.pin ? self.pinName : L(@"Tap the map or search a city: where do you live?");
-		self.useHere.enabled = self.pin != nil;
-		self.useHere.alpha = self.pin ? 1 : 0.4;
 		return;
 	}
-	FGLocation *loc = [FGLocation shared];
-	NSString *now = loc.manual ? [NSString stringWithFormat:L(@"Now: %@ (moved)"), [loc manualName] ?: @"pin"] : L(@"Now: your GPS position");
-	self.status.text = self.pin ? [NSString stringWithFormat:L(@"%@\nPin: %@"), now, self.pinName ?: L(@"dropped pin")]
-		: [now stringByAppendingFormat:@"\n%@", L(@"Tap or long-press the map to drop a pin.")];
-	self.useHere.enabled = self.pin != nil;
-	self.useHere.alpha = self.pin ? 1 : 0.4;
+	// ▶ green: move to the pin. ■ red: back to my GPS position.
+	self.play.backgroundColor = on ? [UIColor systemRedColor] : [UIColor systemGreenColor];
+	[self.play setImage:[FGIcons named:on ? @"stop" : @"play-on" color:[UIColor whiteColor]] forState:UIControlStateNormal];
+	self.play.accessibilityLabel = on ? L(@"Use my GPS") : L(@"Move here");
+	self.play.alpha = on || self.pin ? 1 : 0.5;
+	self.status.text = on ? [NSString stringWithFormat:L(@"Now: %@ (moved)"), [loc manualName] ?: @"pin"]
+		: self.pin ? [NSString stringWithFormat:L(@"Pin: %@"), self.pinName ?: L(@"dropped pin")] : L(@"Now: your GPS position");
 }
 
 - (void)placePin:(CLLocationCoordinate2D)c name:(NSString *)name {
@@ -315,32 +311,29 @@
 	if (newState == MKAnnotationViewDragStateEnding) [self placePin:view.annotation.coordinate name:nil];
 }
 
-- (void)moveHere {
-	if (!self.pin) return;
-	CLLocationCoordinate2D c = self.pin.coordinate;
+// The one switch of the screen: on moves me to the pin, off gives my GPS position
+// back. The map stays open, so that what it did can be seen.
+- (void)onOff {
 	if (self.onPick) {
-		self.onPick(c, self.pinName ?: @"");
+		if (!self.pin) return;
+		self.onPick(self.pin.coordinate, self.pinName ?: @"");
 		[self.navigationController popViewControllerAnimated:YES];
 		return;
 	}
-	[[FGLocation shared] setManualLatitude:c.latitude longitude:c.longitude name:self.pinName ?: @"Pin"];
-	[self rememberPlace:c name:self.pinName];
-	if (self.onChange) self.onChange();
-	[self.navigationController popViewControllerAnimated:YES];
-}
-
-- (void)useGPS {
-	if (self.onPick) {
-		CLLocation *here = self.map.userLocation.location ?: [CLLocationManager new].location;
-		if (!here) { [FGUtil alert:self title:L(@"Location unavailable") message:nil]; return; }
-		[self showPlace:here.coordinate name:nil];
-		return;
-	}
-	[[FGLocation shared] clearManual];
-	[[FGLocation shared] refresh:^(NSString *geohash) {
+	FGLocation *loc = [FGLocation shared];
+	if (loc.manual) {
+		[loc clearManual];
+		[self updateStatus];
+		[loc refresh:^(NSString *geohash) { if (self.onChange) self.onChange(); }];
+	} else {
+		if (!self.pin) { [FGUtil alert:self title:L(@"Pick a point") message:L(@"Tap or long-press the map to drop a pin.")]; return; }
+		CLLocationCoordinate2D c = self.pin.coordinate;
+		[loc setManualLatitude:c.latitude longitude:c.longitude name:self.pinName ?: @"Pin"];
+		[self rememberPlace:c name:self.pinName];
+		[self updateStatus];
 		if (self.onChange) self.onChange();
-	}];
-	[self.navigationController popViewControllerAnimated:YES];
+	}
+	[[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
 }
 
 #pragma mark Search
@@ -408,6 +401,7 @@
 
 - (void)centreMe {
 	CLLocation *here = self.map.userLocation.location;
+	if (here && self.onPick) { [self showPlace:here.coordinate name:nil]; return; }   // home: here
 	if (here) [self.map setCenterCoordinate:here.coordinate animated:YES];
 	else [FGUtil alert:self title:L(@"Location unavailable") message:nil];
 }

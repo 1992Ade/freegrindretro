@@ -15,86 +15,190 @@ import androidx.recyclerview.widget.PagerSnapHelper
 import androidx.recyclerview.widget.RecyclerView
 import org.json.JSONObject
 
-/** One profile: photos, state, text, details; favourite, taps and chat fixed at the
- *  bottom (FGProfileViewController). Same information in the same order as on the iPhone. */
+/** One or several profiles, swiped from one to the next in the order of the grid
+ *  (FGProfilePager on iOS). The pages follow the finger and the two neighbours are
+ *  ready before the swipe, so that nothing flashes between two profiles. */
 class ProfileActivity : Screen() {
 	companion object {
-		// The grid's profile order, so a horizontal swipe can page to the next/previous
-		// profile — the neighbours are the grid rows, like Open Grind's ProfilePager.
-		var order: List<String> = emptyList()
+		/** The grid's profiles, in its order: the neighbours of the one opened. */
+		var order: List<JSONObject> = emptyList()
 	}
-	private lateinit var id: String
+	private var people: List<JSONObject> = emptyList()
+	private lateinit var host: RecyclerView
+	private lateinit var menu: ImageView
+	private val pages = HashMap<Int, ProfilePage>()
+	private var index = 0
+
+	override fun onCreate(savedInstanceState: Bundle?) {
+		super.onCreate(savedInstanceState)
+		val id = intent.getStringExtra("id") ?: ""
+		val grid = order.filter { it.str("profileId").let { p -> p.isNotEmpty() && p != App.me } }
+		val at = grid.indexOfFirst { it.str("profileId") == id }
+		people = if (at >= 0) grid else listOf(JSONObject().put("profileId", id))
+		index = maxOf(0, at)
+		menu = barButton(bar(""), "dots", label = L("More")) { page(index).menu() }
+		host = RecyclerView(this)
+		val lm = object : LinearLayoutManager(this, HORIZONTAL, false) {
+			// One page more on each side: laid out, so loaded, before it is seen.
+			override fun calculateExtraLayoutSpace(state: RecyclerView.State, extra: IntArray) { extra[0] = host.width; extra[1] = host.width }
+		}
+		host.layoutManager = lm
+		host.itemAnimator = null
+		host.setItemViewCacheSize(0)   // a page let go is always bound again
+		host.adapter = Pages()
+		PagerSnapHelper().attachToRecyclerView(host)
+		host.scrollToPosition(index)
+		host.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+			override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+				// The title is that of the page which takes most of the screen.
+				if (rv.width == 0) return
+				val first = lm.findFirstVisibleItemPosition()
+				val v = lm.findViewByPosition(first) ?: return
+				val now = if (-v.left > rv.width / 2) first + 1 else first
+				if (now != index && now in people.indices) { index = now; sync(page(now)) }
+			}
+			override fun onScrollStateChanged(rv: RecyclerView, state: Int) {
+				if (state != RecyclerView.SCROLL_STATE_IDLE) return
+				page(index).shown()
+				pages.keys.filter { Math.abs(it - index) > 2 }.forEach { pages.remove(it) }
+			}
+		})
+		root.addView(host, LinearLayout.LayoutParams(MATCH, 0, 1f))
+		page(index).shown()
+		sync(page(index))
+		// Names of genders, pronouns and tags.
+		Net.bg { ProfileFields.prepare(); Net.ui { if (!isFinishing) for (p in pages.values) p.refresh() } }
+	}
+
+	fun page(i: Int) = pages.getOrPut(i) { ProfilePage(this, people[i].str("profileId"), people[i]) }
+	fun shows(p: ProfilePage) = pages[index] === p
+
+	/** The title and the menu are those of the page shown. */
+	fun sync(p: ProfilePage) {
+		if (!shows(p)) return
+		nav?.title?.text = p.name
+		menu.visibility = if (p.blocked) View.INVISIBLE else View.VISIBLE
+	}
+
+	override fun onResume() { super.onResume(); page(index).resumed() }
+
+	private class Frame(v: FrameLayout) : RecyclerView.ViewHolder(v)
+
+	private inner class Pages : RecyclerView.Adapter<Frame>() {
+		override fun getItemCount() = people.size
+		override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Frame(FrameLayout(parent.context).apply { layoutParams = RecyclerView.LayoutParams(MATCH, MATCH) })
+		override fun onBindViewHolder(h: Frame, position: Int) {
+			val box = h.itemView as FrameLayout
+			val p = page(position)
+			(p.parent as? ViewGroup)?.removeView(p)
+			box.removeAllViews()
+			box.addView(p, FrameLayout.LayoutParams(MATCH, MATCH))
+		}
+		override fun onViewRecycled(h: Frame) { (h.itemView as FrameLayout).removeAllViews() }
+	}
+}
+
+/** One profile: photos, state, text, details; favourite, taps and chat fixed at the
+ *  bottom (FGProfileViewController). Same information in the same order as on the iPhone.
+ *  [seed] is what the grid already knows, shown at once. */
+class ProfilePage(private val act: ProfileActivity, private val id: String, private val seed: JSONObject) : LinearLayout(act) {
 	private val isMe get() = id == App.me
 	private val photos = ArrayList<String>()
-	private lateinit var column: LinearLayout
-	private lateinit var pager: RecyclerView
-	private lateinit var dots: LinearLayout
-	private lateinit var info: LinearLayout
-	private lateinit var bottom: LinearLayout
-	private var more: View? = null
-	private lateinit var star: ImageView
+	private val column = LinearLayout(act).apply { orientation = VERTICAL }
+	private val pager = RecyclerView(act)
+	private val dots = LinearLayout(act).apply { gravity = Gravity.CENTER }
+	private val info = LinearLayout(act).apply { orientation = VERTICAL; setPadding(dp(16), dp(14), dp(16), dp(24)) }
+	private val bottom = LinearLayout(act).apply { orientation = VERTICAL; setBackgroundColor(T.surface) }
+	private val star = ImageView(act)
 	private var favorite = false
-	private var name = ""
+	var name = ""; private set
+	var blocked = false; private set
 	private val tapViews = ArrayList<View>()
 	private var rightNowPost: JSONObject? = null
 	private var profile: JSONObject? = null
 	private var albums: List<JSONObject> = emptyList()
+	private var seedPicture: android.graphics.drawable.Drawable? = null
+	private var seen = false
+	private var failed = false
+	private val current get() = act.shows(this)
 	// Grindr keeps a private note (free text and a phone number) per favorite.
 	private var note: JSONObject? = null
 
-	override fun onCreate(savedInstanceState: Bundle?) {
-		super.onCreate(savedInstanceState)
-		id = intent.getStringExtra("id") ?: ""
-		more = barButton(bar(""), "more", label = L("More")) { Actions.menu(this, id, name, false) { showBlocked() } }
-		column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-		val scroller = ScrollView(this).apply { addView(column); isFillViewport = true }
-		// A firm horizontal swipe on the profile body pages to the neighbouring
-		// profile in the grid order (the photo carousel keeps its own swipes).
-		val swipe = android.view.GestureDetector(this, object : android.view.GestureDetector.SimpleOnGestureListener() {
-			override fun onFling(e1: android.view.MotionEvent?, e2: android.view.MotionEvent, vx: Float, vy: Float): Boolean {
-				if (e1 == null) return false
-				val dx = e2.x - e1.x; val dy = e2.y - e1.y
-				if (Math.abs(dx) < dp(72) || Math.abs(dx) < Math.abs(dy) * 1.6f || Math.abs(vx) < 400) return false
-				go(if (dx < 0) 1 else -1)   // swipe left → next, swipe right → previous
-				return true
-			}
-		})
-		@Suppress("ClickableViewAccessibility")
-		scroller.setOnTouchListener { _, e -> swipe.onTouchEvent(e); false }
-		root.addView(scroller, LinearLayout.LayoutParams(MATCH, 0, 1f))
+	private fun label(text: CharSequence = "", size: Float = 15f, color: Int = T.text, bold: Boolean = false) = act.label(text, size, color, bold)
+	private fun button(text: String, primary: Boolean = true, run: () -> Unit) = act.button(text, primary, run)
+	private fun icon(name: String, color: Int) = act.icon(name, color)
+	private fun alert(title: String, message: String? = null) = act.alert(title, message)
+	private fun toast(text: String) = act.toast(text)
 
+	init {
+		orientation = VERTICAL
+		setBackgroundColor(T.background)
+		addView(ScrollView(act).apply { addView(column); isFillViewport = true }, LayoutParams(MATCH, 0, 1f))
 		// Photos, with the page dots at the bottom of the picture.
 		val side = resources.displayMetrics.widthPixels
-		val frame = FrameLayout(this).apply { setBackgroundColor(T.surface2) }
-		pager = RecyclerView(this)
-		pager.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+		val frame = FrameLayout(act).apply { setBackgroundColor(T.surface2) }
+		pager.layoutManager = LinearLayoutManager(act, LinearLayoutManager.HORIZONTAL, false)
 		PagerSnapHelper().attachToRecyclerView(pager)
 		pager.addOnScrollListener(object : RecyclerView.OnScrollListener() {
 			override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) = paintDots()
 		})
+		// The photos keep their own swipe; past the last one (or before the first), it goes on to the next profile.
+		pager.addOnItemTouchListener(object : RecyclerView.SimpleOnItemTouchListener() {
+			private var x = 0f; private var y = 0f
+			override fun onInterceptTouchEvent(rv: RecyclerView, e: android.view.MotionEvent): Boolean {
+				when (e.actionMasked) {
+					android.view.MotionEvent.ACTION_DOWN -> { x = e.x; y = e.y; rv.parent.requestDisallowInterceptTouchEvent(photos.size > 1) }
+					android.view.MotionEvent.ACTION_MOVE -> {
+						val dx = e.x - x; val dy = e.y - y
+						val mine = photos.size > 1 && Math.abs(dx) >= Math.abs(dy) && (dx == 0f || rv.canScrollHorizontally(if (dx < 0) 1 else -1))
+						rv.parent.requestDisallowInterceptTouchEvent(mine)
+					}
+				}
+				return false
+			}
+		})
 		frame.addView(pager, FrameLayout.LayoutParams(MATCH, MATCH))
-		dots = LinearLayout(this).apply { gravity = Gravity.CENTER }
 		frame.addView(dots, FrameLayout.LayoutParams(MATCH, dp(20), Gravity.BOTTOM).apply { bottomMargin = dp(8) })
-		column.addView(frame, LinearLayout.LayoutParams(MATCH, side))
-		info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(14), dp(16), dp(24)) }
+		column.addView(frame, LayoutParams(MATCH, side))
 		column.addView(info)
-
-		star = ImageView(this)
-		bottom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(T.surface) }
-		bottom.addView(View(this).apply { setBackgroundColor(T.border) }, LinearLayout.LayoutParams(MATCH, 1))
-		bottom.addView(if (isMe) mine() else actions(), LinearLayout.LayoutParams(MATCH, dp(48)).apply { setMargins(dp(16), dp(8), dp(16), dp(8)) })
-		root.addView(bottom, LinearLayout.LayoutParams(MATCH, WRAP))
+		bottom.addView(View(act).apply { setBackgroundColor(T.border) }, LayoutParams(MATCH, 1))
+		bottom.addView(if (isMe) mine() else actions(), LayoutParams(MATCH, dp(48)).apply { setMargins(dp(16), dp(8), dp(16), dp(8)) })
+		addView(bottom, LayoutParams(MATCH, WRAP))
+		showSeed()
 		if (!isMe) load()   // mine: at each return, from editing too
-		if (!isMe) Net.req("POST", "/v5/views/$id", mapOf("source" to "UNKNOWN", "foundVia" to JSONObject.NULL))
-		// Names of genders, pronouns and tags.
-		Net.bg { ProfileFields.prepare(); Net.ui { if (!isFinishing) profile?.let { show(it) } } }
 	}
 
-	override fun onResume() {
-		super.onResume()
-		if (isMe) load()
-		NoteActivity.saved?.let { (who, n) -> if (who == id) { note = n; NoteActivity.saved = null; profile?.let { show(it) } } }
+	/** The picture and the name already in the grid, until the profile itself is there. */
+	private fun showSeed() {
+		name = seed.str("displayName")
+		favorite = People.favorite(id) ?: (seed.flag("isFavorite") || seed.flag("favorite"))
+		paintStar()
+		val hash = seed.str("primaryMediaHash")
+		val url = seed.str("primaryImageUrl").ifEmpty { if (hash.isEmpty()) "" else Img.thumb(hash) }
+		if (url.isEmpty()) return
+		seedPicture = Img.known(url)?.let { android.graphics.drawable.BitmapDrawable(resources, it) }
+		photos.add(url)
+		pager.adapter = Photos()
+		if (name.isNotEmpty()) add(label(name, 24f, T.text, true))
 	}
+
+	/** Really looked at: the visit, the post, the albums (a neighbour is only made ready). */
+	fun shown() {
+		if (failed) { failed = false; load() }
+		if (seen || isMe) return
+		seen = true
+		Net.req("POST", "/v5/views/$id", mapOf("source" to "UNKNOWN", "foundVia" to JSONObject.NULL))
+		loadMore()
+	}
+
+	fun refresh() { profile?.let { show(it) } }
+
+	fun resumed() {
+		if (isMe) load()
+		NoteActivity.saved?.let { (who, n) -> if (who == id) { note = n; NoteActivity.saved = null; refresh() } }
+	}
+
+	fun menu() = Actions.menu(act, id, name, false) { showBlocked() }
 
 	/** Both names whole on a narrow phone. */
 	private fun oneLine(b: TextView) = b.apply {
@@ -106,15 +210,15 @@ class ProfileActivity : Screen() {
 	}
 
 	/** My own profile, as others see it: edit instead of chat and taps. */
-	private fun mine() = LinearLayout(this).apply {
-		addView(oneLine(button(L("Edit profile")) { startActivity(Intent(this@ProfileActivity, ProfileEditActivity::class.java)) }), LinearLayout.LayoutParams(0, MATCH, 1f).apply { rightMargin = dp(8) })
-		addView(oneLine(button(L("My photos"), false) { startActivity(Intent(this@ProfileActivity, MyPhotosActivity::class.java)) }), LinearLayout.LayoutParams(0, MATCH, 1f))
+	private fun mine() = LinearLayout(act).apply {
+		addView(oneLine(button(L("Edit profile")) { act.startActivity(Intent(act, ProfileEditActivity::class.java)) }), LinearLayout.LayoutParams(0, MATCH, 1f).apply { rightMargin = dp(8) })
+		addView(oneLine(button(L("My photos"), false) { act.startActivity(Intent(act, MyPhotosActivity::class.java)) }), LinearLayout.LayoutParams(0, MATCH, 1f))
 	}
 
 	/** Favourite (round) on the left, the three taps in one pill with thin
 	 *  separators, Message on the right with the chat's send arrow. */
 	private fun actions(): LinearLayout {
-		val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+		val row = LinearLayout(act).apply { gravity = Gravity.CENTER_VERTICAL }
 		star.apply {
 			scaleType = ImageView.ScaleType.CENTER_INSIDE
 			background = rounded(T.surface2, dp(24).toFloat(), dp(1), T.border)
@@ -122,13 +226,13 @@ class ProfileActivity : Screen() {
 			setOnClickListener { toggleFavorite() }
 		}
 		row.addView(star, LinearLayout.LayoutParams(dp(48), dp(48)))
-		val pill = LinearLayout(this).apply {
+		val pill = LinearLayout(act).apply {
 			gravity = Gravity.CENTER_VERTICAL
 			background = rounded(T.surface2, dp(24).toFloat(), dp(1), T.border)
 		}
 		val kinds = listOf(L("Friendly"), L("Hot"), L("Looking"))
 		for ((i, emoji) in listOf("👋", "🔥", "😈").withIndex()) {
-			if (i > 0) pill.addView(View(this).apply { setBackgroundColor(T.border) }, LinearLayout.LayoutParams(1, dp(24)))
+			if (i > 0) pill.addView(View(act).apply { setBackgroundColor(T.border) }, LinearLayout.LayoutParams(1, dp(24)))
 			val b = label(emoji, 22f).apply {
 				gravity = Gravity.CENTER
 				contentDescription = "${L("Tap")} : ${kinds[i]}"
@@ -140,12 +244,12 @@ class ProfileActivity : Screen() {
 		paintTaps()
 		SentTaps.refresh { paintTaps() }
 		row.addView(pill, LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(10); rightMargin = dp(10) })
-		row.addView(ImageView(this).apply {
+		row.addView(ImageView(act).apply {
 			setImageDrawable(icon("send", T.accentFillText))
 			scaleType = ImageView.ScaleType.CENTER_INSIDE
 			background = rounded(T.accentFill, dp(24).toFloat())
 			contentDescription = L("Message")
-			setOnClickListener { startActivity(Intent(this@ProfileActivity, ChatActivity::class.java).putExtra("profile", id).putExtra("name", name)) }
+			setOnClickListener { act.startActivity(Intent(act, ChatActivity::class.java).putExtra("profile", id).putExtra("name", name)) }
 		}, LinearLayout.LayoutParams(dp(84), dp(48)))
 		return row
 	}
@@ -166,7 +270,7 @@ class ProfileActivity : Screen() {
 		val until = SentTaps.expiryTo(id) ?: return false
 		val today = android.text.format.DateUtils.isToday(until)
 		val flags = android.text.format.DateUtils.FORMAT_SHOW_TIME or (if (today) 0 else android.text.format.DateUtils.FORMAT_SHOW_DATE)
-		val whenText = android.text.format.DateUtils.formatDateTime(this, until, flags)
+		val whenText = android.text.format.DateUtils.formatDateTime(act, until, flags)
 		alert(L("Tap already sent"), Lf("Grindr allows one tap per person every 24 hours. You can tap again from %@.", whenText))
 		return true
 	}
@@ -194,7 +298,7 @@ class ProfileActivity : Screen() {
 
 	/** The Right Now post on the profile: its text, whether they can host, how long ago. */
 	private fun rightNowCard(post: JSONObject): View {
-		val card = LinearLayout(this).apply {
+		val card = LinearLayout(act).apply {
 			orientation = LinearLayout.VERTICAL
 			setPadding(dp(12), dp(10), dp(12), dp(10))
 			background = rounded(T.surface2, dp(12).toFloat(), dp(1), T.accent)
@@ -207,21 +311,11 @@ class ProfileActivity : Screen() {
 		return card
 	}
 
-	/** Open the profile [delta] steps away in the grid order, if there is one. */
-	private fun go(delta: Int) {
-		val i = order.indexOf(id)
-		if (i < 0) return
-		val target = order.getOrNull(i + delta) ?: return
-		if (target == id || target == App.me) return
-		startActivity(Intent(this, ProfileActivity::class.java).putExtra("id", target))
-		finish()
-		overridePendingTransition(0, 0)
-	}
-
 	private fun load() {
 		Net.req("GET", "/v7/profiles/$id") { r ->
-			if (isFinishing) return@req
+			if (act.isFinishing) return@req
 			val p = r.json.objects("profiles").firstOrNull()
+			if ((r.error != null || p == null || p.str("displayName") == "3") && !current) { failed = true; return@req }   // asked again when shown
 			if (r.error != null || p == null) { alert(L("Profile unavailable"), r.error); return@req }
 			// Open Grind's convention: "4" is someone blocked, "3" a profile that is gone.
 			when (p.str("displayName")) {
@@ -232,10 +326,15 @@ class ProfileActivity : Screen() {
 			People.learn(p)
 			profile = p
 			bottom.visibility = View.VISIBLE
-			more?.visibility = View.VISIBLE
+			blocked = false
+			act.sync(this)
 			if (favorite && !isMe) loadNote()
 			show(p)
 		}
+		if (seen) loadMore()   // again, after an unblock
+	}
+
+	private fun loadMore() {
 		if (isMe) return
 		// Their Right Now post: {post: {...}}, 404 when there is none.
 		Net.req("GET", "/v3/rightnow/profiles/$id") { r ->
@@ -252,14 +351,14 @@ class ProfileActivity : Screen() {
 
 	private fun show(p: JSONObject) {
 		name = p.str("displayName")
-		nav?.title?.text = name
+		act.sync(this)
 		paintStar()
 		val hashes = p.objects("medias").mapNotNull { it.str("mediaHash").ifEmpty { null } }.map { Img.full(it) }
 		if (pager.adapter == null || hashes != photos) {
 			photos.clear(); photos.addAll(hashes)
 			pager.adapter = Photos()
 			dots.removeAllViews()
-			if (photos.size > 1) for (i in photos.indices) dots.addView(View(this), LinearLayout.LayoutParams(dp(7), dp(7)).apply { setMargins(dp(4), 0, dp(4), 0) })
+			if (photos.size > 1) for (i in photos.indices) dots.addView(View(act), LinearLayout.LayoutParams(dp(7), dp(7)).apply { setMargins(dp(4), 0, dp(4), 0) })
 			paintDots()
 		}
 		info.removeAllViews()
@@ -269,15 +368,15 @@ class ProfileActivity : Screen() {
 		if (favorite && !isMe) {
 			// Favorites have a private note, kept by Grindr: at the right of the name.
 			val text = note.str("notes").ifEmpty { note.str("phoneNumber") }.replace('\n', ' ').ifEmpty { L("Note") }
-			val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+			val row = LinearLayout(act).apply { gravity = Gravity.CENTER_VERTICAL }
 			title.apply { setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END; maxWidth = ((resources.displayMetrics.widthPixels - dp(32)) * 0.72f).toInt() }
 			row.addView(title)
-			row.addView(label(Rich(this).icon("note", T.accent).text("  $text").done(), 14f, T.accent).apply {
+			row.addView(label(Rich(act).icon("note", T.accent).text("  $text").done(), 14f, T.accent).apply {
 				setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END
 				gravity = Gravity.END or Gravity.CENTER_VERTICAL
 				setPadding(dp(12), dp(8), 0, dp(8))
 				contentDescription = L("Private note")
-				setOnClickListener { startActivity(Intent(this@ProfileActivity, NoteActivity::class.java).putExtra("id", id).putExtra("name", name)) }
+				setOnClickListener { act.startActivity(Intent(act, NoteActivity::class.java).putExtra("id", id).putExtra("name", name)) }
 			}, LinearLayout.LayoutParams(0, WRAP, 1f))
 			add(row)
 		} else add(title)
@@ -296,7 +395,7 @@ class ProfileActivity : Screen() {
 		if (p.flag("isVisiting")) state.add(L("Travelling"))
 		if (p.flag("isNew")) state.add(L("Joined recently"))
 		if (state.isNotEmpty()) {
-			val t = Rich(this)
+			val t = Rich(act)
 			if (p.flag("isVisiting")) t.icon("plane", if (online) T.online else T.offline).text(" ")
 			add(label(t.text(state.joinToString(" · ")).done(), 14f, T.muted))
 		}
@@ -307,7 +406,7 @@ class ProfileActivity : Screen() {
 		var section = ""
 		for ((part, field, value) in ProfileFields.linesFor(p)) {
 			if (part != section) { section = part; add(label(L(part), 17f, T.text).apply { typeface = RowCell.MEDIUM }, 14) }
-			add(label(Rich(this).text(L(field) + "  ", T.muted).text(value, T.text).done(), 14f, T.text).justified())
+			add(label(Rich(act).text(L(field) + "  ", T.muted).text(value, T.text).done(), 14f, T.text).justified())
 		}
 
 		if (albums.isNotEmpty()) {
@@ -315,7 +414,7 @@ class ProfileActivity : Screen() {
 			for (a in albums) {
 				val n = a.num("contentCount.imageCount").toInt() + a.num("contentCount.videoCount").toInt()
 				add(button(a.str("albumName").ifEmpty { L("Album") } + (if (n > 0) " ($n)" else ""), false) {
-					startActivity(Intent(this, AlbumActivity::class.java).putExtra("id", a.str("albumId")).putExtra("mine", false).putExtra("title", a.str("albumName")).putExtra("owner", id))
+					act.startActivity(Intent(act, AlbumActivity::class.java).putExtra("id", a.str("albumId")).putExtra("mine", false).putExtra("title", a.str("albumName")).putExtra("owner", id))
 				})
 			}
 		}
@@ -336,7 +435,7 @@ class ProfileActivity : Screen() {
 	private fun showBlocked() {
 		photos.clear(); pager.adapter = null; dots.removeAllViews(); info.removeAllViews()
 		bottom.visibility = View.GONE
-		more?.visibility = View.GONE
+		blocked = true; act.sync(this)
 		add(label(L("Blocked"), 22f, T.text, true))
 		add(label(L("You won't see each other anymore. Go back to leave, or unblock."), 15f, T.muted).justified())
 		add(button(L("Unblock"), false) {
@@ -372,10 +471,10 @@ class ProfileActivity : Screen() {
 		}
 		override fun onBindViewHolder(h: Holder, position: Int) {
 			val iv = h.itemView as ImageView
-			Img.load(iv, photos.getOrNull(position), Img.noPhoto(this@ProfileActivity), dp(400))
+			Img.load(iv, photos.getOrNull(position), (if (position == 0) seedPicture else null) ?: Img.noPhoto(act), dp(400))
 			// Public profile photos: full screen, swiped, saving allowed.
 			iv.setOnClickListener {
-				if (photos.isNotEmpty()) startActivity(Intent(this@ProfileActivity, PhotoViewerActivity::class.java)
+				if (photos.isNotEmpty()) act.startActivity(Intent(act, PhotoViewerActivity::class.java)
 					.putStringArrayListExtra("urls", ArrayList(photos)).putExtra("index", h.adapterPosition).putExtra("save", true))
 			}
 		}

@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.3.8
+
+Mostly adjustments so that the Android and iPhone versions behave the same, and the first release of the **Android FCM companion** for instant notifications.
+
+**Android: notifications companion (FCM)**
+- `FreeGrindRetro-1.3.8-fcm-companion.apk`: a small separate app that receives Grindr's own push through Google Firebase and wakes Free Grind Retro up. Nothing goes through a third-party server. Android 9 or later, with Google Play Services or microG (Cloud Messaging on).
+- To turn it on: *Me > Notifications and sounds > Delivery method > Instant (Google Firebase)*. The page offers the download, turns itself on once the companion is installed, then shows where it stands (waiting, ready, failed and why), with a button to try again.
+- First version, not yet confirmed on many phones: the two other methods (periodic, instant on-device) are still there.
+
+**iPhone and Android**
+- **Location**: a round on/off button and a small status line replace the big panel at the bottom.
+- **Profiles**: swipe from one profile to the next, with the neighbours loaded in advance; the action bar takes the place of the tabs.
+- "•••" for menus everywhere; vertical dots in the main colour to select conversations and albums; albums' padlock at the bottom right.
+- Filter icon grey when nothing is filtered.
+- Hidden and blocked profiles: the date shown was wrong, it is gone.
+
+**iPhone**
+- App icon: changing it failed on TrollStore installs (missing identity in the signature).
+- Location: your real position is blue, no longer orange.
+- Back button: the arrow alone, so it no longer hides the title. Explorer's icons sit further to the right.
+- "+" to create an album when sharing one from a conversation.
+
+**Languages**
+- All the texts were checked: two unclosed texts could make the iPhone app fall back to English in German and Chinese; the button that sends a photo as view-once only showed "x"; several wrong words.
+
+**Android**
+- Quick filters (age, role…) open in small pop-ups sized to their content; texts and dialogs are a little smaller.
+- Disguised app icons fill the launcher's shape instead of a small square.
+- Saved phrases: a sheet at the bottom in conversations; in the settings, drag by the handle to sort and swipe to the left to delete. Swipe also unblocks and unhides.
+- Delivery method for notifications: clearer names, and what each one costs in battery.
+- A received location opens on a map in the app. New pin on the map. Colour spectrum in the theme.
+
 ## 1.3.7
 
 **Build 18: iPhone and Android**

@@ -92,10 +92,10 @@ object Filters {
 		return n
 	}
 
-	/** The positions, on their page (quick filter of the grid, of Messages and of Right Now). */
+	/** The positions, in a small card under their filter (grid, Messages, Right Now). */
 	fun positions(act: android.app.Activity, chosen: List<Int>, done: (List<Int>) -> Unit) {
 		val (_, title, options) = lists.first()
-		ChecklistActivity.open(act, ChecklistActivity.Ask(L(title), options, chosen) { p -> done(p.map { it as Int }) })
+		Popup.choices(act, L(title), options, chosen) { p -> done(p.map { it as Int }) }
 	}
 }
 

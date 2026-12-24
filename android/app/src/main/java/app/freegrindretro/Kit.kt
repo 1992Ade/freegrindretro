@@ -119,7 +119,7 @@ class Rich(private val ctx: Context) {
 		val s = b.length
 		b.append(t)
 		if (color != null) b.setSpan(ForegroundColorSpan(color), s, b.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-		if (sp != null) b.setSpan(AbsoluteSizeSpan(Math.round(sp * ctx.resources.displayMetrics.scaledDensity)), s, b.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+		if (sp != null) b.setSpan(AbsoluteSizeSpan(Math.round(type(sp) * ctx.resources.displayMetrics.scaledDensity)), s, b.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
 		if (bold) b.setSpan(StyleSpan(android.graphics.Typeface.BOLD), s, b.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
 		return this
 	}
@@ -237,7 +237,7 @@ fun Context.chipView(c: Chip, height: Int, filled: Boolean): View = LinearLayout
 		typeface = RowCell.MEDIUM; setSingleLine(); includeFontPadding = false
 		if (c.icon != null) setPadding(dp(5), 0, 0, 0)
 	})
-	setOnClickListener { c.tap() }
+	setOnClickListener { Popup.anchor = it; c.tap() }
 }
 
 /** Horizontal bar of filters, 48 high, that scrolls when they do not all fit (FGChipBar). */
@@ -428,8 +428,8 @@ class RangeSlider(ctx: Context, private val min: Int, private val max: Int, from
 }
 
 /** The slider with its name, the values chosen and the two ends of the line. */
-fun Context.rangeRow(title: String, min: Int, max: Int, from: Int, to: Int, show: (Int) -> String, done: (Int?, Int?) -> Unit): View {
-	val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(T.surface); setPadding(dp(16), dp(12), dp(16), dp(10)) }
+fun Context.rangeRow(title: String, min: Int, max: Int, from: Int, to: Int, show: (Int) -> String, plain: Boolean = false, done: (Int?, Int?) -> Unit): View {
+	val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; if (plain) setPadding(dp(12), dp(6), dp(12), dp(4)) else { setBackgroundColor(T.surface); setPadding(dp(16), dp(12), dp(16), dp(10)) } }
 	val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
 	val value = label("", 16f, T.muted)
 	fun say(a: Int, b: Int) {
@@ -519,3 +519,34 @@ fun typed(changed: (String) -> Unit) = object : android.text.TextWatcher {
 
 /** The gradient under the texts of a tile. */
 fun shade() = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x00000000, 0xCC000000.toInt()))
+
+/** Swipe a row to the left to remove it, as on the iPhone: the word on red follows the finger. */
+fun swipeAway(rv: androidx.recyclerview.widget.RecyclerView, word: String, color: Int, drag: ((Int, Int) -> Unit)? = null, away: (Int) -> Unit): androidx.recyclerview.widget.ItemTouchHelper {
+	val back = Paint().apply { this.color = color }
+	val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = rv.dp(14).toFloat(); isFakeBoldText = true; this.color = 0xFFFFFFFF.toInt() }
+	val helper = androidx.recyclerview.widget.ItemTouchHelper(object : androidx.recyclerview.widget.ItemTouchHelper.SimpleCallback(
+		if (drag != null) androidx.recyclerview.widget.ItemTouchHelper.UP or androidx.recyclerview.widget.ItemTouchHelper.DOWN else 0, androidx.recyclerview.widget.ItemTouchHelper.LEFT) {
+		override fun isLongPressDragEnabled() = false   // by the handle only
+		override fun onMove(r: androidx.recyclerview.widget.RecyclerView, a: androidx.recyclerview.widget.RecyclerView.ViewHolder, b: androidx.recyclerview.widget.RecyclerView.ViewHolder): Boolean {
+			val from = a.adapterPosition; val to = b.adapterPosition
+			if (drag == null || from < 0 || to < 0) return false
+			drag(from, to)
+			r.adapter?.notifyItemMoved(from, to)
+			return true
+		}
+		override fun onSwiped(h: androidx.recyclerview.widget.RecyclerView.ViewHolder, dir: Int) { if (h.adapterPosition >= 0) away(h.adapterPosition) }
+		override fun onChildDraw(c: Canvas, r: androidx.recyclerview.widget.RecyclerView, h: androidx.recyclerview.widget.RecyclerView.ViewHolder, dX: Float, dY: Float, state: Int, active: Boolean) {
+			val v = h.itemView
+			if (dX < 0) {
+				c.drawRect(v.right + dX, v.top.toFloat(), v.right.toFloat(), v.bottom.toFloat(), back)
+				c.save()
+				c.clipRect(v.right + dX, v.top.toFloat(), v.right.toFloat(), v.bottom.toFloat())
+				c.drawText(word, v.right - r.dp(16) - text.measureText(word), v.top + v.height / 2f + text.textSize / 3, text)
+				c.restore()
+			}
+			super.onChildDraw(c, r, h, dX, dY, state, active)
+		}
+	})
+	helper.attachToRecyclerView(rv)
+	return helper
+}

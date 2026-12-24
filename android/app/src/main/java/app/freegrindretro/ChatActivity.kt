@@ -145,7 +145,7 @@ class ChatActivity : Screen() {
 		star = put("star", L("Favorite")) { toggleFavorite() }
 		put("images", L("Photos and albums")) { startActivity(Intent(this, ReceivedPhotosActivity::class.java).putExtra("conversation", conversation).putExtra("profile", profile).putExtra("name", name)) }
 		put("call", L("Video call")) { Calls.call(this, profile, name) }
-		put("more", L("More")) { menu() }
+		put("dots", L("More")) { menu() }
 		root.addView(bar, LinearLayout.LayoutParams(MATCH, dp(NavBar.HEIGHT)))
 		root.addView(View(this).apply { setBackgroundColor(T.border) }, LinearLayout.LayoutParams(MATCH, 1))
 		paintStar()
@@ -1043,22 +1043,14 @@ class ChatActivity : Screen() {
 		}.setNegativeButton(L("Cancel"), null).show()
 	}
 
-	/** Saved phrases in a sheet from the bottom; the phrase goes where the cursor is, never in place of the text. */
+	/** Saved phrases in a sheet from the bottom; the one chosen replaces what was being written, ready to send. */
 	private fun phrases() {
-		val all = Phrases.sorted()
-		if (all.isEmpty()) { startActivity(Intent(this, PhrasesActivity::class.java)); return }
-		dialog().setTitle(L("Saved phrases"))
-			.setItems(all.toTypedArray()) { _, i ->
-				val p = all[i]
-				Phrases.used(p)
-				// The phrase replaces what was being written, ready to send.
-				input.setText(p)
-				input.setSelection(p.length)
-				input.requestFocus()
-			}
-			.setNeutralButton(L("Edit")) { _, _ -> startActivity(Intent(this, PhrasesActivity::class.java)) }
-			.setNegativeButton(L("Cancel"), null)
-			.show()
+		(getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0)
+		PhraseSheet(this) { p ->
+			input.setText(p)
+			input.setSelection(p.length)
+			input.requestFocus()
+		}.show()
 	}
 
 	/** Gaymoji picker; the chosen sticker is sent as a Gaymoji message. */

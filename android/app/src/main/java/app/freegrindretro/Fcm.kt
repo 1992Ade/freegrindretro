@@ -30,8 +30,16 @@ object Fcm {
 	private const val MSG_GET_TOKEN = 1
 	private const val MSG_DELETE_TOKEN = 2
 	private const val MSG_TOKEN = 101
+	private const val MSG_ERROR = 103
+	private const val EXTRA_ERROR = "org.opengrind.fcm.extra.ERROR"
 
 	fun isEnabled() = Prefs.p.getString("fg.notify.method", "periodic") == "fcm"
+
+	/** Where the registration stands, shown under the delivery method: "asking", "ready", "error:…". */
+	var state: String
+		get() = Prefs.p.getString("fg.fcm.state", "").orEmpty()
+		private set(v) { Prefs.p.edit().putString("fg.fcm.state", v).apply(); Net.ui { changed?.invoke() } }
+	var changed: (() -> Unit)? = null
 
 	/** The companion app is installed, so FCM can actually be offered/used. */
 	fun companionInstalled(ctx: Context): Boolean = try {
@@ -39,7 +47,8 @@ object Fcm {
 	} catch (e: Throwable) { false }
 
 	fun enable(ctx: Context) {
-		Prefs.p.edit().putString("fg.notify.method", "fcm").apply()
+		Prefs.p.edit().putString("fg.notify.method", "fcm").remove("fg.fcm.token").apply()   // registered again, whatever was before
+		state = "asking"
 		bindAndSend(ctx.applicationContext, MSG_GET_TOKEN)
 	}
 
@@ -51,6 +60,14 @@ object Fcm {
 			Prefs.p.edit().remove("fg.fcm.token").apply()
 		}
 		bindAndSend(ctx.applicationContext, MSG_DELETE_TOKEN)
+	}
+
+	/** Signing out: Grindr forgets this phone before the session closes (not on the UI thread). The delivery
+	 *  method stays, and the next account registers by itself. */
+	fun signOut() {
+		val token = Prefs.p.getString("fg.fcm.token", null) ?: return
+		try { Core.request("DELETE", "/v3/push-tokens/${Uri.encode(token)}", null) } catch (e: Throwable) {}
+		Prefs.p.edit().remove("fg.fcm.token").remove("fg.fcm.account").apply()
 	}
 
 	/** Re-register at sign-in / app start when FCM is the chosen method. */
@@ -65,20 +82,22 @@ object Fcm {
 
 	private fun registerWithGrindr(token: String) {
 		if (token.isEmpty()) return
-		if (token == Prefs.p.getString("fg.fcm.token", null)) return
+		// Already given to Grindr for this account.
+		if (token == Prefs.p.getString("fg.fcm.token", null) && App.me == Prefs.p.getString("fg.fcm.account", null)) { state = "ready"; return }
 		val vendorId = Prefs.p.getString("fg.fcm.vendor", null) ?: UUID.randomUUID().toString().also {
 			Prefs.p.edit().putString("fg.fcm.vendor", it).apply()
 		}
 		val body = org.json.JSONObject().put("vendorProvidedIdentifier", vendorId).put("token", token)
 		Net.bg {
 			val r = Net.finish(try { Core.request("POST", "/v3/gcm-push-tokens", body.toString()) } catch (e: Throwable) { "" })
-			if (r.error == null) Prefs.p.edit().putString("fg.fcm.token", token).apply()
+			if (r.error == null) { Prefs.p.edit().putString("fg.fcm.token", token).putString("fg.fcm.account", App.me).apply(); state = "ready" }
+			else { state = "error:Grindr ${r.status}"; Journal.record("fcm", mapOf("grindr" to r.error)) }
 		}
 	}
 
 	/** Bind the companion's control service, send one message, then unbind. */
 	private fun bindAndSend(ctx: Context, what: Int) {
-		if (!companionInstalled(ctx)) return
+		if (!companionInstalled(ctx)) { if (what == MSG_GET_TOKEN) state = "error:companion"; return }
 		val intent = Intent(ACTION_BIND).setPackage(SERVICE_PACKAGE)
 		val conn = object : ServiceConnection {
 			override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -87,6 +106,10 @@ object Fcm {
 					if (msg.what == MSG_TOKEN) {
 						msg.data?.getString(EXTRA_NONCE)?.let { Prefs.p.edit().putString("fg.fcm.nonce", it).apply() }
 						msg.data?.getString(EXTRA_TOKEN)?.let { registerWithGrindr(it) }
+					} else if (msg.what == MSG_ERROR && what == MSG_GET_TOKEN) {
+						val why = msg.data?.getString(EXTRA_ERROR).orEmpty()
+						state = "error:$why"
+						Journal.record("fcm", mapOf("companion" to why))
 					}
 					try { ctx.unbindService(this) } catch (e: Throwable) {}
 					true
@@ -100,6 +123,7 @@ object Fcm {
 			}
 			override fun onServiceDisconnected(name: ComponentName) {}
 		}
-		try { ctx.bindService(intent, conn, Context.BIND_AUTO_CREATE) } catch (e: Throwable) {}
+		val bound = try { ctx.bindService(intent, conn, Context.BIND_AUTO_CREATE) } catch (e: Throwable) { false }
+		if (!bound && what == MSG_GET_TOKEN) state = "error:companion"
 	}
 }

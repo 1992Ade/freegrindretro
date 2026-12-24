@@ -623,9 +623,8 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	self.title = self.shareTarget ? L(@"Share an album") : L(@"My albums");
 	self.tableView.backgroundColor = [FGTheme background];
 	self.tableView.rowHeight = 64;
-	if (!self.shareTarget) {
-		self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd target:self action:@selector(create)];
-	}
+	// Also when sharing one in a conversation: a new album can be made there.
+	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd target:self action:@selector(create)];
 	[self load];
 }
 
@@ -1448,7 +1447,7 @@ static UIButton *FGPill(NSString *title, UIColor *color) {
 	NSString *name = [FGAppIconViewController icons][ip.item][0];
 	[[UIApplication sharedApplication] setAlternateIconName:name.length ? name : nil completionHandler:^(NSError *error) {
 		dispatch_async(dispatch_get_main_queue(), ^{
-			if (error) [FGUtil alert:self title:L(@"Icon not changed") message:error.localizedDescription];
+			if (error) [FGUtil alert:self title:L(@"Icon not changed") message:[NSString stringWithFormat:@"%@\n(%@ %ld)", error.localizedDescription, error.domain, (long)error.code]];
 			[cv reloadData];
 		});
 	}];

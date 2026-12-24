@@ -29,6 +29,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # One unclosed text and iOS drops the whole language file.
+      - name: Check the translations
+        run: plutil -lint Resources/*.lproj/Localizable.strings
+
       - name: Rust target
         run: |
           rustup toolchain install stable --profile minimal
@@ -126,7 +130,7 @@ jobs:
           mkdir -p Payload/FreeGrindRetro.app/Frameworks
           cp -R /tmp/agora/Frameworks/*.framework Payload/FreeGrindRetro.app/Frameworks/
           for f in Payload/FreeGrindRetro.app/Frameworks/*.framework; do ldid -S "$f/$(basename "$f" .framework)"; done
-          ldid -S Payload/FreeGrindRetro.app/FreeGrindRetro
+          ldid -Sentitlements.plist Payload/FreeGrindRetro.app/FreeGrindRetro
           out="FreeGrindRetro-${version}.ipa"
           zip -qry "$out" Payload
           echo "IPA=$out" >> "$GITHUB_ENV"

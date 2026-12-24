@@ -247,6 +247,59 @@
 
 @end
 
+#pragma mark - Buttons of a title bar
+
+@implementation FGBar
+
++ (UIButton *)button:(NSString *)icon label:(NSString *)label target:(id)target action:(SEL)action {
+	UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+	b.translatesAutoresizingMaskIntoConstraints = NO;
+	[b setImage:[FGIcons named:icon] forState:UIControlStateNormal];
+	b.imageView.contentMode = UIViewContentModeScaleAspectFit;
+	b.tintColor = [FGTheme accent];
+	b.accessibilityLabel = label;
+	[b.widthAnchor constraintEqualToConstant:[UIScreen mainScreen].bounds.size.width <= 320 ? 30 : 34].active = YES;
+	[b.heightAnchor constraintEqualToConstant:36].active = YES;
+	[b addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
+	return b;
+}
+
++ (UIBarButtonItem *)group:(NSArray<UIButton *> *)buttons {
+	UIStackView *s = [[UIStackView alloc] initWithArrangedSubviews:buttons];
+	s.translatesAutoresizingMaskIntoConstraints = NO;
+	return [[UIBarButtonItem alloc] initWithCustomView:s];
+}
+
+// The outer icon against the margin.
++ (UIBarButtonItem *)left:(NSArray<UIButton *> *)buttons {
+	buttons.firstObject.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+	return [self group:buttons];
+}
++ (UIBarButtonItem *)right:(NSArray<UIButton *> *)buttons {
+	buttons.lastObject.contentHorizontalAlignment = UIControlContentHorizontalAlignmentRight;
+	return [self group:buttons];
+}
+
+@end
+
+#pragma mark - Back: the arrow alone
+
+// The name of the screen before, next to the arrow, pushes or hides the title.
+@implementation UINavigationController (FGBack)
+
++ (void)load {
+	Method a = class_getInstanceMethod(self, @selector(pushViewController:animated:)), b = class_getInstanceMethod(self, @selector(fg_pushViewController:animated:));
+	method_exchangeImplementations(a, b);
+}
+
+- (void)fg_pushViewController:(UIViewController *)vc animated:(BOOL)animated {
+	UINavigationItem *before = self.topViewController.navigationItem;
+	if (before && !before.backBarButtonItem) before.backBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"" style:UIBarButtonItemStylePlain target:nil action:nil];
+	[self fg_pushViewController:vc animated:animated];
+}
+
+@end
+
 #pragma mark - Long texts, straight on both sides
 
 @implementation UILabel (FGLongText)

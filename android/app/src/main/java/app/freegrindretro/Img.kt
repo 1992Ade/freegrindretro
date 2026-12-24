@@ -47,6 +47,9 @@ object Img {
 	fun thumb(hash: String) = "https://cdns.grindr.com/images/thumb/320x320/$hash"
 	fun full(hash: String) = "https://cdns.grindr.com/images/profile/1024x1024/$hash"
 
+	/** The picture already in memory, if any. */
+	fun known(url: String): Bitmap? = memory.get(url)
+
 	fun load(view: ImageView, url: String?, placeholder: Drawable? = null, size: Int = 0) {
 		view.tag = url
 		if (url.isNullOrEmpty()) {

@@ -6,6 +6,8 @@ import android.os.Bundle
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import org.json.JSONObject
 
 /** Block, hide and report a profile, as FGActions does on the iPhone. */
@@ -182,20 +184,38 @@ class ReportActivity : Screen() {
  *  date, with "Unblock" / "Show" on each and "all" at the top (FGBlockedViewController). */
 class PeopleListActivity : Screen() {
 	private var hidden = false
-	private lateinit var form: Form
 	private lateinit var all: TextView
-	private var count = 0
+	private lateinit var help: TextView
+	private lateinit var list: RecyclerView
+	private val people = ArrayList<String>()
+	private var known: Map<String, JSONObject> = emptyMap()
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		hidden = intent.getBooleanExtra("hidden", false)
-		all = barText(bar(if (hidden) L("Hidden profiles") else L("Blocked profiles")), if (hidden) L("Unhide all") else L("Unblock all")) {
-			confirm(if (hidden) L("Unhide all") else Lf("Unblock %lu profile(s)?", count), if (hidden) L("Unhide all") else L("Unblock all"), if (hidden) null else L("They can see you and write to you again.")) {
+		all = barText(bar(if (hidden) L("Hidden") else L("Blocked")), if (hidden) L("Unhide all") else L("Unblock all")) {
+			confirm(if (hidden) Lf("Unhide %lu profile(s)?", people.size) else Lf("Unblock %lu profile(s)?", people.size), if (hidden) L("Unhide all") else L("Unblock all"),
+				if (hidden) L("They come back in your grid.") else L("They can see you and write to you again.")) {
 				Net.req("DELETE", if (hidden) "/v1/hides" else "/v3/me/blocks") { r -> if (r.error != null) alert(L("Failed"), r.error); load() }
 			}
 		}.apply { visibility = android.view.View.GONE }
-		form = page()
-		form.header(L("Loading…"))
+		help = label(L("Loading…"), 13f, T.muted).justified().apply { setPadding(dp(16), dp(12), dp(16), dp(10)) }
+		root.addView(help, LinearLayout.LayoutParams(MATCH, WRAP))
+		list = RecyclerView(this)
+		list.layoutManager = LinearLayoutManager(this)
+		list.adapter = Rows()
+		root.addView(list, LinearLayout.LayoutParams(MATCH, 0, 1f))
+		swipeAway(list, if (hidden) L("Unhide") else L("Unblock"), T.danger) { i ->
+			val pid = people[i]
+			Net.req("DELETE", if (hidden) "/v1/hides/$pid" else "/v3/me/blocks/$pid") { r ->
+				val now = people.indexOf(pid)
+				if (now < 0) return@req
+				if (r.error != null) { alert(L("Failed"), r.error); list.adapter?.notifyItemChanged(now); return@req }   // the row comes back
+				people.removeAt(now)
+				list.adapter?.notifyItemRemoved(now)
+				explain(null)
+			}
+		}
 		load()
 	}
 
@@ -203,41 +223,44 @@ class PeopleListActivity : Screen() {
 		Net.bg {
 			fun call(method: String, path: String, body: Any? = null) = Net.finish(try { Core.request(method, path, body?.toString()) } catch (e: Throwable) { "" })
 			val r = call("GET", if (hidden) "/v1/hides" else "/v3.1/me/blocks")
-			// {"blocking": [{profileId, blockedTime}]}, {"hides": [{profileId}]}
-			val people = r.json.objects(if (hidden) "hides" else "blocking").filter { it.str("profileId").isNotEmpty() }.sortedByDescending { it.num("blockedTime") }
-			val known = HashMap<String, JSONObject>()
-			for (part in people.map { it.str("profileId") }.chunked(30))
-				for (p in call("POST", "/v3/profiles", JSONObject().put("targetProfileIds", org.json.JSONArray(part.mapNotNull { it.toLongOrNull() }))).json.objects("profiles")) known[p.str("profileId")] = p
-			Net.ui { if (!isFinishing) fill(r.error, people, known) }
+			// {"blocking": [{profileId, blockedTime}]}, newest first; {"hides": [{profileId}]}
+			val ids = r.json.objects(if (hidden) "hides" else "blocking").sortedByDescending { it.num("blockedTime") }.map { it.str("profileId") }.filter { it.isNotEmpty() }
+			val found = HashMap<String, JSONObject>()
+			for (part in ids.chunked(30))
+				for (p in call("POST", "/v3/profiles", JSONObject().put("targetProfileIds", org.json.JSONArray(part.mapNotNull { it.toLongOrNull() }))).json.objects("profiles")) found[p.str("profileId")] = p
+			Net.ui {
+				if (isFinishing) return@ui
+				people.clear(); people.addAll(ids); known = found
+				list.adapter?.notifyDataSetChanged()
+				explain(r.error)
+			}
 		}
 	}
 
-	private fun fill(error: String?, people: List<JSONObject>, known: Map<String, JSONObject>) {
-		form.clear()
-		count = people.size
+	private fun explain(error: String?) {
 		all.visibility = if (people.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
-		if (people.isEmpty()) { form.gap(); form.footer(error ?: if (hidden) L("Nobody hidden.") else L("Nobody blocked.")); return }
-		form.gap()
-		for (x in people) {
-			val pid = x.str("profileId")
+		help.text = when {
+			people.isEmpty() -> error ?: if (hidden) L("No hidden profiles.") else L("Nobody blocked.")
+			hidden -> L("Hidden profiles don't appear in your grid. Swipe left to unhide.")
+			else -> L("Swipe left to unblock.")
+		}
+	}
+
+	private class Row(val cell: RowCell) : RecyclerView.ViewHolder(cell)
+
+	private inner class Rows : RecyclerView.Adapter<Row>() {
+		override fun getItemCount() = people.size
+		override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int) = Row(RowCell(parent.context))
+		override fun onBindViewHolder(h: Row, position: Int) {
+			val pid = people[position]
 			val p = known[pid]
-			val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(T.surface); setPadding(dp(12), dp(7), dp(12), dp(7)) }
-			val face = android.widget.ImageView(this).apply { scaleType = android.widget.ImageView.ScaleType.CENTER_CROP; clipRounded(dp(6).toFloat(), T.surface2) }
-			val hash = p?.str("profileImageMediaHash").orEmpty().ifEmpty { p.objects("medias").firstOrNull().str("mediaHash") }
-			Img.load(face, if (hash.isEmpty()) "" else Img.thumb(hash), if (hash.isEmpty()) Img.noPhoto(this) else null, dp(RowCell.SIDE))
-			row.addView(face, LinearLayout.LayoutParams(dp(RowCell.SIDE), dp(RowCell.SIDE)).apply { rightMargin = dp(12) })
-			val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 			val name = p?.str("displayName").orEmpty()
-			texts.addView(label(if (name.isEmpty() || name == "4") L(if (hidden) "No name" else "Blocked profile") else name, 16f, T.text).apply { setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END })
-			val since = x.num("blockedTime")
-			texts.addView(label(if (since > 0) Lf("ID %@ · blocked %@ ago", pid, People.ago(since)) else "ID $pid", 13f, T.muted))
-			row.addView(texts, LinearLayout.LayoutParams(0, WRAP, 1f))
-			row.addView(label(if (hidden) L("Unhide") else L("Unblock"), 15f, T.accent).apply {
-				setPadding(dp(10), dp(10), dp(4), dp(10))
-				setOnClickListener { Net.req("DELETE", if (hidden) "/v1/hides/$pid" else "/v3/me/blocks/$pid") { r -> if (r.error != null) alert(L("Failed"), r.error); load() } }
-			})
-			if (hidden) row.setOnClickListener { openProfile(pid) }
-			form.view(row)
+			h.cell.title.text = if (name.isEmpty() || name == "4") L(if (hidden) "Profile" else "Blocked profile") else name
+			h.cell.detail.text = "ID $pid"
+			h.cell.showBadge(0)
+			val hash = p?.str("profileImageMediaHash").orEmpty().ifEmpty { p.objects("medias").firstOrNull().str("mediaHash") }
+			Img.load(h.cell.picture, if (hash.isEmpty()) null else Img.thumb(hash), if (hash.isEmpty()) Img.noPhoto(this@PeopleListActivity) else null, dp(RowCell.SIDE))
+			h.cell.setOnClickListener { if (hidden) openProfile(pid) }
 		}
 	}
 }

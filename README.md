@@ -9,11 +9,11 @@ Native, unofficial Grindr client made to **keep old phones working**: the offici
 | | Minimum | Made for | Status |
 |---|---|---|---|
 | **iPhone** | **iOS 12** | iPhone 5s, 6, 6 Plus (stuck on iOS 12), and later | ✅ Available (`.ipa`) |
-| **Android** | **Android 5.0** | Phones from 2014 on, custom ROMs included | 🧪 First test version (`.apk`) |
+| **Android** | **Android 5.0** | Phones from 2014 on, custom ROMs included | 🧪 Test version (`.apk`) |
 
 On **iOS 12** the official app no longer installs, and Free Grind / Open Grind run in a WebView that iOS 12's old Safari engine cannot display. Free Grind Retro keeps their **features** with its own native interface instead, light on memory and smooth on a 5s. It installs with a jailbreak and AppSync Unified, TrollStore, or any sideloading tool. iOS 12 limits: see [Signing in](#signing-in-what-works-december-2026).
 
-On **Android** the official app needs Android 8.0. The Android version uses the same core, with a native interface for Android 5.0 and later, one `.apk` per processor type plus a universal one. It is a first version: email sign-in, the grid, profiles, messages and settings; Right Now, Interest, the other sign-ins, filters, sending photos, voice messages, calls and notifications are still to come.
+On **Android** the official app needs Android 8.0. The Android version uses the same core, with a native interface for Android 5.0 and later, one `.apk` per processor type plus a universal one. It has the same functions and the same look as the iPhone version.
 
 It reuses the part that matters most, the network layer:
 
@@ -104,6 +104,12 @@ Free Grind Retro ships with (3) by default — periodic checks, almost no batter
 - **Real-time notifications** on → silent audio session, instant notifications, roughly 15–25% extra battery per day on older iPhones, consistent with the privacy stance above. iOS may still close the app when memory runs low (1 GB iPhones).
 - **Real-time notifications** off (default) → periodic checks only. Notifications arrive a bit later but the phone lasts longer.
 
+### Android: the FCM companion (optional)
+
+On Android there is a fourth way, *Me → Notifications and sounds → Delivery method → Instant (Google Firebase)*: Grindr's own push, like the official app. It is received by a **separate small app**, `FreeGrindRetro-<version>-fcm-companion.apk`, so that the main app stays free of Google's code. The companion only wakes Free Grind Retro up, which then reads your inbox itself; your Grindr session never leaves the phone and no server of ours is involved. Google sees that a push arrived, as for any app.
+
+It needs **Android 9 or later** and **Google Play Services or microG** (in microG: device registration and Cloud Messaging on). Install the companion from the same release as the app: the two only talk to each other when signed with the same key. The page then shows whether it is ready, waiting or failed. It is a first version; if it does not work on your phone, use *Instant (on-device)*. It is based on [Open Grind](https://git.opengrind.org/open-grind)'s service.
+
 The sound is iOS's, Free Grind's or none (`Me → Notification sound`). Muted conversations never notify.
 
 ## Signing in: what works (December 2026)
@@ -169,7 +175,8 @@ Download from the same [release](../../releases/latest):
 
 - `FreeGrindRetro-<version>-android-universal.apk`: works on every phone, if unsure take this one;
 - `…-android-arm64-v8a.apk`: smaller, most phones since 2015;
-- `…-android-armeabi-v7a.apk`: older 32-bit phones; `x86` and `x86_64`: emulators and a few tablets.
+- `…-android-armeabi-v7a.apk`: older 32-bit phones; `x86` and `x86_64`: emulators and a few tablets;
+- `…-fcm-companion.apk`: optional, instant notifications (see [Notifications](#notifications)). It has no icon in the launcher.
 
 Open it on the phone and allow installing from that app (browser or file manager) when Android asks. Updates install over the previous version: they are all signed with the same key.
 

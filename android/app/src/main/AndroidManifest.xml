@@ -48,139 +48,139 @@
 				<category android:name="android.intent.category.LAUNCHER" />
 			</intent-filter>
 		</activity-alias>
-		<activity-alias android:name=".IconDiscreet" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@drawable/disguise_discreet" android:roundIcon="@drawable/disguise_discreet" android:label="Free Grind">
+		<activity-alias android:name=".IconDiscreet" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/disguise_discreet" android:roundIcon="@mipmap/disguise_discreet" android:label="Free Grind">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
 				<category android:name="android.intent.category.LAUNCHER" />
 			</intent-filter>
 		</activity-alias>
-		<activity-alias android:name=".Icon_open_back_door" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@drawable/disguise_open_back_door" android:roundIcon="@drawable/disguise_open_back_door" android:label="Open Back Door">
+		<activity-alias android:name=".Icon_open_back_door" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/disguise_open_back_door" android:roundIcon="@mipmap/disguise_open_back_door" android:label="Open Back Door">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
 				<category android:name="android.intent.category.LAUNCHER" />
 			</intent-filter>
 		</activity-alias>
-		<activity-alias android:name=".Icon_navigaitor" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@drawable/disguise_navigaitor" android:roundIcon="@drawable/disguise_navigaitor" android:label="Navigaitor">
+		<activity-alias android:name=".Icon_navigaitor" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/disguise_navigaitor" android:roundIcon="@mipmap/disguise_navigaitor" android:label="Navigaitor">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
 				<category android:name="android.intent.category.LAUNCHER" />
 			</intent-filter>
 		</activity-alias>
-		<activity-alias android:name=".Icon_papizza" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@drawable/disguise_papizza" android:roundIcon="@drawable/disguise_papizza" android:label="papizza">
+		<activity-alias android:name=".Icon_papizza" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/disguise_papizza" android:roundIcon="@mipmap/disguise_papizza" android:label="papizza">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
 				<category android:name="android.intent.category.LAUNCHER" />
 			</intent-filter>
 		</activity-alias>
-		<activity-alias android:name=".Icon_hook_app" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@drawable/disguise_hook_app" android:roundIcon="@drawable/disguise_hook_app" android:label="Hook App">
+		<activity-alias android:name=".Icon_hook_app" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/disguise_hook_app" android:roundIcon="@mipmap/disguise_hook_app" android:label="Hook App">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
 				<category android:name="android.intent.category.LAUNCHER" />
 			</intent-filter>
 		</activity-alias>
-		<activity-alias android:name=".Icon_bus_sy" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@drawable/disguise_bus_sy" android:roundIcon="@drawable/disguise_bus_sy" android:label="Bus.sy">
+		<activity-alias android:name=".Icon_bus_sy" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/disguise_bus_sy" android:roundIcon="@mipmap/disguise_bus_sy" android:label="Bus.sy">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
 				<category android:name="android.intent.category.LAUNCHER" />
 			</intent-filter>
 		</activity-alias>
-		<activity-alias android:name=".Icon_food_amarelo" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@drawable/disguise_food_amarelo" android:roundIcon="@drawable/disguise_food_amarelo" android:label="Food Amarelo">
+		<activity-alias android:name=".Icon_food_amarelo" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/disguise_food_amarelo" android:roundIcon="@mipmap/disguise_food_amarelo" android:label="Food Amarelo">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
 				<category android:name="android.intent.category.LAUNCHER" />
 			</intent-filter>
 		</activity-alias>
-		<activity-alias android:name=".Icon_kvirchat" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@drawable/disguise_kvirchat" android:roundIcon="@drawable/disguise_kvirchat" android:label="KVirChat">
+		<activity-alias android:name=".Icon_kvirchat" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/disguise_kvirchat" android:roundIcon="@mipmap/disguise_kvirchat" android:label="KVirChat">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
 				<category android:name="android.intent.category.LAUNCHER" />
 			</intent-filter>
 		</activity-alias>
-		<activity-alias android:name=".Icon_vibrogym" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@drawable/disguise_vibrogym" android:roundIcon="@drawable/disguise_vibrogym" android:label="VibroGym">
+		<activity-alias android:name=".Icon_vibrogym" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/disguise_vibrogym" android:roundIcon="@mipmap/disguise_vibrogym" android:label="VibroGym">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
 				<category android:name="android.intent.category.LAUNCHER" />
 			</intent-filter>
 		</activity-alias>
-		<activity-alias android:name=".Icon_taps24" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@drawable/disguise_taps24" android:roundIcon="@drawable/disguise_taps24" android:label="Taps24">
+		<activity-alias android:name=".Icon_taps24" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/disguise_taps24" android:roundIcon="@mipmap/disguise_taps24" android:label="Taps24">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
 				<category android:name="android.intent.category.LAUNCHER" />
 			</intent-filter>
 		</activity-alias>
-		<activity-alias android:name=".Icon_sosim_settings" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@drawable/disguise_sosim_settings" android:roundIcon="@drawable/disguise_sosim_settings" android:label="soSim settings">
+		<activity-alias android:name=".Icon_sosim_settings" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/disguise_sosim_settings" android:roundIcon="@mipmap/disguise_sosim_settings" android:label="soSim settings">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
 				<category android:name="android.intent.category.LAUNCHER" />
 			</intent-filter>
 		</activity-alias>
-		<activity-alias android:name=".Icon_cogsoccer" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@drawable/disguise_cogsoccer" android:roundIcon="@drawable/disguise_cogsoccer" android:label="CogSoccer">
+		<activity-alias android:name=".Icon_cogsoccer" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/disguise_cogsoccer" android:roundIcon="@mipmap/disguise_cogsoccer" android:label="CogSoccer">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
 				<category android:name="android.intent.category.LAUNCHER" />
 			</intent-filter>
 		</activity-alias>
-		<activity-alias android:name=".Icon_cornball" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@drawable/disguise_cornball" android:roundIcon="@drawable/disguise_cornball" android:label="Cornball">
+		<activity-alias android:name=".Icon_cornball" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/disguise_cornball" android:roundIcon="@mipmap/disguise_cornball" android:label="Cornball">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
 				<category android:name="android.intent.category.LAUNCHER" />
 			</intent-filter>
 		</activity-alias>
-		<activity-alias android:name=".Icon_peaches_online" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@drawable/disguise_peaches_online" android:roundIcon="@drawable/disguise_peaches_online" android:label="Peaches Online">
+		<activity-alias android:name=".Icon_peaches_online" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/disguise_peaches_online" android:roundIcon="@mipmap/disguise_peaches_online" android:label="Peaches Online">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
 				<category android:name="android.intent.category.LAUNCHER" />
 			</intent-filter>
 		</activity-alias>
-		<activity-alias android:name=".Icon_myeggplants" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@drawable/disguise_myeggplants" android:roundIcon="@drawable/disguise_myeggplants" android:label="MyEggplants">
+		<activity-alias android:name=".Icon_myeggplants" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/disguise_myeggplants" android:roundIcon="@mipmap/disguise_myeggplants" android:label="MyEggplants">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
 				<category android:name="android.intent.category.LAUNCHER" />
 			</intent-filter>
 		</activity-alias>
-		<activity-alias android:name=".Icon_picdictionary" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@drawable/disguise_picdictionary" android:roundIcon="@drawable/disguise_picdictionary" android:label="PicDictionary">
+		<activity-alias android:name=".Icon_picdictionary" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/disguise_picdictionary" android:roundIcon="@mipmap/disguise_picdictionary" android:label="PicDictionary">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
 				<category android:name="android.intent.category.LAUNCHER" />
 			</intent-filter>
 		</activity-alias>
-		<activity-alias android:name=".Icon_hayman" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@drawable/disguise_hayman" android:roundIcon="@drawable/disguise_hayman" android:label="HayMan">
+		<activity-alias android:name=".Icon_hayman" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/disguise_hayman" android:roundIcon="@mipmap/disguise_hayman" android:label="HayMan">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
 				<category android:name="android.intent.category.LAUNCHER" />
 			</intent-filter>
 		</activity-alias>
-		<activity-alias android:name=".Icon_pasact" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@drawable/disguise_pasact" android:roundIcon="@drawable/disguise_pasact" android:label="PASACT">
+		<activity-alias android:name=".Icon_pasact" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/disguise_pasact" android:roundIcon="@mipmap/disguise_pasact" android:label="PASACT">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
 				<category android:name="android.intent.category.LAUNCHER" />
 			</intent-filter>
 		</activity-alias>
-		<activity-alias android:name=".Icon_blow_today" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@drawable/disguise_blow_today" android:roundIcon="@drawable/disguise_blow_today" android:label="Blow Today">
+		<activity-alias android:name=".Icon_blow_today" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/disguise_blow_today" android:roundIcon="@mipmap/disguise_blow_today" android:label="Blow Today">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
 				<category android:name="android.intent.category.LAUNCHER" />
 			</intent-filter>
 		</activity-alias>
-		<activity-alias android:name=".Icon_greener" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@drawable/disguise_greener" android:roundIcon="@drawable/disguise_greener" android:label="Greener">
+		<activity-alias android:name=".Icon_greener" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/disguise_greener" android:roundIcon="@mipmap/disguise_greener" android:label="Greener">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
 				<category android:name="android.intent.category.LAUNCHER" />
 			</intent-filter>
 		</activity-alias>
-		<activity-alias android:name=".Icon_catfishers" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@drawable/disguise_catfishers" android:roundIcon="@drawable/disguise_catfishers" android:label="CatFishers">
+		<activity-alias android:name=".Icon_catfishers" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/disguise_catfishers" android:roundIcon="@mipmap/disguise_catfishers" android:label="CatFishers">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
 				<category android:name="android.intent.category.LAUNCHER" />
 			</intent-filter>
 		</activity-alias>
-		<activity-alias android:name=".Icon_bible" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@drawable/disguise_bible" android:roundIcon="@drawable/disguise_bible" android:label="Bible">
+		<activity-alias android:name=".Icon_bible" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/disguise_bible" android:roundIcon="@mipmap/disguise_bible" android:label="Bible">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
 				<category android:name="android.intent.category.LAUNCHER" />
 			</intent-filter>
 		</activity-alias>
-		<activity-alias android:name=".Icon_grindle" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@drawable/disguise_grindle" android:roundIcon="@drawable/disguise_grindle" android:label="grindle">
+		<activity-alias android:name=".Icon_grindle" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/disguise_grindle" android:roundIcon="@mipmap/disguise_grindle" android:label="grindle">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
 				<category android:name="android.intent.category.LAUNCHER" />
@@ -228,6 +228,7 @@
 			</intent-filter>
 		</receiver>
 		<activity android:name=".AlbumActivity" />
+		<activity android:name=".PlaceActivity" />
 		<activity android:name=".MyAlbumsActivity" />
 		<activity android:name=".JournalActivity" />
 		<activity android:name=".RightNowComposerActivity" />

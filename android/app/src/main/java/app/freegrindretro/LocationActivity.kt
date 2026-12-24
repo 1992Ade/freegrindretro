@@ -4,12 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.res.Configuration
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.RadialGradient
-import android.graphics.Shader
 import android.location.Geocoder
 import android.os.Build
 import android.os.Bundle
@@ -19,28 +13,25 @@ import android.widget.ImageView
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import org.osmdroid.config.Configuration as OsmConfig
 import org.osmdroid.events.MapEventsReceiver
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
-import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
 import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
 import java.util.Locale
 
 /**
  * Explorer → Location: drop a pin or search a place, and move there (FGLocationViewController
  * on iOS). The round buttons are those of TrollBox's LocSim, in the main colour: saved places,
- * save the pin, remove the pin, centre on the pin, my GPS position.
+ * save the pin, remove the pin, centre on the pin, on / off, my GPS position.
  *
  * The tiles come from OpenStreetMap (osmdroid) — no Google Play Services.
  */
 class LocationActivity : Screen() {
 	private lateinit var map: MapView
 	private lateinit var status: TextView
-	private lateinit var useHere: TextView
+	private lateinit var play: ImageView
 	private lateinit var save: View
 	private lateinit var remove: View
 	private lateinit var centre: View
@@ -52,13 +43,7 @@ class LocationActivity : Screen() {
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
-		// osmdroid needs a user agent and a cache path before any tile loads.
-		val ctx = applicationContext
-		OsmConfig.getInstance().load(ctx, ctx.getSharedPreferences("osmdroid", Context.MODE_PRIVATE))
-		OsmConfig.getInstance().userAgentValue = "app.freegrindretro"
-		OsmConfig.getInstance().osmdroidBasePath = cacheDir.resolve("osmdroid")
-		OsmConfig.getInstance().osmdroidTileCache = cacheDir.resolve("osmdroid-tiles")
-
+		OsmMap.prepare(this)
 		bar(intent.getStringExtra("title") ?: L("Location"))
 		val search = field(L("Search a city or place")).apply {
 			inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS
@@ -78,14 +63,7 @@ class LocationActivity : Screen() {
 		}, LinearLayout.LayoutParams(MATCH, WRAP))
 
 		val wrap = FrameLayout(this)
-		map = MapView(this).apply {
-			setTileSource(TileSourceFactory.MAPNIK)
-			setMultiTouchControls(true)
-			zoomController.setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER)
-			controller.setZoom(14.0)
-			// The map follows the app's palette (OpenStreetMap has no dark tiles).
-			if (!T.light) overlayManager.tilesOverlay.setColorFilter(org.osmdroid.views.overlay.TilesOverlay.INVERT_COLORS)
-		}
+		map = OsmMap.view(this, 14.0)
 		// Taps drop a pin; long press too, as on the iPhone.
 		map.overlays.add(MapEventsOverlay(object : MapEventsReceiver {
 			override fun singleTapConfirmedHelper(p: GeoPoint) = run { placePin(p, ""); true }
@@ -95,31 +73,26 @@ class LocationActivity : Screen() {
 		else if (Build.VERSION.SDK_INT >= 23) requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 7)
 		wrap.addView(map, FrameLayout.LayoutParams(MATCH, MATCH))
 
-		status = label("", 13f, T.muted)
-		val gps = button(if (picking) L("My GPS position") else L("Use my GPS"), false) { useGPS() }
-		useHere = button(if (picking) intent.getStringExtra("button") ?: L("Use this place") else L("Move here")) { moveHere() }
-		val panel = LinearLayout(this).apply {
-			orientation = LinearLayout.VERTICAL
-			background = rounded(T.surface, dp(16).toFloat())
-			elevation = dp(4).toFloat()
-			setPadding(dp(12), dp(12), dp(12), dp(12))
-			isClickable = true   // a tap beside a button is not a tap on the map
-			addView(status, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(10) })
-			addView(LinearLayout(this@LocationActivity).apply {
-				addView(gps, LinearLayout.LayoutParams(0, WRAP, 1f).apply { rightMargin = dp(10) })
-				addView(useHere, LinearLayout.LayoutParams(0, WRAP, 1f))
-			}, LinearLayout.LayoutParams(MATCH, WRAP))
+		// Where I am for Grindr, in one line over the map.
+		status = label("", 12f, T.text).apply {
+			setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END; typeface = RowCell.MEDIUM; includeFontPadding = false
+			background = rounded((T.surface and 0xFFFFFF) or 0xE0000000.toInt(), dp(13).toFloat())
+			setPadding(dp(10), dp(6), dp(10), dp(6))
+			maxWidth = resources.displayMetrics.widthPixels - dp(20)
 		}
+		wrap.addView(status, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.START).apply { setMargins(dp(10), dp(8), dp(10), 0) })
+		// On the right, as in TrollBox's LocSim: saved places, save the pin, remove it, centre on it,
+		// on / off, my position.
 		val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END; clipChildren = false; clipToPadding = false }
 		column.addView(round("star-on", L("Saved places")) { showSaved() }, spaced())
 		save = round("plus", L("Save this place")) { savePin() }.also { column.addView(it, spaced()) }
 		remove = round("pin-off", L("Remove the pin")) { removePin() }.also { column.addView(it, spaced()) }
 		centre = round("target", L("Centre on the pin")) { pin?.let { map.controller.animateTo(it.position) } }.also { column.addView(it, spaced()) }
-		column.addView(round("locate", L("My GPS position"), 0xFF0A84FF.toInt(), 0xFFFFFFFF.toInt()) { centreOnMe() }, spaced())
-		column.addView(panel, LinearLayout.LayoutParams(MATCH, WRAP))
-		wrap.addView(column, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), dp(12)) })
+		play = round(if (picking) "check-bold" else "play-on", if (picking) L("Use this place") else L("Move here")) { onOff() }.also { column.addView(it, spaced()) }
+		column.addView(round("locate", L("My GPS position"), OsmMap.BLUE, 0xFFFFFFFF.toInt()) { centreOnMe() }, LinearLayout.LayoutParams(dp(52), dp(52)).apply { rightMargin = dp(4) })
+		wrap.addView(column, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(10), dp(24)) })
 		// OpenStreetMap asks for its name on the map.
-		wrap.addView(label("© OpenStreetMap", 10f, T.text).apply { setPadding(dp(6), dp(2), dp(6), dp(2)); background = rounded((T.surface and 0xFFFFFF) or 0xB3000000.toInt(), 0f) }, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.END))
+		wrap.addView(label("© OpenStreetMap", 10f, T.text).apply { setPadding(dp(6), dp(2), dp(6), dp(2)); background = rounded((T.surface and 0xFFFFFF) or 0xB3000000.toInt(), 0f) }, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.START))
 		root.addView(wrap, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
 		// Centre on the current place, with the pin if it was chosen.
@@ -146,45 +119,7 @@ class LocationActivity : Screen() {
 
 	private fun allowed() = Build.VERSION.SDK_INT < 23 || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
-	/** My real position: a blue disc ringed with white in a pale halo, as on the iPhone. */
-	private fun showMe() {
-		if (me != null) return
-		val dot = blueDot()
-		me = MyLocationNewOverlay(GpsMyLocationProvider(this), map).apply {
-			setPersonIcon(dot); setDirectionIcon(dot)
-			setPersonAnchor(0.5f, 0.5f); setDirectionAnchor(0.5f, 0.5f)
-			enableMyLocation()
-		}
-		map.overlays.add(me)
-	}
-
-	private fun blueDot(): Bitmap {
-		val side = dp(44); val c = side / 2f
-		val b = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
-		val p = Paint(Paint.ANTI_ALIAS_FLAG)
-		Canvas(b).apply {
-			p.color = 0x330A84FF; drawCircle(c, c, c, p)
-			p.color = 0xFFFFFFFF.toInt(); drawCircle(c, c, dp(11).toFloat(), p)
-			p.color = 0xFF0A84FF.toInt(); drawCircle(c, c, dp(8).toFloat(), p)
-		}
-		return b
-	}
-
-	/** The iPhone's pin: a glossy ball in the main colour on a thin metal needle. */
-	private fun needle(): android.graphics.drawable.Drawable {
-		val w = dp(30); val h = dp(46); val c = w / 2f; val r = dp(8).toFloat(); val top = dp(2) + r
-		val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-		val p = Paint(Paint.ANTI_ALIAS_FLAG)
-		Canvas(b).apply {
-			p.color = 0x40000000; drawOval(android.graphics.RectF(c - dp(5), h - dp(4).toFloat(), c + dp(5), h.toFloat()), p)
-			p.color = 0xFF8E8E93.toInt(); drawRect(c - dp(1), top, c + dp(1), h - dp(2).toFloat(), p)
-			p.color = 0xFFD1D1D6.toInt(); drawRect(c - dp(1), top, c, h - dp(2).toFloat(), p)
-			p.color = T.accent or (0xFF shl 24); drawCircle(c, top, r, p)
-			p.shader = RadialGradient(c - r * 0.35f, top - r * 0.4f, r * 1.3f, intArrayOf(0x99FFFFFF.toInt(), 0x00FFFFFF, 0x33000000), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
-			drawCircle(c, top, r, p)
-		}
-		return android.graphics.drawable.BitmapDrawable(resources, b)
-	}
+	private fun showMe() { if (me == null) me = OsmMap.me(this, map) }
 
 	override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
 		super.onRequestPermissionsResult(code, permissions, results)
@@ -198,7 +133,7 @@ class LocationActivity : Screen() {
 		pinName = name.ifBlank { "%.4f, %.4f".format(Locale.US, p.latitude, p.longitude) }
 		val m = pin ?: Marker(map).also {
 			it.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-			it.icon = needle()
+			it.icon = OsmMap.needle(this)
 			it.isDraggable = true
 			it.setOnMarkerDragListener(object : Marker.OnMarkerDragListener {
 				override fun onMarkerDrag(marker: Marker) {}
@@ -230,42 +165,51 @@ class LocationActivity : Screen() {
 	}
 
 	private fun updateStatus() {
-		val now = if (Geo.manual() != null) Lf("Now: %@ (moved)", Geo.manualName() ?: "pin") else L("Now: your GPS position")
-		status.text = when {
-			picking -> if (pin != null) pinName else if (intent.hasExtra("button")) L("Tap the map or search a city: where do you live?") else L("Tap or long-press the map to drop a pin.")
-			pin != null -> Lf("%@\nPin: %@", now, pinName)
-			else -> now + "\n" + L("Tap or long-press the map to drop a pin.")
+		val on = !picking && Geo.manual() != null
+		for (v in listOf(save, centre)) v.visibility = if (pin != null) View.VISIBLE else View.GONE
+		remove.visibility = if (pin != null && !on) View.VISIBLE else View.GONE   // while on, "stop" first, as in LocSim
+		if (picking) {
+			play.visibility = if (pin != null) View.VISIBLE else View.GONE
+			status.text = if (pin != null) pinName else if (intent.hasExtra("button")) L("Tap the map or search a city: where do you live?") else L("Tap or long-press the map to drop a pin.")
+			return
 		}
-		useHere.isEnabled = pin != null
-		useHere.alpha = if (pin != null) 1f else 0.4f
-		for (v in listOf(save, remove, centre)) v.visibility = if (pin != null) View.VISIBLE else View.GONE
+		// ▶ green: move to the pin. ■ red: back to my GPS position.
+		play.setImageDrawable(icon(if (on) "stop" else "play-on", 0xFFFFFFFF.toInt()))
+		play.background = rounded(if (on) 0xFFFF3B30.toInt() else 0xFF34C759.toInt(), dp(26).toFloat(), dp(1), 0x33FFFFFF)
+		play.contentDescription = if (on) L("Use my GPS") else L("Move here")
+		play.alpha = if (on || pin != null) 1f else 0.5f
+		status.text = when {
+			on -> Lf("Now: %@ (moved)", Geo.manualName() ?: "pin")
+			pin != null -> Lf("Pin: %@", pinName)
+			else -> L("Now: your GPS position")
+		}
 	}
 
-	private fun moveHere() {
-		val m = pin ?: return
+	/** The one switch of the screen: on moves me to the pin, off gives my GPS position
+	 *  back. The map stays open, so that what it did can be seen. */
+	private fun onOff() {
+		val m = pin
 		if (picking) {
+			if (m == null) return
 			setResult(RESULT_OK, Intent().putExtra("lat", m.position.latitude).putExtra("lon", m.position.longitude).putExtra("name", pinName))
 			finish()
 			return
 		}
-		Geo.setManual(m.position.latitude, m.position.longitude, pinName)
-		Geo.rememberPlace(pinName, m.position.latitude, m.position.longitude)
-		finish()
-	}
-
-	private fun useGPS() {
-		if (picking) {
-			val here = me?.myLocation
-			if (here == null) alert(L("Location unavailable")) else { map.controller.animateTo(here); placePin(GeoPoint(here.latitude, here.longitude), "") }
-			return
+		if (Geo.manual() != null) Geo.clearManual()
+		else if (m == null) { alert(L("Pick a point"), L("Tap or long-press the map to drop a pin.")); return }
+		else {
+			Geo.setManual(m.position.latitude, m.position.longitude, pinName)
+			Geo.rememberPlace(pinName, m.position.latitude, m.position.longitude)
 		}
-		Geo.clearManual()
-		finish()
+		play.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+		updateStatus()
 	}
 
 	private fun centreOnMe() {
 		val here = me?.myLocation
-		if (here != null) map.controller.animateTo(here) else alert(L("Location unavailable"))
+		if (here == null) { alert(L("Location unavailable")); return }
+		map.controller.animateTo(here)
+		if (picking) placePin(GeoPoint(here.latitude, here.longitude), "")   // home: here
 	}
 
 	private fun savePin() {

@@ -136,7 +136,7 @@
 @property (nonatomic) BOOL loading;
 @property (nonatomic, strong) UILabel *empty;
 @property (nonatomic) BOOL topShown;
-@property (nonatomic, strong) UIButton *pinButton, *topButton;
+@property (nonatomic, strong) UIButton *pinButton, *topButton, *slidersButton;
 @end
 
 @implementation FGGridViewController
@@ -182,40 +182,18 @@
 	// Top bar: location pin on the left, quick filters in the middle,
 	// terminal and full filters on the right.
 	[self refreshLeft];
-	UIButton *terminal = [self barButton:[FGIcons terminal] label:L(@"Terminal") action:@selector(terminal)];
-	UIButton *sliders = [self barButton:[FGIcons sliders] label:L(@"Filters") action:@selector(filters)];
-	self.navigationItem.rightBarButtonItem = [self group:@[terminal, sliders]];
+	UIButton *terminal = [FGBar button:@"terminal" label:L(@"Terminal") target:self action:@selector(terminal)];
+	self.slidersButton = [FGBar button:@"sliders" label:L(@"Filters") target:self action:@selector(filters)];
+	self.navigationItem.rightBarButtonItem = [FGBar right:@[terminal, self.slidersButton]];
 	[self buildQuickFilters];
 	[[FGLocation shared] refresh:^(NSString *geohash) { [self reload]; }];
 }
 
-// Fixed sizes: left to itself, the navigation bar shrinks its icons when it
-// is short of room, each by a different amount.
-- (UIButton *)barButton:(UIImage *)image label:(NSString *)label action:(SEL)action {
-	CGFloat w = [UIScreen mainScreen].bounds.size.width <= 320 ? 30 : 36;
-	UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
-	b.translatesAutoresizingMaskIntoConstraints = NO;
-	[b setImage:image forState:UIControlStateNormal];
-	b.imageView.contentMode = UIViewContentModeScaleAspectFit;
-	b.tintColor = [FGTheme accent];
-	b.accessibilityLabel = label;
-	[b.widthAnchor constraintEqualToConstant:w].active = YES;
-	[b.heightAnchor constraintEqualToConstant:36].active = YES;
-	[b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
-	return b;
-}
-
-- (UIBarButtonItem *)group:(NSArray<UIView *> *)buttons {
-	UIStackView *s = [[UIStackView alloc] initWithArrangedSubviews:buttons];
-	s.translatesAutoresizingMaskIntoConstraints = NO;
-	return [[UIBarButtonItem alloc] initWithCustomView:s];
-}
-
 - (void)refreshLeft {
 	if (!self.pinButton) {
-		self.pinButton = [self barButton:[FGIcons pin] label:L(@"Location") action:@selector(location)];
-		self.topButton = [self barButton:[FGIcons up] label:L(@"Back to top") action:@selector(scrollToTop)];
-		self.navigationItem.leftBarButtonItem = [self group:@[self.pinButton, self.topButton]];
+		self.pinButton = [FGBar button:@"pin" label:L(@"Location") target:self action:@selector(location)];
+		self.topButton = [FGBar button:@"up" label:L(@"Back to top") target:self action:@selector(scrollToTop)];
+		self.navigationItem.leftBarButtonItem = [FGBar left:@[self.pinButton, self.topButton]];
 	}
 	self.pinButton.tintColor = [FGLocation shared].manual ? [FGTheme accent] : [FGTheme text];
 	// Always there, so that nothing in the bar changes size: grey until the grid is scrolled.
@@ -289,6 +267,10 @@
 
 - (void)refreshQuickFilters {
 	NSDictionary *f = [FGFiltersViewController stored];
+	// Grey while nothing is filtered behind that button (the quick filters show their own state).
+	NSMutableArray *others = [[FGFiltersViewController active:f].allKeys mutableCopy];
+	[others removeObjectsInArray:self.quickKeys];
+	self.slidersButton.tintColor = others.count ? [FGTheme accent] : [FGTheme muted];
 	UIView *bar = self.navigationItem.titleView;
 	for (NSUInteger i = 0; i < self.quickKeys.count; i++) {
 		UIButton *b = [bar viewWithTag:100 + i];
@@ -387,7 +369,8 @@
 
 - (void)collectionView:(UICollectionView *)collectionView didSelectItemAtIndexPath:(NSIndexPath *)indexPath {
 	NSString *pid = [FGUtil str:self.profiles[indexPath.item][@"profileId"]];
-	[self.navigationController pushViewController:[[FGProfileViewController alloc] initWithProfileId:pid] animated:YES];
+	// The neighbours of the grid are a swipe away.
+	[self.navigationController pushViewController:[FGProfilePager openerFor:pid among:self.profiles] animated:YES];
 }
 
 @end
@@ -508,14 +491,11 @@
 - (void)refreshBar {
 	NSDictionary *saved = self.saved;
 	BOOL same = saved && [saved isEqualToDictionary:[FGFiltersViewController active:[self filters]]];
-	UIBarButtonItem *clear = [[UIBarButtonItem alloc] initWithImage:[FGIcons named:@"close"] style:UIBarButtonItemStylePlain target:self action:@selector(reset)];
-	clear.accessibilityLabel = L(@"Remove all filters");
-	UIBarButtonItem *keep = [[UIBarButtonItem alloc] initWithImage:[FGIcons named:@"plus"] style:UIBarButtonItemStylePlain target:self action:@selector(save)];
-	keep.accessibilityLabel = L(@"Save these filters");
-	UIBarButtonItem *heart = [[UIBarButtonItem alloc] initWithImage:[FGIcons named:same ? @"heart-on" : @"heart"] style:UIBarButtonItemStylePlain target:self action:@selector(restore)];
-	heart.accessibilityLabel = L(@"My saved filters");
+	UIButton *clear = [FGBar button:@"close" label:L(@"Remove all filters") target:self action:@selector(reset)];
+	UIButton *keep = [FGBar button:@"plus" label:L(@"Save these filters") target:self action:@selector(save)];
+	UIButton *heart = [FGBar button:same ? @"heart-on" : @"heart" label:L(@"My saved filters") target:self action:@selector(restore)];
 	heart.tintColor = saved ? [FGTheme accent] : [FGTheme muted];
-	self.navigationItem.rightBarButtonItems = @[heart, keep, clear];   // from the right
+	self.navigationItem.rightBarButtonItem = [FGBar right:@[clear, keep, heart]];
 }
 
 - (void)changed:(NSDictionary *)filters { [self keep:filters]; [self refreshBar]; }
@@ -694,20 +674,68 @@
 @property (nonatomic, strong, nullable) NSDictionary *note;   // {notes, phoneNumber}
 @property (nonatomic, strong) NSArray<UIButton *> *tapButtons;
 @property (nonatomic, strong, nullable) NSDictionary *rightNowPost;
+@property (nonatomic, strong, nullable) NSDictionary *seed;      // what the grid knows: shown at once
+@property (nonatomic, strong, nullable) UIImageView *seedPhoto;
+@property (nonatomic, weak, nullable) FGProfilePager *pager_;    // swiped between neighbours
+@property (nonatomic) BOOL failed, seen;
+@end
+
+@interface FGProfilePager () <UIPageViewControllerDataSource, UIPageViewControllerDelegate>
+@property (nonatomic, strong) UIPageViewController *pages;
+@property (nonatomic, strong) NSArray<NSDictionary *> *people;   // the grid, in its order
+@property (nonatomic) NSInteger index;
+@property (nonatomic, strong) NSMutableDictionary<NSNumber *, FGProfileViewController *> *made;
+- (BOOL)shows:(FGProfileViewController *)vc;
+- (void)sync:(FGProfileViewController *)vc;
 @end
 
 @implementation FGProfileViewController
 
 - (instancetype)initWithProfileId:(NSString *)profileId {
-	if ((self = [super init])) _profileId = [profileId copy];
+	if ((self = [super init])) {
+		_profileId = [profileId copy];
+		self.hidesBottomBarWhenPushed = YES;   // the star, the taps and the message take the place of the tabs
+	}
 	return self;
+}
+
+// On its own, or the page now shown of the pager.
+- (BOOL)current { return !self.pager_ || [self.pager_ shows:self]; }
+
+- (void)setTitle:(NSString *)title { [super setTitle:title]; [self.pager_ sync:self]; }
+
+- (void)showMenu:(BOOL)on {
+	self.navigationItem.rightBarButtonItem = on ? [[UIBarButtonItem alloc] initWithTitle:@"•••" style:UIBarButtonItemStylePlain target:self action:@selector(more)] : nil;
+	[self.pager_ sync:self];
+}
+
+// The picture and the name already in the grid, until the profile itself is there.
+- (void)showSeed {
+	NSDictionary *d = self.seed;
+	if (!d) return;
+	self.title = [FGUtil str:d[@"displayName"]];
+	self.favorite = FGFlag(d[@"isFavorite"]) || FGFlag(d[@"favorite"]);
+	NSString *hash = [FGUtil str:d[@"primaryMediaHash"]], *url = [FGUtil str:d[@"primaryImageUrl"]];
+	if (!url.length && hash.length) url = [FGUtil thumbURL:hash];
+	CGFloat w = self.photos.bounds.size.width;
+	self.seedPhoto = [[UIImageView alloc] initWithFrame:CGRectMake(0, 0, w, w)];
+	self.seedPhoto.contentMode = UIViewContentModeScaleAspectFill;
+	self.seedPhoto.clipsToBounds = YES;
+	[self.seedPhoto fg_setURL:url placeholder:url.length ? nil : [FGIcons noPhoto]];
+	[self.photos addSubview:self.seedPhoto];
+	UILabel *name = [self line:self.title ?: @"" size:24 color:[FGTheme text]];
+	name.font = [UIFont systemFontOfSize:24 weight:UIFontWeightBold];
+	[self.stack addArrangedSubview:name];
+	CGRect f = self.stack.frame;
+	f.size.height = 32;
+	self.stack.frame = f;
 }
 
 - (void)viewDidLoad {
 	[super viewDidLoad];
 	self.view.backgroundColor = [FGTheme background];
 	self.isMe = [self.profileId isEqualToString:[FGCore shared].profileId];
-	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"•••" style:UIBarButtonItemStylePlain target:self action:@selector(more)];
+	[self showMenu:YES];
 
 	self.scroll = [[UIScrollView alloc] initWithFrame:self.view.bounds];
 	self.scroll.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -716,6 +744,7 @@
 	CGFloat w = self.view.bounds.size.width;
 	self.photos = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 0, w, w)];
 	self.photos.pagingEnabled = YES;
+	self.photos.bounces = NO;   // at the last photo, the swipe goes on to the next profile
 	self.photos.showsHorizontalScrollIndicator = NO;
 	self.photos.delegate = self;
 	self.photos.backgroundColor = [FGTheme surface2];
@@ -752,10 +781,10 @@
 		[self.bar.topAnchor constraintEqualToAnchor:self.barBack.topAnchor constant:8], [self.bar.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-8],
 		[self.bar.leadingAnchor constraintEqualToAnchor:self.barBack.leadingAnchor constant:16], [self.bar.trailingAnchor constraintEqualToAnchor:self.barBack.trailingAnchor constant:-16]]];
 
+	[self showSeed];
+	[self showActions];
 	[self load];
 	if (!self.isMe) {
-		[FGAPI recordView:self.profileId];
-		[FGSentTaps refresh];
 		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(paintTaps) name:FGSentTapsChangedNotification object:nil];
 	}
 }
@@ -765,16 +794,29 @@
 	if (self.isMe && self.profile) [self load];   // back from editing
 }
 
+// A neighbour is made ready before being shown: the visit, the taps, the post and
+// the albums are for the one really looked at.
+- (void)viewDidAppear:(BOOL)animated {
+	[super viewDidAppear:animated];
+	if (self.failed) { self.failed = NO; [self load]; }
+	if (self.seen || self.isMe) return;
+	self.seen = YES;
+	[FGAPI recordView:self.profileId];
+	[FGSentTaps refresh];
+	[self loadMore];
+}
+
 - (void)load {
 	[FGAPI profile:self.profileId completion:^(id json, NSInteger status, NSError *error) {
 		NSDictionary *p = FGDicts([FGUtil value:json path:@"profiles"]).firstObject;
+		if ((error || ![p isKindOfClass:[NSDictionary class]]) && !self.current) { self.failed = YES; return; }   // asked again when shown
 		if (error || ![p isKindOfClass:[NSDictionary class]]) {
 			[FGUtil alert:self title:L(@"Profile unavailable") message:error.localizedDescription];
 			return;
 		}
 		NSString *name = [FGUtil str:p[@"displayName"]];
 		if ([name isEqualToString:@"4"]) { [self showBlocked]; return; }   // blocked (Open Grind's convention)
-		if ([name isEqualToString:@"3"]) { [FGUtil alert:self title:L(@"Profile unavailable") message:nil]; return; }
+		if ([name isEqualToString:@"3"]) { if (self.current) [FGUtil alert:self title:L(@"Profile unavailable") message:nil]; else self.failed = YES; return; }
 		self.profile = p;
 		self.favorite = FGFlag(p[@"isFavorite"]);
 		if ([p isKindOfClass:[NSDictionary class]]) [FGPeople learn:@[p]];
@@ -782,6 +824,10 @@
 		[self render];
 	}];
 	[FGProfileFields prepare:^{ if (self.profile) [self render]; }];   // names of genders, pronouns and tags
+	if (self.seen) [self loadMore];   // again, after an unblock
+}
+
+- (void)loadMore {
 	if (self.isMe) return;
 	[FGAPI rightNowPostOf:self.profileId completion:^(id json, NSInteger status, NSError *error) {
 		NSDictionary *post = [json isKindOfClass:[NSDictionary class]] && [json[@"post"] isKindOfClass:[NSDictionary class]] ? json[@"post"] : nil;
@@ -820,7 +866,7 @@
 		UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake(i * w, 0, w, w)];
 		iv.contentMode = UIViewContentModeScaleAspectFill;
 		iv.clipsToBounds = YES;
-		[iv fg_setURL:[FGUtil fullURL:hashes[i]] placeholder:nil];
+		[iv fg_setURL:[FGUtil fullURL:hashes[i]] placeholder:i == 0 ? self.seedPhoto.image : nil];   // no blank between the two
 		[self.photos addSubview:iv];
 	}
 	if (!hashes.count) {
@@ -1081,7 +1127,7 @@
 	for (UIView *v in self.stack.arrangedSubviews) [v removeFromSuperview];
 	for (UIView *v in self.photos.subviews) [v removeFromSuperview];
 	self.pager.numberOfPages = 0;
-	self.navigationItem.rightBarButtonItem = nil;
+	[self showMenu:NO];
 	self.barBack.hidden = YES;
 	UILabel *t = [self line:L(@"Blocked") size:22 color:[FGTheme text]];
 	t.font = [UIFont systemFontOfSize:22 weight:UIFontWeightBold];
@@ -1098,7 +1144,7 @@
 - (void)unblock {
 	[FGAPI block:self.profileId on:NO completion:^(id json, NSInteger s, NSError *e) {
 		if (e) { [FGUtil alert:self title:L(@"Unblock failed") message:e.localizedDescription]; return; }
-		self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"•••" style:UIBarButtonItemStylePlain target:self action:@selector(more)];
+		[self showMenu:YES];
 		[self load];
 	}];
 }
@@ -1244,6 +1290,95 @@
 	__weak typeof(self) me = self;
 	vc.onSaved = ^(NSDictionary *note) { me.note = note; if (me.profile) [me render]; };
 	[self.navigationController pushViewController:vc animated:YES];
+}
+
+@end
+
+#pragma mark - Neighbouring profiles, a swipe away
+
+// The pages follow the finger; the two neighbours are ready before the swipe, so
+// that nothing flashes between two profiles.
+@implementation FGProfilePager
+
++ (UIViewController *)openerFor:(NSString *)profileId among:(NSArray<NSDictionary *> *)people {
+	NSMutableArray *others = [NSMutableArray array];
+	NSInteger at = -1;
+	for (NSDictionary *d in people) {
+		NSString *pid = [FGUtil str:d[@"profileId"]];
+		if (!pid.length || [pid isEqualToString:[FGCore shared].profileId]) continue;
+		if (at < 0 && [pid isEqualToString:profileId]) at = others.count;
+		[others addObject:d];
+	}
+	if (at < 0) return [[FGProfileViewController alloc] initWithProfileId:profileId];
+	FGProfilePager *p = [FGProfilePager new];
+	p.people = others;
+	p.index = at;
+	p.made = [NSMutableDictionary dictionary];
+	p.hidesBottomBarWhenPushed = YES;
+	return p;
+}
+
+- (nullable FGProfileViewController *)page:(NSInteger)i {
+	if (i < 0 || i >= (NSInteger)self.people.count) return nil;
+	FGProfileViewController *vc = self.made[@(i)];
+	if (vc) return vc;
+	vc = [[FGProfileViewController alloc] initWithProfileId:[FGUtil str:self.people[i][@"profileId"]]];
+	vc.seed = self.people[i];
+	vc.pager_ = self;
+	self.made[@(i)] = vc;
+	return vc;
+}
+
+- (void)viewDidLoad {
+	[super viewDidLoad];
+	self.view.backgroundColor = [FGTheme background];
+	self.pages = [[UIPageViewController alloc] initWithTransitionStyle:UIPageViewControllerTransitionStyleScroll
+		navigationOrientation:UIPageViewControllerNavigationOrientationHorizontal options:@{UIPageViewControllerOptionInterPageSpacingKey: @12}];
+	self.pages.dataSource = self;
+	self.pages.delegate = self;
+	[self addChildViewController:self.pages];
+	self.pages.view.frame = self.view.bounds;
+	self.pages.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+	[self.view addSubview:self.pages.view];
+	[self.pages didMoveToParentViewController:self];
+	FGProfileViewController *first = [self page:self.index];
+	[self.pages setViewControllers:@[first] direction:UIPageViewControllerNavigationDirectionForward animated:NO completion:nil];
+	[self sync:first];
+	// From the left edge, the gesture still goes back to the grid.
+	UIGestureRecognizer *back = self.navigationController.interactivePopGestureRecognizer;
+	if (back) for (UIView *v in self.pages.view.subviews) if ([v isKindOfClass:[UIScrollView class]]) [((UIScrollView *)v).panGestureRecognizer requireGestureRecognizerToFail:back];
+}
+
+- (void)viewDidAppear:(BOOL)animated { [super viewDidAppear:animated]; [self prepare]; }
+
+// The two neighbours made ready, the far ones let go.
+- (void)prepare {
+	for (NSNumber *k in self.made.allKeys) if (labs(k.integerValue - self.index) > 2) [self.made removeObjectForKey:k];
+	for (NSNumber *d in @[@1, @-1]) [[self page:self.index + d.integerValue] loadViewIfNeeded];
+}
+
+- (BOOL)shows:(FGProfileViewController *)vc { return self.made[@(self.index)] == vc; }
+
+// The title and the menu are those of the page shown.
+- (void)sync:(FGProfileViewController *)vc {
+	if (![self shows:vc]) return;
+	self.title = vc.title;
+	self.navigationItem.rightBarButtonItem = vc.navigationItem.rightBarButtonItem;
+}
+
+- (NSInteger)indexOf:(UIViewController *)vc {
+	for (NSNumber *k in self.made) if (self.made[k] == vc) return k.integerValue;
+	return self.index;
+}
+- (UIViewController *)pageViewController:(UIPageViewController *)p viewControllerBeforeViewController:(UIViewController *)vc { return [self page:[self indexOf:vc] - 1]; }
+- (UIViewController *)pageViewController:(UIPageViewController *)p viewControllerAfterViewController:(UIViewController *)vc { return [self page:[self indexOf:vc] + 1]; }
+
+- (void)pageViewController:(UIPageViewController *)p didFinishAnimating:(BOOL)finished previousViewControllers:(NSArray<UIViewController *> *)previous transitionCompleted:(BOOL)completed {
+	if (!completed) return;
+	FGProfileViewController *now = (FGProfileViewController *)p.viewControllers.firstObject;
+	self.index = [self indexOf:now];
+	[self sync:now];
+	[self prepare];
 }
 
 @end

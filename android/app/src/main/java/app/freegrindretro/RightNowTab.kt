@@ -164,21 +164,20 @@ class RightNowTab(act: MainActivity) : Tab(act) {
 			Chip(null, 0, if (near) L("Nearest") else L("Newest"), true) { set { put("sort", if (near) "NEWEST" else "DISTANCE") } },
 			Chip(null, 0, if (lo > 0 || hi > 0) "${if (lo > 0) lo else 18}–${if (hi > 0) hi else 99}" else L("Age"), lo > 0 || hi > 0) { pickAge(lo, hi) },
 			Chip(null, 0, if (roles.isEmpty()) L("Position") else "${L("Position")} (${roles.size})", roles.isNotEmpty()) {
-				Filters.positions(act, roles) { p -> keep { if (p.isEmpty()) remove("positions") else put("positions", JSONArray(p)) } }
+				Filters.positions(act, roles) { p -> set { if (p.isEmpty()) remove("positions") else put("positions", JSONArray(p)) } }
 			},
 			Chip("house", if (hosting != null) T.accent else T.muted, if (hosting == null) L("Hosting") else if (hosting) L("Can host") else L("Can't host"), hosting != null) {
 				set { if (hosting == null) put("hosting", true) else if (hosting) put("hosting", false) else remove("hosting") }
 			}))
 	}
 
-	/** The same double slider as in the filters, with the ages chosen and the ends of the line. */
+	/** The same double slider as in the filters, in a small card under the filter. */
 	private fun pickAge(lo: Int, hi: Int) {
 		var a: Int? = lo.takeIf { it > 0 }; var b: Int? = hi.takeIf { it > 0 }
-		val row = act.rangeRow(L("Age"), 18, 99, a ?: 18, b ?: 99, { "$it" }) { x, y -> a = x; b = y }
-		act.dialog().setView(act.boxed(row)).setNegativeButton(L("Cancel"), null)
-			.setNeutralButton(L("Clear")) { _, _ -> set { remove("ageMin"); remove("ageMax") } }
-			.setPositiveButton(L("OK")) { _, _ -> set { if (a == null) remove("ageMin") else put("ageMin", a); if (b == null) remove("ageMax") else put("ageMax", b) } }
-			.show()
+		val row = act.rangeRow(L("Age"), 18, 99, a ?: 18, b ?: 99, { "$it" }, plain = true) { x, y -> a = x; b = y }
+		Popup.show(act, row, 270) {
+			if ((a ?: 0) != lo || (b ?: 0) != hi) set { if (a == null) remove("ageMin") else put("ageMin", a); if (b == null) remove("ageMax") else put("ageMax", b) }
+		}
 	}
 
 	private fun query(): String {
