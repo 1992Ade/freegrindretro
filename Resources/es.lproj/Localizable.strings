@@ -877,3 +877,7 @@
 "Dismiss" = "Descartar";
 "Photos" = "Fotos";
 "Send %ld" = "Enviar %ld";
+"Delivery method" = "Método de entrega";
+"Battery-saving" = "Ahorro de batería";
+"Instant (on-device)" = "Instantáneo (en el dispositivo)";
+"Instant (FCM)" = "Instantáneo (FCM)";

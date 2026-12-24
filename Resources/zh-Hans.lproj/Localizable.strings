@@ -877,3 +877,7 @@
 "Dismiss" = "关闭";
 "Photos" = "照片";
 "Send %ld" = "发送 %ld";
+"Delivery method" = "推送方式";
+"Battery-saving" = "省电";
+"Instant (on-device)" = "即时（本机）";
+"Instant (FCM)" = "即时（FCM）";

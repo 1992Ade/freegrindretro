@@ -115,23 +115,62 @@ class MeTab(act: MainActivity) : Tab(act) {
 	private fun notifications() {
 		heading(L("Notifications and sounds"))
 		toggle(L("Notifications"), "fg.notify.off")
-		switchRow(L("Real-time notifications"), L("Instantly notified. Costs more battery."), RealtimeService.isEnabled()) { on ->
-			if (on) {
-				act.dialog()
-					.setTitle(L("Real-time notifications"))
-					.setMessage(L("The app keeps running in the background with a persistent notification, so messages arrive at once. This is the only way to get instant notifications without sending your Grindr session to a third-party server. It uses noticeably more battery. Without it, Android checks for new messages on its own schedule (every 15 minutes or more)."))
-					.setPositiveButton(L("Turn on")) { _, _ -> RealtimeService.setEnabled(act, true); rebuild() }
-					.setNegativeButton(L("Cancel")) { _, _ -> rebuild() }
-					.setOnCancelListener { rebuild() }
-					.show()
-			} else {
-				RealtimeService.setEnabled(act, false)
-			}
-		}
+		row(L("Delivery method"), notifyMethodName()) { chooseNotifyMethod() }
 		gap()
 		toggle(L("Sound in the app"), "fg.inapp.sound.off")
 		row(L("Sound when sending"), Sounds.name(act, "sent")) { Sounds.pick(act, "sent", 21) }
 		row(L("Sound when receiving"), Sounds.name(act, "received")) { Sounds.pick(act, "received", 22) }
+	}
+
+	private fun currentMethod(): String = when {
+		Fcm.isEnabled() -> "fcm"
+		RealtimeService.isEnabled() -> "realtime"
+		else -> "periodic"
+	}
+
+	private fun notifyMethodName() = when (currentMethod()) {
+		"fcm" -> L("Instant (FCM)")
+		"realtime" -> L("Instant (on-device)")
+		else -> L("Battery-saving")
+	}
+
+	private fun chooseNotifyMethod() {
+		val keys = listOf("periodic", "realtime", "fcm")
+		val labels = arrayOf<CharSequence>(
+			L("Battery-saving") + "\n" + L("Android checks about every 15 minutes. No server, least battery."),
+			L("Instant (on-device)") + "\n" + L("Keeps the app running in the background. No third-party server. More battery."),
+			L("Instant (FCM)") + "\n" + L("Through Google Firebase, like the official app. Needs Google Play Services or microG and the companion app. No Grindr session leaves to any third-party server."))
+		act.dialog().setTitle(L("Delivery method"))
+			.setSingleChoiceItems(labels, keys.indexOf(currentMethod())) { d, which -> d.dismiss(); applyMethod(keys[which]) }
+			.setNegativeButton(L("Cancel"), null)
+			.show()
+	}
+
+	private fun applyMethod(method: String) {
+		when (method) {
+			"periodic" -> { RealtimeService.setEnabled(act, false); Fcm.disable(act); rebuild() }
+			"realtime" -> act.dialog()
+				.setTitle(L("Instant (on-device)"))
+				.setMessage(L("The app keeps running in the background with a persistent notification, so messages arrive at once. No third-party server. It uses noticeably more battery."))
+				.setPositiveButton(L("Turn on")) { _, _ -> Fcm.disable(act); RealtimeService.setEnabled(act, true); rebuild() }
+				.setNegativeButton(L("Cancel")) { _, _ -> rebuild() }
+				.setOnCancelListener { rebuild() }
+				.show()
+			"fcm" -> if (!Fcm.companionInstalled(act)) {
+				act.dialog().setTitle(L("Instant (FCM)"))
+					.setMessage(L("This needs the separate Free Grind Retro FCM companion app (plus Google Play Services or microG). Install it from the releases page, then choose this method again. No Grindr session leaves to any third-party server — Grindr pushes through Google Firebase, like the official app."))
+					.setPositiveButton(L("OK")) { _, _ -> rebuild() }
+					.setOnCancelListener { rebuild() }
+					.show()
+			} else {
+				act.dialog().setTitle(L("Instant (FCM)"))
+					.setMessage(L("Grindr will push through Google Firebase to the companion app. Needs Google Play Services or microG. No Grindr session leaves to any third-party server."))
+					.setPositiveButton(L("Turn on")) { _, _ -> RealtimeService.setEnabled(act, false); Fcm.enable(act); rebuild() }
+					.setNegativeButton(L("Cancel")) { _, _ -> rebuild() }
+					.setOnCancelListener { rebuild() }
+					.show()
+			}
+		}
 	}
 
 	private fun display() {
@@ -282,6 +321,7 @@ class MeTab(act: MainActivity) : Tab(act) {
 	private fun signOut() {
 		act.confirm(L("Sign out?"), L("Sign out")) {
 			RealtimeService.stop(act)
+			if (Fcm.isEnabled()) Fcm.disable(act)   // drop the push token on the way out
 			Net.bg {
 				try { Core.signOut() } catch (e: Throwable) {}
 				SentTaps.forget()

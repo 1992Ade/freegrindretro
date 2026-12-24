@@ -877,3 +877,7 @@
 "Dismiss" = "Закрыть";
 "Photos" = "Фото";
 "Send %ld" = "Отправить %ld";
+"Delivery method" = "Способ доставки";
+"Battery-saving" = "Экономия батареи";
+"Instant (on-device)" = "Мгновенно (на устройстве)";
+"Instant (FCM)" = "Мгновенно (FCM)";

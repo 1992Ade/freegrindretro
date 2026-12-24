@@ -74,6 +74,7 @@ class MainActivity : Screen() {
 		Notify.countUnread()
 		// Real-time notifications: start the ForegroundService if the user opted in.
 		if (RealtimeService.isEnabled()) RealtimeService.start(this)
+		Fcm.refresh(this)   // re-register the push token if FCM is the chosen method
 		show(Prefs.p.getInt("fg.tab", 0).coerceIn(0, 4))
 		Crash.pending(this)?.let { showCrashReport(it) }
 	}

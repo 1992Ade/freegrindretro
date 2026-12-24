@@ -93,6 +93,12 @@ jobs:
           ls -la dist
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
+      - name: FCM companion add-on (optional instant push, isolates Play Services)
+        run: |
+          gradle -p android-fcm :app:assembleRelease --no-daemon --stacktrace
+          cp android-fcm/app/build/outputs/apk/release/app-release.apk "dist/FreeGrindRetro-$VERSION-fcm-companion.apk"
+          ls -la dist
+
       - uses: actions/upload-artifact@v4
         with:
           name: FreeGrindRetro-android

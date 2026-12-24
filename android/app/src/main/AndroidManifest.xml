@@ -19,6 +19,11 @@
 	<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 	<uses-feature android:name="android.hardware.camera" android:required="false" />
 
+	<!-- See the optional FCM companion app (to bind it for instant push). -->
+	<queries>
+		<package android:name="app.freegrindretro.fcm" />
+	</queries>
+
 	<application
 		android:name=".App"
 		android:allowBackup="false"
@@ -61,6 +66,13 @@
 		<activity android:name=".GaymojiPickerActivity" />
 		<activity android:name=".TerminalActivity" android:windowSoftInputMode="adjustResize" />
 		<activity android:name=".PrivatePhotosActivity" />
+		<!-- Signals from the FCM companion app (push nudge + token refresh). -->
+		<receiver android:name=".FcmReceiver" android:exported="true">
+			<intent-filter>
+				<action android:name="org.opengrind.fcm.action.MESSAGE" />
+				<action android:name="org.opengrind.fcm.action.NEW_TOKEN" />
+			</intent-filter>
+		</receiver>
 		<activity android:name=".AlbumActivity" />
 		<activity android:name=".MyAlbumsActivity" />
 		<activity android:name=".ProfileEditActivity" />

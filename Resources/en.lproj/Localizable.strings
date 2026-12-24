@@ -12,3 +12,7 @@
 "Dismiss" = "Dismiss";
 "Photos" = "Photos";
 "Send %ld" = "Send %ld";
+"Delivery method" = "Delivery method";
+"Battery-saving" = "Battery-saving";
+"Instant (on-device)" = "Instant (on-device)";
+"Instant (FCM)" = "Instant (FCM)";

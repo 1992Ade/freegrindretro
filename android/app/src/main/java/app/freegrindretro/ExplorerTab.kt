@@ -217,7 +217,11 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 			val fav = People.favorite(id) ?: (p.flag("isFavorite") || p.flag("favorite"))
 			t.star.visibility = if (fav) View.VISIBLE else View.GONE
 			t.jet.visibility = if (People.rightNowIn(p) == true) View.VISIBLE else View.GONE
-			t.itemView.setOnClickListener { act.startActivity(Intent(act, ProfileActivity::class.java).putExtra("id", id)) }
+			t.itemView.setOnClickListener {
+				// Hand the grid order to the profile so a swipe can page to neighbours.
+				ProfileActivity.order = profiles.mapNotNull { it.str("profileId").ifEmpty { null } }
+				act.startActivity(Intent(act, ProfileActivity::class.java).putExtra("id", id))
+			}
 		}
 	}
 }

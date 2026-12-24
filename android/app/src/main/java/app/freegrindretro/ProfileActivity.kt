@@ -16,6 +16,11 @@ import org.json.JSONObject
 
 /** One profile: photos, text, details; chat and favorite. */
 class ProfileActivity : Screen() {
+	companion object {
+		// The grid's profile order, so a horizontal swipe can page to the next/previous
+		// profile — the neighbours are the grid rows, like Open Grind's ProfilePager.
+		var order: List<String> = emptyList()
+	}
 	private lateinit var id: String
 	private val photos = ArrayList<String>()
 	private lateinit var column: LinearLayout
@@ -38,7 +43,20 @@ class ProfileActivity : Screen() {
 			Actions.menu(this, id, name, false, onNote = if (favorite) { -> editNote() } else null) { finish() }
 		}
 		column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-		root.addView(ScrollView(this).apply { addView(column) }, LinearLayout.LayoutParams(MATCH, 0, 1f))
+		val scroller = ScrollView(this).apply { addView(column) }
+		// A firm horizontal swipe on the profile body pages to the neighbouring
+		// profile in the grid order (the photo carousel keeps its own swipes).
+		val swipe = android.view.GestureDetector(this, object : android.view.GestureDetector.SimpleOnGestureListener() {
+			override fun onFling(e1: android.view.MotionEvent?, e2: android.view.MotionEvent, vx: Float, vy: Float): Boolean {
+				if (e1 == null) return false
+				val dx = e2.x - e1.x; val dy = e2.y - e1.y
+				if (Math.abs(dx) < dp(72) || Math.abs(dx) < Math.abs(dy) * 1.6f || Math.abs(vx) < 400) return false
+				go(if (dx < 0) 1 else -1)   // swipe left → next, swipe right → previous
+				return true
+			}
+		})
+		scroller.setOnTouchListener { _, e -> swipe.onTouchEvent(e); false }
+		root.addView(scroller, LinearLayout.LayoutParams(MATCH, 0, 1f))
 		star = ImageView(this)
 		if (id != App.me) root.addView(actions(), LinearLayout.LayoutParams(MATCH, dp(48)).apply { setMargins(dp(16), dp(8), dp(16), dp(12)) })
 		else {
@@ -147,6 +165,17 @@ class ProfileActivity : Screen() {
 		card.addView(label(meta.joinToString(" · "), 13f, T.accent, true))
 		post.str("text").takeIf { it.isNotEmpty() }?.let { card.addView(label(it, 15f, T.text).apply { setPadding(0, dp(4), 0, 0) }) }
 		return card
+	}
+
+	/** Open the profile [delta] steps away in the grid order, if there is one. */
+	private fun go(delta: Int) {
+		val i = order.indexOf(id)
+		if (i < 0) return
+		val target = order.getOrNull(i + delta) ?: return
+		if (target == id || target == App.me) return
+		startActivity(Intent(this, ProfileActivity::class.java).putExtra("id", target))
+		finish()
+		overridePendingTransition(0, 0)
 	}
 
 	private fun load() {
