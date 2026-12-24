@@ -56,11 +56,26 @@ object ColorPicker {
 		val bars = ArrayList<SeekBar>(); val values = ArrayList<android.widget.TextView>()
 		val hex = EditText(a).apply { setSingleLine(); setTextColor(T.text); typeface = android.graphics.Typeface.MONOSPACE; hint = "#RRGGBB" }
 		var typing = false
+		// The track of each slider shows its range as a gradient, like the iPhone:
+		// rainbow for hue, grey→colour for saturation, black→bright for brightness,
+		// clear→opaque for opacity. Saturation/brightness/opacity follow the hue.
+		fun gradientFor(i: Int): android.graphics.drawable.Drawable {
+			val colors = when (i) {
+				0 -> intArrayOf(0xFFFF0000.toInt(), 0xFFFFFF00.toInt(), 0xFF00FF00.toInt(), 0xFF00FFFF.toInt(), 0xFF0000FF.toInt(), 0xFFFF00FF.toInt(), 0xFFFF0000.toInt())
+				1 -> intArrayOf(Color.HSVToColor(floatArrayOf(hsv[0], 0f, hsv[2].coerceAtLeast(0.4f))), Color.HSVToColor(floatArrayOf(hsv[0], 1f, hsv[2].coerceAtLeast(0.4f))))
+				2 -> intArrayOf(0xFF000000.toInt(), Color.HSVToColor(floatArrayOf(hsv[0], hsv[1], 1f)))
+				else -> intArrayOf(0x00FFFFFF, Color.HSVToColor(floatArrayOf(hsv[0], hsv[1], hsv[2])))
+			}
+			val g = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, colors).apply { cornerRadius = a.dp(7).toFloat() }
+			// A thin rounded track, centred in the bar's height.
+			return android.graphics.drawable.InsetDrawable(g, 0, a.dp(13), 0, a.dp(13))
+		}
 		fun update(hexToo: Boolean) {
 			preview.setBackgroundColor(color())
 			val v = floatArrayOf(hsv[0] / 360f, hsv[1], hsv[2], alpha)
 			for (i in 0 until 4) {
 				bars[i].progress = (v[i] * 1000).toInt()
+				bars[i].background = gradientFor(i)   // repaint: saturation/brightness tracks follow the hue
 				values[i].text = if (i == 0) "%.0f°".format(hsv[0]) else "%.0f %%".format(v[i] * 100)
 			}
 			if (hexToo) {
@@ -94,6 +109,10 @@ object ColorPicker {
 			column.addView(head)
 			val bar = SeekBar(a).apply {
 				max = 1000
+				// Hide the native grey track; our gradient background is the track.
+				progressDrawable = android.graphics.drawable.ColorDrawable(0x00000000)
+				splitTrack = false
+				setPadding(a.dp(6), 0, a.dp(6), 0)
 				setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
 					override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
 						if (!fromUser) return
@@ -105,7 +124,7 @@ object ColorPicker {
 					override fun onStopTrackingTouch(s: SeekBar) {}
 				})
 			}
-			column.addView(bar)
+			column.addView(bar, LinearLayout.LayoutParams(MATCH, a.dp(40)))
 			bars.add(bar); values.add(value)
 		}
 		column.addView(a.label(L("Code (hex)"), 15f, T.text).apply { setPadding(0, a.dp(12), 0, 0) })

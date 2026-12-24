@@ -59,7 +59,7 @@ fun Context.icon(name: String, color: Int): Drawable? {
 fun Context.toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
 fun Context.dialog(): AlertDialog.Builder =
-	AlertDialog.Builder(this, if (T.light) android.R.style.Theme_Material_Light_Dialog_Alert else android.R.style.Theme_Material_Dialog_Alert)
+	AlertDialog.Builder(this, if (T.light) R.style.FGDialogLight else R.style.FGDialog)
 
 fun Context.confirm(title: String, button: String, action: () -> Unit) {
 	dialog().setTitle(title).setNegativeButton(L("Cancel"), null).setPositiveButton(button) { _, _ -> action() }.show()

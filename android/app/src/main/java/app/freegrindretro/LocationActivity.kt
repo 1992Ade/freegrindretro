@@ -139,6 +139,8 @@ class LocationActivity : Screen() {
 		pinName = if (name.isNotBlank()) name else "%.4f, %.4f".format(Locale.US, p.latitude, p.longitude)
 		val m = pin ?: Marker(map).also {
 			it.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+			// The app's own pin, tinted, instead of osmdroid's default marker.
+			it.icon = icon("pin", T.accent)
 			it.isDraggable = true
 			it.setOnMarkerDragListener(object : Marker.OnMarkerDragListener {
 				override fun onMarkerDrag(marker: Marker) {}

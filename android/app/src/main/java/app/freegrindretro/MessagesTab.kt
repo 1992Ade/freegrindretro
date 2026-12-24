@@ -45,6 +45,8 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 	private val noPhoto = Img.noPhoto(act)
 	private val details = HashMap<String, JSONObject>()   // profiles, for online and position
 	private val readByThem = HashMap<String, Boolean>()
+	// Declared with the other fields (before init) so paintChips, reached from init, never sees it null.
+	private val quick = listOf("unreadOnly", "favoritesOnly", "onlineNowOnly", "rightNowOnly", "readByThem", "sexualPositions", "oldestFirst")
 	// While the list is frozen (scrolled down, a filter, the oldest first or a selection), what came in waits here.
 	private val pendingNew = ArrayList<JSONObject>()          // conversations not in the list yet
 	private val pendingMoved = HashSet<String>()              // in the list, with a new message
@@ -158,6 +160,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 
 	override fun shown() {
 		paintChips()
+		act.showBottomBar(!selecting)   // keep the nav state in step when coming back to this tab
 		if (showAlbums) loadAlbums() else if (all.isEmpty()) reload() else softUpdate()
 	}
 
@@ -178,8 +181,6 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 
 	// MARK: Filters (Unread, favourites, Right Now asked to Grindr; online, read, position and the rest applied here)
 
-	private val quick = listOf("unreadOnly", "favoritesOnly", "onlineNowOnly", "rightNowOnly", "readByThem", "sexualPositions", "oldestFirst")
-
 	private fun paintChips() {
 		chips.removeAllViews()
 		val f = Filters.get(true)
@@ -187,7 +188,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 		fun chip(icon: String, color: Int, on: Boolean, label: String, n: Int, click: () -> Unit) {
 			val c = LinearLayout(act).apply {
 				gravity = Gravity.CENTER
-				background = rounded(if (on) T.surface2 else T.surface, act.dp(16).toFloat(), act.dp(1), if (on) T.accent else T.border)
+				background = rounded(T.surface2, act.dp(16).toFloat(), act.dp(1), if (on) T.accent else T.border)
 				contentDescription = label
 				setOnClickListener { click() }
 			}
@@ -533,6 +534,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 		showPicked()
 		actionBar.removeAllViews()
 		actionBar.visibility = if (selecting) View.VISIBLE else View.GONE
+		act.showBottomBar(!selecting)   // the action bar takes the very bottom, like iOS
 		if (selecting) {
 			fun action(icon: String, label: String, color: Int = T.text, run: () -> Unit) {
 				actionBar.addView(ImageView(act).apply {

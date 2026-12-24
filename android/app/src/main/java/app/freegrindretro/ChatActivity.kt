@@ -62,9 +62,12 @@ class ChatActivity : Screen() {
 		super.onCreate(savedInstanceState)
 		profile = intent.getStringExtra("profile") ?: ""
 		name = intent.getStringExtra("name").orEmpty()
-		// A direct conversation is "smaller id:larger id".
+		// A direct conversation is "smaller id:larger id" — but only when we know
+		// our own id, like iOS. Without it we would send ":profile" and get a 400.
 		conversation = intent.getStringExtra("conversation").orEmpty().ifEmpty {
-			listOf(me, profile).sortedBy { it.toLongOrNull() ?: 0L }.joinToString(":")
+			if (me.isNotEmpty() && profile.isNotEmpty())
+				listOf(me, profile).sortedBy { it.toLongOrNull() ?: 0L }.joinToString(":")
+			else ""
 		}
 		if (profile.isEmpty()) profile = conversation.split(":").firstOrNull { it != me }.orEmpty()
 		val bar = bar(name.ifEmpty { L("Chat") })
@@ -169,9 +172,12 @@ class ChatActivity : Screen() {
 	}
 
 	private fun load() {
+		if (conversation.isEmpty()) return
 		Net.req("GET", "/v5/chat/conversation/$conversation/message?profile=true") { r ->
+			// Like iOS: a fresh conversation can answer 404/400 with nothing — just
+			// show it empty. Only a 403 is worth telling the user about.
 			if (r.error != null && r.status != 404) {
-				toast(r.error)
+				if (r.status == 403) toast(L("Conversation unavailable"))
 				return@req
 			}
 			messages.clear()
@@ -346,7 +352,21 @@ class ChatActivity : Screen() {
 
 	// MARK: Photos
 
+	// The attach "Photo" button opens Grindr's saved photos (the drawer), with
+	// an Add tile for a new one from the device — like the iPhone app.
 	private fun pickPhotos() {
+		PrivatePhotosActivity.conversation = conversation
+		PrivatePhotosActivity.onResult = { mediaIds, viewOnce, addNew ->
+			if (addNew) pickFromDevice()
+			else for (id in mediaIds) {
+				if (viewOnce) send("ExpiringImage", mapOf("mediaId" to id, "expiring" to true))
+				else send("Image", mapOf("mediaId" to id))
+			}
+		}
+		startActivity(Intent(this, PrivatePhotosActivity::class.java))
+	}
+
+	private fun pickFromDevice() {
 		val pick = Intent(Intent.ACTION_GET_CONTENT).apply {
 			type = "image/*"
 			addCategory(Intent.CATEGORY_OPENABLE)

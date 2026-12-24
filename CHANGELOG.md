@@ -7,6 +7,16 @@
 - View-once photos you sent can be reopened again, on Android too (they already could on iOS), the same way Grindr's own app lets the sender look back at them.
 - Shared-album tiles show the owner's photo centred on the tile instead of tucked in the top-left corner (Android now shows it as well).
 
+**Fixes (build 15)**
+- Fixed the crash that closed the app when opening the Messages tab (the quick-filter list was read before it was ready).
+- Opening a conversation no longer fails with a bad request when your own id isn't known yet; a fresh, empty conversation just opens empty, like iOS.
+- The attach **Photo** button now opens your Grindr saved photos (the drawer) with an Add tile for a new one from the device, instead of jumping straight to the gallery — matching the iPhone app.
+- Quick-filter chips (Explorer and Messages) are always a grey bubble, outlined in the accent colour when active — on iOS too.
+- The grid's top bar now matches the iPhone: location pin on the left, quick-filter chips in the middle, Terminal and the full filters on the right.
+- When selecting conversations or albums, the action bar sits flush at the very bottom (the tab bar steps aside), on iOS and Android.
+- The theme colour sliders now show their range as a gradient (rainbow hue, grey→colour, etc.), like the iPhone.
+- Dialogs have rounded corners; the map location pin uses the app's own pin instead of the default marker.
+
 **Android catching up to the iPhone app**
 - Terminal (command center) on the grid, like the iPhone app: `#12345` opens a profile, `?online=true&age=25-40&position=top` filters the grid, `/messages` jumps to a screen, `@u09tvw` moves to a geohash. A pin button on the grid opens Location, and a Terminal button opens the command center.
 - Crash catcher: if the app closes unexpectedly, the next launch shows the full error with a Copy/Share button, and the app always reopens (a tab that crashed no longer traps the app shut). Helps report and fix crashes without a computer.

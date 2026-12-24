@@ -4,4 +4,11 @@
 	<style name="FG" parent="android:Theme.Material.NoActionBar">
 		<item name="android:windowBackground">@android:color/black</item>
 	</style>
+	<!-- Rounded dialog windows, closer to the iPhone look. -->
+	<style name="FGDialog" parent="android:Theme.Material.Dialog.Alert">
+		<item name="android:windowBackground">@drawable/fg_dialog_bg</item>
+	</style>
+	<style name="FGDialogLight" parent="android:Theme.Material.Light.Dialog.Alert">
+		<item name="android:windowBackground">@drawable/fg_dialog_bg_light</item>
+	</style>
 </resources>

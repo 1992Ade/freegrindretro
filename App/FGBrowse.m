@@ -272,7 +272,8 @@
 			: i == 2 ? [FGIcons jet:on ? [FGIcons rightNowColor] : [FGTheme muted]] : [FGIcons named:@"roles" color:on ? [FGTheme accent] : [FGTheme muted]];
 		b.accessibilityLabel = i == 3 ? L(@"Position") : nil;
 		[b setImage:icon forState:UIControlStateNormal];
-		b.backgroundColor = on ? [FGTheme surface2] : [UIColor clearColor];
+		// Always a bubble: grey when off, accent-outlined when on (same look as the inbox chips).
+		b.backgroundColor = [FGTheme surface2];
 		b.layer.borderColor = (on ? [FGTheme accent] : [FGTheme border]).CGColor;
 	}
 }

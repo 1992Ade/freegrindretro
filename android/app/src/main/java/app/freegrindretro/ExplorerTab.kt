@@ -29,30 +29,33 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 	}
 	private val noPhoto = Img.noPhoto(act)
 	private val chips = LinearLayout(act)
+	private var pin: ImageView? = null       // location, tinted accent when a manual place is set
+	private var sliders: ImageView? = null   // full filters, tinted accent when any non-quick filter is on
 	private var shownFilters = ""
 	override val view: View
 
 	init {
 		val box = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
-		// Top bar, like the iPhone grid: location on the left, Terminal on the right.
-		val header = LinearLayout(act).apply {
+		// One top bar, laid out like the iPhone grid: the location pin on the left,
+		// the quick-filter chips in the middle, Terminal and the full filters
+		// (sliders) on the right — the side icons are bare, not bubbles.
+		val topBar = LinearLayout(act).apply {
 			gravity = Gravity.CENTER_VERTICAL
 			setBackgroundColor(T.surface)
-			setPadding(act.dp(10), act.dp(6), act.dp(10), act.dp(2))
+			setPadding(act.dp(6), act.dp(6), act.dp(6), act.dp(6))
 		}
-		fun headerButton(ic: String, label: String, run: () -> Unit) = ImageView(act).apply {
-			setImageDrawable(act.icon(ic, T.text)); scaleType = ImageView.ScaleType.CENTER_INSIDE
+		fun iconButton(ic: String, tint: Int, label: String, run: () -> Unit) = ImageView(act).apply {
+			setImageDrawable(act.icon(ic, tint)); scaleType = ImageView.ScaleType.CENTER_INSIDE
 			contentDescription = label; setOnClickListener { run() }
 		}
-		header.addView(headerButton("pin", L("Location")) { act.startActivity(Intent(act, LocationActivity::class.java)) }, LinearLayout.LayoutParams(act.dp(36), act.dp(36)))
-		header.addView(act.label(Geo.manualName() ?: "", 13f, T.muted).apply { setPadding(act.dp(6), 0, 0, 0); setSingleLine() }, LinearLayout.LayoutParams(0, WRAP, 1f))
-		header.addView(headerButton("terminal", L("Terminal")) { act.startActivity(Intent(act, TerminalActivity::class.java)) }, LinearLayout.LayoutParams(act.dp(36), act.dp(36)))
-		box.addView(header, LinearLayout.LayoutParams(MATCH, WRAP))
-		// Quick filters at the top, as on the iPhone: favourites, online, Right Now, position, then all the filters.
+		pin = iconButton("pin", if (Geo.manual() != null) T.accent else T.text, L("Location")) { act.startActivity(Intent(act, LocationActivity::class.java)) }
+		topBar.addView(pin, LinearLayout.LayoutParams(act.dp(34), act.dp(34)))
 		chips.gravity = Gravity.CENTER
-		chips.setBackgroundColor(T.surface)
-		chips.setPadding(act.dp(8), act.dp(6), act.dp(8), act.dp(6))
-		box.addView(chips, LinearLayout.LayoutParams(MATCH, WRAP))
+		topBar.addView(chips, LinearLayout.LayoutParams(0, WRAP, 1f).apply { setMargins(act.dp(2), 0, act.dp(2), 0) })
+		topBar.addView(iconButton("terminal", T.text, L("Terminal")) { act.startActivity(Intent(act, TerminalActivity::class.java)) }, LinearLayout.LayoutParams(act.dp(34), act.dp(34)))
+		sliders = iconButton("sliders", T.text, L("Filters")) { act.startActivity(Intent(act, FiltersActivity::class.java)) }
+		topBar.addView(sliders, LinearLayout.LayoutParams(act.dp(34), act.dp(34)))
+		box.addView(topBar, LinearLayout.LayoutParams(MATCH, WRAP))
 		paintChips()
 		val frame = FrameLayout(act)
 		refresh.addView(grid)
@@ -90,7 +93,8 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 		fun chip(icon: String, color: Int, on: Boolean, label: String, count: Int, click: () -> Unit) {
 			val c = LinearLayout(act).apply {
 				gravity = Gravity.CENTER
-				background = rounded(if (on) T.surface2 else T.surface, act.dp(16).toFloat(), act.dp(1), if (on) T.accent else T.border)
+				// Always a grey bubble, accent-outlined when on (matches iOS).
+				background = rounded(T.surface2, act.dp(16).toFloat(), act.dp(1), if (on) T.accent else T.border)
 				setPadding(act.dp(10), 0, act.dp(10), 0)
 				contentDescription = label
 				setOnClickListener { click() }
@@ -110,7 +114,9 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 				Filters.put(false, "sexualPositions", if (picked.isEmpty()) null else org.json.JSONArray(picked)); paintChips(); reload()
 			}
 		}
-		chip("sliders", if (more > 0) T.accent else off, more > 0, L("Filters"), more) { act.startActivity(Intent(act, FiltersActivity::class.java)) }
+		// The full-filters access and the location pin are bare icons in the bar, not chips.
+		pin?.setImageDrawable(act.icon("pin", if (Geo.manual() != null) T.accent else T.text))
+		sliders?.setImageDrawable(act.icon("sliders", if (more > 0) T.accent else T.text))
 	}
 
 	override fun again() = grid.smoothScrollToPosition(0)

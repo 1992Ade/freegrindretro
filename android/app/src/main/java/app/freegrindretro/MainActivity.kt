@@ -27,6 +27,8 @@ class SoonTab(act: MainActivity) : Tab(act) {
 
 class MainActivity : Screen() {
 	private lateinit var content: FrameLayout
+	private var navBar: LinearLayout? = null
+	private var navBorder: View? = null
 	private val tabs = arrayOfNulls<Tab>(5)
 	private val cells = ArrayList<LinearLayout>()
 	private var current = -1
@@ -42,11 +44,13 @@ class MainActivity : Screen() {
 		}
 		content = FrameLayout(this)
 		root.addView(content, LinearLayout.LayoutParams(MATCH, 0, 1f))
-		root.addView(View(this).apply { setBackgroundColor(T.border) }, LinearLayout.LayoutParams(MATCH, 1))
+		navBorder = View(this).apply { setBackgroundColor(T.border) }
+		root.addView(navBorder, LinearLayout.LayoutParams(MATCH, 1))
 		val bar = LinearLayout(this).apply {
 			orientation = LinearLayout.HORIZONTAL
 			setBackgroundColor(T.surface)
 		}
+		navBar = bar
 		for (i in names.indices) {
 			val cell = LinearLayout(this).apply {
 				orientation = LinearLayout.VERTICAL
@@ -107,6 +111,7 @@ class MainActivity : Screen() {
 		}
 		current = i
 		Prefs.p.edit().putInt("fg.tab", i).apply()
+		showBottomBar(true)   // a selection in the tab we're leaving must not keep the nav hidden
 		content.removeAllViews()
 		val tab = tabs[i] ?: when (i) {
 			0 -> ExplorerTab(this)
@@ -137,6 +142,12 @@ class MainActivity : Screen() {
 	}
 
 	fun reloadGrid() { (tabs[0] as? ExplorerTab)?.reload() }
+
+	/** Hide the bottom tab bar during a selection, so a tab's action bar sits flush at the very bottom (like iOS). */
+	fun showBottomBar(show: Boolean) {
+		navBar?.visibility = if (show) View.VISIBLE else View.GONE
+		navBorder?.visibility = if (show) View.VISIBLE else View.GONE
+	}
 
 	companion object {
 		private var listening = false
