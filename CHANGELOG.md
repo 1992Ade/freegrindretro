@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.8
+
+**Android**
+- Crash catcher: if the app closes unexpectedly, the next launch shows the full error with a Copy/Share button, and the app always reopens (a tab that crashed no longer traps the app shut). Helps report and fix crashes without a computer.
+
 ## 1.3.7
 
 **Fixes**
