@@ -662,6 +662,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 	private class AlbumTile(ctx: Context) : RecyclerView.ViewHolder(Square(ctx)) {
 		val box = itemView as Square
 		val cover = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+		val owner = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
 		val name = ctx.label("", 12f, 0xFFFFFFFF.toInt(), true).apply { setSingleLine(); setShadowLayer(4f, 0f, 1f, 0xFF000000.toInt()) }
 		val check = ctx.label("✓", 14f, T.accentText, true).apply { gravity = Gravity.CENTER }
 
@@ -669,6 +670,10 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 			box.clipRounded(ctx.dp(8).toFloat(), T.surface2)
 			box.layoutParams = RecyclerView.LayoutParams(MATCH, WRAP).apply { setMargins(ctx.dp(2), ctx.dp(2), ctx.dp(2), ctx.dp(2)) }
 			box.addView(cover, FrameLayout.LayoutParams(MATCH, MATCH))
+			// Owner's profile photo, centred on the tile (not pinned to a corner), like the iPhone app.
+			owner.clipRounded(ctx.dp(10).toFloat(), T.border)
+			if (android.os.Build.VERSION.SDK_INT >= 23) owner.foreground = rounded(0, ctx.dp(10).toFloat(), ctx.dp(2), 0xFFFFFFFF.toInt())
+			box.addView(owner, FrameLayout.LayoutParams(ctx.dp(60), ctx.dp(60), Gravity.CENTER))
 			box.addView(name, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply { setMargins(ctx.dp(6), 0, ctx.dp(6), ctx.dp(5)) })
 			check.background = rounded(T.accent, ctx.dp(11).toFloat())
 			box.addView(check, FrameLayout.LayoutParams(ctx.dp(22), ctx.dp(22), Gravity.TOP or Gravity.END).apply { setMargins(0, ctx.dp(5), ctx.dp(5), 0) })
@@ -683,6 +688,8 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 			val id = a.str("albumId")
 			val cover = a.str("coverUrl").ifEmpty { a.str("previewUrl") }.ifEmpty { a.objects("content").firstOrNull().str("thumbUrl") }
 			Img.load(t.cover, cover.ifEmpty { null }, null, act.dp(160))
+			val face = a.str("profile.profileUrl")
+			Img.load(t.owner, face.ifEmpty { null }, noPhoto, act.dp(80))
 			t.name.text = a.str("profile.name").ifEmpty { a.str("name") }
 			val on = selecting && id in picked
 			t.check.visibility = if (on) View.VISIBLE else View.GONE

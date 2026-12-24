@@ -245,9 +245,13 @@ static NSString *FGQuery(NSDictionary *params) {
 @implementation FGAPI
 
 + (void)updateLocation:(NSString *)geohash {
-	if (!geohash.length) return;
+	[self updateLocation:geohash completion:nil];
+}
+
++ (void)updateLocation:(NSString *)geohash completion:(FGJSONBlock)completion {
+	if (!geohash.length) { if (completion) completion(nil, 0, nil); return; }
 	// Coarsened like Open Grind (precision 8 ≈ 20 m).
-	FGReq(@"PUT", @"/v4/location", @{@"geohash": [FGUtil coarseGeohash:geohash]}, nil);
+	FGReq(@"PUT", @"/v4/location", @{@"geohash": [FGUtil coarseGeohash:geohash]}, completion);
 }
 
 + (void)cascadePage:(NSInteger)page filters:(NSDictionary *)filters completion:(FGJSONBlock)completion {
@@ -1046,12 +1050,22 @@ static NSString *const FGHondurasEnabledKey = @"fg.honduras.enabled";
 		work(^{ if (then) then(); });
 		return;
 	}
-	[[FGCore shared] refreshAtGeohash:FGHondurasGeohash completion:^(NSDictionary *r) {
-		work(^{
-			[[FGCore shared] refreshAtGeohash:nil completion:^(NSDictionary *r2) {
-				if (then) then();
-			}];
-		});
+	// The entitlement is granted on the account's *location*, not just the
+	// session's geohash, so — like Open Grind — we move the location to
+	// Honduras (PUT /v4/location) AND refresh the session before the gated
+	// call, then move both back to the real location afterwards. The real
+	// geohash is captured now; if anything below fails, the app's normal
+	// periodic location updates put it back on their own.
+	NSString *home = [FGLocation shared].geohash;
+	[FGAPI updateLocation:FGHondurasGeohash completion:^(id j, NSInteger s, NSError *e) {
+		[[FGCore shared] refreshAtGeohash:FGHondurasGeohash completion:^(NSDictionary *r) {
+			work(^{
+				[[FGCore shared] refreshAtGeohash:nil completion:^(NSDictionary *r2) {
+					if (home.length) [FGAPI updateLocation:home];
+					if (then) then();
+				}];
+			});
+		}];
 	}];
 }
 

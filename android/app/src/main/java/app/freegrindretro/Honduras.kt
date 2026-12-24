@@ -33,11 +33,26 @@ object Honduras {
 	 */
 	fun wrap(work: (done: () -> Unit) -> Unit, then: () -> Unit) {
 		if (!enabled || !App.hasSession) { work { then() }; return }
-		refresh(GEOHASH) {
-			work {
-				refresh(null) { then() }
+		// The entitlement is granted on the account's *location*, not just the
+		// session's geohash, so — like Open Grind — move the location to
+		// Honduras (PUT /v4/location) AND refresh the session before the gated
+		// call, then move both back afterwards. The real geohash is captured
+		// now; if anything below fails, the app's normal location updates put
+		// it back on their own.
+		val home = Geo.hash()
+		putLocation(GEOHASH) {
+			refresh(GEOHASH) {
+				work {
+					refresh(null) {
+						if (!home.isNullOrEmpty()) putLocation(home) { then() } else then()
+					}
+				}
 			}
 		}
+	}
+
+	private fun putLocation(geohash: String, done: () -> Unit) {
+		Net.req("PUT", "/v4/location", mapOf("geohash" to Geo.coarse(geohash))) { done() }
 	}
 
 	private fun refresh(geohash: String?, done: () -> Unit) {

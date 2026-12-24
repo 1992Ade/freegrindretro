@@ -659,7 +659,7 @@ class ChatActivity : Screen() {
 		val mine = m.str("senderId") == me
 		when (val type = m.str("type")) {
 			"Image" -> openPhotos(m.str("messageId"))
-			"ExpiringImage" -> if (!mine) openOnce(m)
+			"ExpiringImage" -> openOnce(m)   // own view-once photos reopen too, like Grindr's own app
 			"Location" -> {
 				val lat = m.num("body.lat"); val lon = m.num("body.lon")
 				if (lat != 0.0 || lon != 0.0) Maps.open(this, lat, lon, name)
@@ -685,13 +685,26 @@ class ChatActivity : Screen() {
 			.putExtra("index", index).putExtra("save", true))
 	}
 
+	// Own view-once photos stay re-viewable (no server-side view count for the
+	// sender), same as Grindr's official app and the iOS client. The address is
+	// kept so re-tapping shows it again — Img caches the bytes by URL, so no
+	// re-fetch is needed even if the one-shot address has since expired.
+	private val openedOnce = HashMap<String, String>()
+
+	private fun showOnce(url: String) {
+		startActivity(Intent(this, PhotoViewerActivity::class.java).putStringArrayListExtra("urls", arrayListOf(url)).putExtra("save", false).putExtra("secure", true))
+	}
+
 	/** A view-once photo: its single-use address asked for, shown once, never saved. */
 	private fun openOnce(m: JSONObject) {
+		val mid = m.str("messageId")
+		openedOnce[mid]?.let { showOnce(it); return }
 		toast(L("Loading…"))
-		Net.req("GET", "/v4/chat/conversation/$conversation/message/${m.str("messageId")}") { r ->
+		Net.req("GET", "/v4/chat/conversation/$conversation/message/$mid") { r ->
 			val url = r.json.str("message.body.url").ifEmpty { r.json.str("body.url") }
 			if (r.error != null || url.isEmpty()) { toast(r.error ?: L("It was already opened.")); return@req }
-			startActivity(Intent(this, PhotoViewerActivity::class.java).putStringArrayListExtra("urls", arrayListOf(url)).putExtra("save", false).putExtra("secure", true))
+			if (m.str("senderId") == me) openedOnce[mid] = url
+			showOnce(url)
 		}
 	}
 
