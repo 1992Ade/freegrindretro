@@ -185,7 +185,7 @@ class RightNowTab(act: MainActivity) : Tab(act) {
 		val f = filters()
 		val q = arrayListOf("sort=" + if (f.optString("sort") == "DISTANCE") "DISTANCE" else "NEWEST")
 		(f.opt("hosting") as? Boolean)?.let { q.add("hosting=$it") }
-		if (f.has("ageMin") || f.has("ageMax")) { q.add("ageMin=${f.optInt("ageMin", 18)}"); q.add("ageMax=${f.optInt("ageMax", 99)}") }
+		if (f.given("ageMin") || f.given("ageMax")) { q.add("ageMin=${f.optInt("ageMin", 18)}"); q.add("ageMax=${f.optInt("ageMax", 99)}") }
 		Filters.ints(f, "positions").takeIf { it.isNotEmpty() }?.let { q.add("sexualPositions=" + it.joinToString(",")) }
 		return q.joinToString("&")
 	}
@@ -228,7 +228,7 @@ class RightNowTab(act: MainActivity) : Tab(act) {
 			c.showOnline(People.isOnline(post), People.visiting(pid))
 			c.favorite = People.favorite(pid) == true
 			c.rightNow = true
-			val far = if (post.has("distance")) post.num("distance") else if (p.has("distance")) p.num("distance") else null
+			val far = if (post.given("distance")) post.num("distance") else if (p.given("distance")) p.num("distance") else null
 			val meta = listOf(People.distance(far), if (post.flag("hosting")) L("Can host") else "", People.ago(post.num("posted"))).filter { it.isNotEmpty() }.joinToString(" · ")
 			c.detail.text = listOf(post.str("text"), meta).filter { it.isNotEmpty() }.joinToString("\n")
 			var media = post.objects("media").firstOrNull()

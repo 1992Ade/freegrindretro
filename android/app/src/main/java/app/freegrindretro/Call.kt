@@ -74,7 +74,7 @@ object Calls {
 	fun call(act: Activity, profileId: String, name: String) {
 		if (current != null) return
 		Net.req("GET", "/v3/video-call") { r ->
-			val left = if (r.error == null && r.json.has("remainingSeconds")) r.json.num("remainingSeconds").toLong() else -1L
+			val left = if (r.error == null && r.json.given("remainingSeconds")) r.json.num("remainingSeconds").toLong() else -1L
 			if (left == 0L) { act.toast(L("Your call time for today is used up.")); return@req }
 			val message = if (left in 1..35999) Lf("Grindr leaves you %ld seconds of video call today.", left) else null
 			act.dialog().setTitle(Lf("Video call %@?", name.ifEmpty { L("this profile") })).setMessage(message)

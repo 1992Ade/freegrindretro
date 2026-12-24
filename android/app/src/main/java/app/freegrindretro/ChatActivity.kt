@@ -165,7 +165,7 @@ class ChatActivity : Screen() {
 		if (visiting) headPlane.setImageDrawable(icon("plane", if (online) T.online else T.offline))
 		headTitle.text = idle()
 		val state = busy ?: if (theyType) L("typing…") else
-			listOf(if (online) L("Online") else "", if (person.has("distance")) People.distance(person.num("distance")) else "").filter { it.isNotEmpty() }.joinToString(" · ")
+			listOf(if (online) L("Online") else "", if (person.given("distance")) People.distance(person.num("distance")) else "").filter { it.isNotEmpty() }.joinToString(" · ")
 		headState.text = state
 		headState.visibility = if (state.isEmpty()) View.GONE else View.VISIBLE
 		headState.setTextColor(if (busy != null || theyType) T.accent else T.muted)
@@ -582,7 +582,7 @@ class ChatActivity : Screen() {
 			}
 			type == "AlbumContentReply" -> "🗂 " + m.str("body.albumContentReply")
 			type == "AlbumContentReaction" -> L("🔥 Reacted to an album photo")
-			isAlbum(type) -> if (m.has("body.isViewable") && !m.flag("body.isViewable")) L("🗂 Album (no longer shared)") else L("🗂 Album — tap to open")
+			isAlbum(type) -> if (m.given("body.isViewable") && !m.flag("body.isViewable")) L("🗂 Album (no longer shared)") else L("🗂 Album — tap to open")
 			type == "Location" -> L("📍 Location — tap to open in Maps")
 			type == "Audio" -> L("🎤 Voice message — tap to play")
 			type == "Video" || type == "NonExpiringVideo" -> L("🎬 Video — tap to play")
@@ -884,7 +884,7 @@ class ChatActivity : Screen() {
 		when {
 			type == "Image" -> openPhoto(m)
 			type == "ExpiringImage" -> openOnce(m)
-			type == "Location" -> if (m.has("body.lat") && m.has("body.lon")) Maps.open(this, m.num("body.lat"), m.num("body.lon"), name)
+			type == "Location" -> if (m.given("body.lat") && m.given("body.lon")) Maps.open(this, m.num("body.lat"), m.num("body.lon"), name)
 			type == "Audio" -> toggleVoice(m)
 			type == "Video" || type == "NonExpiringVideo" -> openVideo(m)
 			isAlbum(type) -> m.str("body.albumId").takeIf { it.isNotEmpty() }?.let {

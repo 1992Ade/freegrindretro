@@ -86,7 +86,7 @@ class InterestTab(act: MainActivity) : Tab(act) {
 			val pid = p.str("profileId")
 			val hash = p.str("profileImageMediaHash")
 			Img.load(c.picture, if (hash.isNotEmpty()) Img.thumb(hash) else null, noPhoto, act.dp(RowCell.SIDE))
-			c.showOnline(People.isOnline(p), if (p.has("isVisiting")) p.flag("isVisiting") else People.visiting(pid))
+			c.showOnline(People.isOnline(p), if (p.given("isVisiting")) p.flag("isVisiting") else People.visiting(pid))
 			c.favorite = People.favorite(pid) ?: p.flag("isFavorite")
 			c.rightNow = People.rightNowIn(p) ?: People.rightNow(pid)
 			val name = p.str("displayName").ifEmpty { L("Someone") }
@@ -94,7 +94,7 @@ class InterestTab(act: MainActivity) : Tab(act) {
 			val time: Double
 			if (!showViews) {
 				// Tap types: 0 friendly, 1 hot, 2 looking (3 = none).
-				val t = if (p.has("tapType")) p.num("tapType").toInt() else -1
+				val t = if (p.given("tapType")) p.num("tapType").toInt() else -1
 				val emoji = listOf("👋", "🔥", "😈").getOrNull(t)
 				c.title.text = if (emoji != null) "$emoji $name" else name
 				what.add(listOf(L("Friendly"), L("Hot"), L("Looking")).getOrNull(t) ?: L("Tap"))
@@ -107,7 +107,7 @@ class InterestTab(act: MainActivity) : Tab(act) {
 				what.add(if (n > 1) Lf("Viewed you %lld times", n) else L("Viewed you"))
 				time = p.num("lastViewed")
 			}
-			val meta = listOf(People.ago(time), if (p.has("distance")) People.distance(p.num("distance")) else "").filter { it.isNotEmpty() }
+			val meta = listOf(People.ago(time), if (p.given("distance")) People.distance(p.num("distance")) else "").filter { it.isNotEmpty() }
 			c.detail.text = what.joinToString(" · ") + "\n" + meta.joinToString(" · ")
 			c.showBadge(p.num("unreadMessageCount").toInt())
 			c.picture.setOnClickListener { act.openProfile(pid) }

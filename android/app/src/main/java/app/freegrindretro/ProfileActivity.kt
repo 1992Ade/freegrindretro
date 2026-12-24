@@ -9,6 +9,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.PagerSnapHelper
 import androidx.recyclerview.widget.RecyclerView
@@ -95,10 +96,19 @@ class ProfileActivity : Screen() {
 		NoteActivity.saved?.let { (who, n) -> if (who == id) { note = n; NoteActivity.saved = null; profile?.let { show(it) } } }
 	}
 
+	/** Both names whole on a narrow phone. */
+	private fun oneLine(b: TextView) = b.apply {
+		setSingleLine()
+		val room = (resources.displayMetrics.widthPixels - dp(38)) / 2f - dp(12)
+		setPadding(dp(6), 0, dp(6), 0)
+		val w = paint.measureText(text.toString())
+		if (w > room) setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16f * room / w)
+	}
+
 	/** My own profile, as others see it: edit instead of chat and taps. */
 	private fun mine() = LinearLayout(this).apply {
-		addView(button(L("Edit profile")) { startActivity(Intent(this@ProfileActivity, ProfileEditActivity::class.java)) }, LinearLayout.LayoutParams(0, MATCH, 1f).apply { rightMargin = dp(8) })
-		addView(button(L("My photos"), false) { startActivity(Intent(this@ProfileActivity, MyPhotosActivity::class.java)) }, LinearLayout.LayoutParams(0, MATCH, 1f))
+		addView(oneLine(button(L("Edit profile")) { startActivity(Intent(this@ProfileActivity, ProfileEditActivity::class.java)) }), LinearLayout.LayoutParams(0, MATCH, 1f).apply { rightMargin = dp(8) })
+		addView(oneLine(button(L("My photos"), false) { startActivity(Intent(this@ProfileActivity, MyPhotosActivity::class.java)) }), LinearLayout.LayoutParams(0, MATCH, 1f))
 	}
 
 	/** Favourite (round) on the left, the three taps in one pill with thin
@@ -254,7 +264,7 @@ class ProfileActivity : Screen() {
 		}
 		info.removeAllViews()
 
-		val head = listOf(name, if (p.has("age")) p.str("age") else "").filter { it.isNotEmpty() }.joinToString(", ") + if (isMe) L("  (you)") else ""
+		val head = listOf(name, if (p.given("age")) p.str("age") else "").filter { it.isNotEmpty() }.joinToString(", ") + if (isMe) L("  (you)") else ""
 		val title = label(head, 24f, T.text, true)
 		if (favorite && !isMe) {
 			// Favorites have a private note, kept by Grindr: at the right of the name.
@@ -282,7 +292,7 @@ class ProfileActivity : Screen() {
 		// "seen" on a profile, "lastOnline" in the grid: the latest of the two.
 		val seen = maxOf(p.num("seen"), p.num("lastOnline"), p.num("lastSeen"))
 		if (online) state.add(L("Online")) else if (seen > 0) state.add(Lf("Seen %@ ago", People.ago(seen)))
-		if (p.has("distance")) state.add(People.distance(p.num("distance")))
+		if (p.given("distance")) state.add(People.distance(p.num("distance")))
 		if (p.flag("isVisiting")) state.add(L("Travelling"))
 		if (p.flag("isNew")) state.add(L("Joined recently"))
 		if (state.isNotEmpty()) {

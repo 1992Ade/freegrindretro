@@ -224,7 +224,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 	private val detailLists = mapOf("genders" to "genders", "tags" to "profileTags", "tribes" to "grindrTribes", "bodyTypes" to "bodyType", "lookingFor" to "lookingFor", "meetAt" to "meetAt",
 		"nsfwPics" to "nsfw", "relationshipStatuses" to "relationshipStatus", "sexualHealth" to "sexualHealth")
 
-	private fun metres(o: JSONObject?): Double? = listOf("distanceMetres", "distanceMeters").firstOrNull { o.has(it) }?.let { o.num(it) }
+	private fun metres(o: JSONObject?): Double? = listOf("distanceMetres", "distanceMeters").firstOrNull { o.given(it) }?.let { o.num(it) }
 
 	/** value: a number, a text or a list of them; an empty choice keeps everyone. */
 	private fun matches(value: Any?, chosen: List<String>): Boolean {
@@ -691,7 +691,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 			val videos = a.num("videoCount").toInt().let { if (it > 0) it else a.num("contentCount.videoCount").toInt() }
 			t.count.text = listOfNotNull(if (photos > 0) "📷 $photos" else null, if (videos > 0) "🎬 $videos" else null).joinToString("  ")
 			t.count.visibility = if (t.count.text.isEmpty()) View.GONE else View.VISIBLE
-			val locked = a.has("albumViewable") && !a.flag("albumViewable")
+			val locked = a.given("albumViewable") && !a.flag("albumViewable")
 			val fresh = a.flag("hasUnseenContent")
 			t.flag.text = if (locked) "🔒" else L("NEW")
 			t.flag.background = rounded(if (locked) 0x99000000.toInt() else T.accent, act.dp(9).toFloat())
@@ -845,7 +845,7 @@ class ProfileDetails(cache: java.io.File, private val changed: () -> Unit) {
 	init {
 		val limit = System.currentTimeMillis() / 1000.0 - 86400
 		(try { Json.parse(file.readText()) } catch (e: Exception) { null } as? JSONObject)?.let { o ->
-			for (k in o.keys()) o.optJSONObject(k)?.takeIf { it.optDouble("at", 0.0) > limit && it.has("v2") }?.let { known[k] = it }
+			for (k in o.keys()) o.optJSONObject(k)?.takeIf { it.optDouble("at", 0.0) > limit && it.given("v2") }?.let { known[k] = it }
 		}
 	}
 

@@ -246,7 +246,7 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 			if (visiting) t.plane.setImageDrawable(act.icon("plane", if (online) T.online else T.offline))
 			val meta = ArrayList<String>()
 			if (!online && p.num("lastOnline") > 0) meta.add(People.ago(p.num("lastOnline")))
-			if (p.has("distanceMeters")) meta.add(People.distance(p.num("distanceMeters")))
+			if (p.given("distanceMeters")) meta.add(People.distance(p.num("distanceMeters")))
 			t.meta.text = meta.joinToString(" · ")
 			val small = columns > 4
 			t.name.textSize = if (small) 10f else 12f

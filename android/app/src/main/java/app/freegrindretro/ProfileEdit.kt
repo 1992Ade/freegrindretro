@@ -35,14 +35,14 @@ object ProfileFields {
 		if (fetched["genders"] == null) {
 			val r = Net.finish(try { Core.requestPublic("GET", "/public/v2/genders", null) } catch (e: Throwable) { "" })
 			val list = (r.json as? JSONArray)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } } ?: r.json.objects("genders")
-			if (list.isNotEmpty()) fetched["genders"] = list.sortedBy { if (it.has("sortProfile")) it.optDouble("sortProfile") else 1e6 }
-				.filter { it.has("genderId") && it.str("gender").isNotEmpty() }.map { it.opt("genderId") to it.str("gender") }
+			if (list.isNotEmpty()) fetched["genders"] = list.sortedBy { if (it.given("sortProfile")) it.optDouble("sortProfile") else 1e6 }
+				.filter { it.given("genderId") && it.str("gender").isNotEmpty() }.map { it.opt("genderId") to it.str("gender") }
 		}
 		if (fetched["pronouns"] == null) {
 			val r = Net.finish(try { Core.request("GET", "/v1/pronouns", null) } catch (e: Throwable) { "" })
 			val a = r.json as? JSONArray
 			if ((a?.length() ?: 0) > 0) fetched["pronouns"] = (0 until a!!.length()).mapNotNull { a.optJSONObject(it) }
-				.filter { it.has("pronounId") && it.str("pronoun").length > 1 }.map { it.opt("pronounId") to it.str("pronoun") }
+				.filter { it.given("pronounId") && it.str("pronoun").length > 1 }.map { it.opt("pronounId") to it.str("pronoun") }
 		}
 		if (fetched["profileTags"] == null) {
 			val r = Net.finish(try { Core.request("GET", "/v1/tags", null) } catch (e: Throwable) { "" })

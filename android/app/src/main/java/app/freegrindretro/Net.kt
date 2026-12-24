@@ -102,7 +102,8 @@ fun Any?.flag(path: String = ""): Boolean = when (val v = at(path)) {
 	else -> false
 }
 
-fun Any?.has(path: String): Boolean = at(path) != null
+/** Not "has": JSONObject has its own, which ignores "a.b" paths and says yes to null. */
+fun Any?.given(path: String): Boolean = at(path) != null
 
 fun Any?.objects(path: String = ""): List<JSONObject> {
 	val a = at(path) as? JSONArray ?: return emptyList()

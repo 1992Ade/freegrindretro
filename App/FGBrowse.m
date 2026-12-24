@@ -136,6 +136,7 @@
 @property (nonatomic) BOOL loading;
 @property (nonatomic, strong) UILabel *empty;
 @property (nonatomic) BOOL topShown;
+@property (nonatomic, strong) UIButton *pinButton, *topButton;
 @end
 
 @implementation FGGridViewController
@@ -181,24 +182,45 @@
 	// Top bar: location pin on the left, quick filters in the middle,
 	// terminal and full filters on the right.
 	[self refreshLeft];
-	self.navigationItem.rightBarButtonItems = @[
-		[[UIBarButtonItem alloc] initWithImage:[FGIcons sliders] style:UIBarButtonItemStylePlain target:self action:@selector(filters)],
-		[[UIBarButtonItem alloc] initWithImage:[FGIcons terminal] style:UIBarButtonItemStylePlain target:self action:@selector(terminal)],
-	];
+	UIButton *terminal = [self barButton:[FGIcons terminal] label:L(@"Terminal") action:@selector(terminal)];
+	UIButton *sliders = [self barButton:[FGIcons sliders] label:L(@"Filters") action:@selector(filters)];
+	self.navigationItem.rightBarButtonItem = [self group:@[terminal, sliders]];
 	[self buildQuickFilters];
 	[[FGLocation shared] refresh:^(NSString *geohash) { [self reload]; }];
 }
 
+// Fixed sizes: left to itself, the navigation bar shrinks its icons when it
+// is short of room, each by a different amount.
+- (UIButton *)barButton:(UIImage *)image label:(NSString *)label action:(SEL)action {
+	CGFloat w = [UIScreen mainScreen].bounds.size.width <= 320 ? 30 : 36;
+	UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+	b.translatesAutoresizingMaskIntoConstraints = NO;
+	[b setImage:image forState:UIControlStateNormal];
+	b.imageView.contentMode = UIViewContentModeScaleAspectFit;
+	b.tintColor = [FGTheme accent];
+	b.accessibilityLabel = label;
+	[b.widthAnchor constraintEqualToConstant:w].active = YES;
+	[b.heightAnchor constraintEqualToConstant:36].active = YES;
+	[b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+	return b;
+}
+
+- (UIBarButtonItem *)group:(NSArray<UIView *> *)buttons {
+	UIStackView *s = [[UIStackView alloc] initWithArrangedSubviews:buttons];
+	s.translatesAutoresizingMaskIntoConstraints = NO;
+	return [[UIBarButtonItem alloc] initWithCustomView:s];
+}
+
 - (void)refreshLeft {
-	UIBarButtonItem *pin = [[UIBarButtonItem alloc] initWithImage:[FGIcons pin] style:UIBarButtonItemStylePlain target:self action:@selector(location)];
-	pin.tintColor = [FGLocation shared].manual ? [FGTheme accent] : [FGTheme text];
-	UIBarButtonItem *top = [[UIBarButtonItem alloc] initWithImage:[FGIcons up] style:UIBarButtonItemStylePlain target:self action:@selector(scrollToTop)];
-	top.accessibilityLabel = L(@"Back to top");
+	if (!self.pinButton) {
+		self.pinButton = [self barButton:[FGIcons pin] label:L(@"Location") action:@selector(location)];
+		self.topButton = [self barButton:[FGIcons up] label:L(@"Back to top") action:@selector(scrollToTop)];
+		self.navigationItem.leftBarButtonItem = [self group:@[self.pinButton, self.topButton]];
+	}
+	self.pinButton.tintColor = [FGLocation shared].manual ? [FGTheme accent] : [FGTheme text];
 	// Always there, so that nothing in the bar changes size: grey until the grid is scrolled.
-	top.tintColor = self.topShown ? [FGTheme accent] : [FGTheme muted];
-	top.enabled = self.topShown;
-	pin.accessibilityLabel = L(@"Location");
-	self.navigationItem.leftBarButtonItems = @[pin, top];
+	self.topButton.tintColor = self.topShown ? [FGTheme accent] : [FGTheme muted];
+	self.topButton.userInteractionEnabled = self.topShown;
 }
 
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView {
@@ -249,7 +271,7 @@
 	bar.spacing = 6;
 	// Narrow screens (iPhone 5s, SE) share the bar with five buttons.
 	// Two buttons on each side: the four filters keep the middle, always the same size.
-	CGFloat chip = [UIScreen mainScreen].bounds.size.width <= 320 ? 30 : 42;
+	CGFloat screen = [UIScreen mainScreen].bounds.size.width, chip = screen <= 320 ? 30 : screen <= 375 ? 36 : 42;
 	bar.frame = CGRectMake(0, 0, self.quickKeys.count * chip + 6 * (self.quickKeys.count - 1), 32);
 	for (NSUInteger i = 0; i < self.quickKeys.count; i++) {
 		UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
