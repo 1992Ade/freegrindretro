@@ -107,6 +107,7 @@ class ChatActivity : Screen() {
 			Triple("here", L("My location"), { sendLocation() }),
 			Triple("mic-line", L("Voice message"), { record() }))
 		if (!Prefs.p.getBoolean("fg.giphy.off", false)) toolList.add(2, Triple("gif", L("GIF"), { gif() }))
+		toolList.add(if (toolList.size > 3) 3 else toolList.size, Triple("sticker", L("Gaymoji"), { gaymoji() }))
 		for ((ic, what, run) in toolList) {
 			tools.addView(ImageView(this).apply {
 				setImageDrawable(this@ChatActivity.icon(ic, T.muted))
@@ -414,6 +415,11 @@ class ChatActivity : Screen() {
 		return when (m.str("type")) {
 			"Image" -> m.str("body.url")
 			"Giphy" -> m.str("body.stillPath").ifEmpty { m.str("body.urlPath") }
+			"Gaymoji" -> {
+				val hash = m.str("body.imageHash")
+				val gid = if (hash.startsWith("gaymoji/")) hash.substring(8) else hash
+				if (gid.isEmpty()) "" else "https://cdns.grindr.com/grindr/chat/gaymoji/$gid"
+			}
 			else -> ""
 		}
 	}
@@ -615,7 +621,7 @@ class ChatActivity : Screen() {
 				b.quote.setOnClickListener { jumpTo(qid) }
 			}
 			val url = mediaUrl(m)
-			val isPhoto = url.isNotEmpty() && (type == "Image" || type == "Giphy")
+			val isPhoto = url.isNotEmpty() && (type == "Image" || type == "Giphy" || type == "Gaymoji")
 			b.photo.visibility = if (isPhoto) View.VISIBLE else View.GONE
 			if (isPhoto) {
 				b.photo.clipRounded(dp(10).toFloat(), T.surface)
@@ -753,6 +759,12 @@ class ChatActivity : Screen() {
 			.setNeutralButton(L("Edit")) { _, _ -> startActivity(Intent(this, PhrasesActivity::class.java)) }
 			.setNegativeButton(L("Cancel"), null)
 			.show()
+	}
+
+	/** Gaymoji picker; the chosen sticker is sent as a Gaymoji message. */
+	private fun gaymoji() {
+		GaymojiPickerActivity.done = { hash -> send("Gaymoji", mapOf("imageHash" to hash)) }
+		startActivity(Intent(this, GaymojiPickerActivity::class.java))
 	}
 
 	/** GIPHY picker; the chosen GIF is sent as a Giphy message, like the iPhone app. */

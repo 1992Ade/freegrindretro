@@ -58,6 +58,7 @@
 		<activity android:name=".PeopleListActivity" />
 		<activity android:name=".PhrasesActivity" />
 		<activity android:name=".GifPickerActivity" />
+		<activity android:name=".GaymojiPickerActivity" />
 		<activity android:name=".AlbumActivity" />
 		<activity android:name=".MyAlbumsActivity" />
 		<activity android:name=".ProfileEditActivity" />
