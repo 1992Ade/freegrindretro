@@ -188,6 +188,9 @@ class MeTab(act: MainActivity) : Tab(act) {
 			}
 		}
 		section(L("Messages"))
+		// Device-local, like iOS: the key stores "off", so the switch is its inverse.
+		toggle(L("Send read receipts"), "fg.reads.off")
+		toggle(L("Show when I'm typing"), "fg.typing.off")
 		switchRow(L("Unsend for everyone (Honduras)"), L("Bypasses Grindr's paywall"), Honduras.enabled) { on ->
 			if (on) {
 				act.dialog()

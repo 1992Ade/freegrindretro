@@ -182,6 +182,8 @@ class ChatActivity : Screen() {
 	}
 
 	private fun markRead(messageId: String) {
+		// Read receipts off (Me → Privacy): don't tell Grindr, like iOS.
+		if (Prefs.p.getBoolean("fg.reads.off", false)) return
 		if (messageId.isNotEmpty()) Net.req("POST", "/v4/chat/conversation/$conversation/read/$messageId") { Notify.countUnread() }
 	}
 
