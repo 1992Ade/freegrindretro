@@ -13,7 +13,7 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Right Now: the posts around, with the role filter (FGRightNowViewController). */
+/** Right Now: the posts around, with Activate/Stop/Resume for my own post and the role filter (FGRightNowViewController on iOS). */
 class RightNowTab(act: MainActivity) : Tab(act) {
 	private var posts: List<JSONObject> = emptyList()
 	private val refresh = SwipeRefreshLayout(act)
@@ -21,10 +21,37 @@ class RightNowTab(act: MainActivity) : Tab(act) {
 	private val chips = LinearLayout(act)
 	private val empty = act.label("", 15f, T.muted).apply { gravity = Gravity.CENTER; setPadding(act.dp(24), 0, act.dp(24), 0) }
 	private val noPhoto = Img.noPhoto(act)
+	// My own post (if any) and how many free sessions Grindr grants.
+	private var mine: JSONObject? = null
+	private var freeLeft: String? = null
+	private val activeButton = act.label(L("Activate"), 14f, T.accent, true).apply {
+		gravity = Gravity.CENTER
+		setPadding(act.dp(12), act.dp(6), act.dp(12), act.dp(6))
+		background = rounded(T.surface2, act.dp(14).toFloat(), act.dp(1), T.accent)
+	}
+	private val activeInfo = act.label("", 12f, T.muted)
+	private val tick = Runnable { updateMine() }
 	override val view: View
 
 	init {
 		val box = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+		// Top bar: Activate/Stop button + time left on the left, title and filter chips on the right.
+		val topBar = LinearLayout(act).apply {
+			orientation = LinearLayout.HORIZONTAL
+			gravity = Gravity.CENTER_VERTICAL
+			setBackgroundColor(T.surface)
+			setPadding(act.dp(10), act.dp(6), act.dp(10), act.dp(6))
+		}
+		activeButton.setOnClickListener { activateOrStop() }
+		topBar.addView(activeButton)
+		topBar.addView(activeInfo.apply { setPadding(act.dp(8), 0, act.dp(8), 0) })
+		topBar.addView(View(act), LinearLayout.LayoutParams(0, 1, 1f))   // spacer
+		topBar.addView(act.label(L("My post"), 14f, T.accent, true).apply {
+			setPadding(act.dp(8), act.dp(6), act.dp(8), act.dp(6))
+			setOnClickListener { composeMyPost() }
+		})
+		box.addView(topBar, LinearLayout.LayoutParams(MATCH, WRAP))
+
 		chips.setBackgroundColor(T.surface)
 		chips.gravity = Gravity.CENTER_VERTICAL
 		chips.setPadding(act.dp(8), act.dp(6), act.dp(8), act.dp(6))
@@ -37,13 +64,113 @@ class RightNowTab(act: MainActivity) : Tab(act) {
 		refresh.addView(frame)
 		refresh.setColorSchemeColors(T.accent)
 		refresh.setProgressBackgroundColorSchemeColor(T.surface)
-		refresh.setOnRefreshListener { load() }
+		refresh.setOnRefreshListener { load(); loadMine() }
 		box.addView(refresh, LinearLayout.LayoutParams(MATCH, 0, 1f))
 		view = box
 	}
 
-	override fun shown() { paintChips(); load() }
+	override fun shown() { paintChips(); load(); loadMine() }
 	override fun again() { list.smoothScrollToPosition(0) }
+
+	private fun loadMine() {
+		if (!App.hasSession) return
+		Net.req("GET", "/v3/rightnow/post/active") { r ->
+			val post = (r.json as? JSONObject)?.optJSONObject("post")
+			val status = post?.optString("postStatus").orEmpty()
+			val exp = post?.optDouble("expiration", 0.0) ?: 0.0
+			mine = if (post != null && status != "EXPIRED" && (exp <= 0 || exp > System.currentTimeMillis())) post else null
+			updateMine()
+		}
+		Net.req("GET", "/v3/rightnow/entitlements") { r ->
+			val type = (r.json as? JSONObject)?.optString("type").orEmpty()
+			val count = (r.json as? JSONObject)?.optInt("count", 0) ?: 0
+			freeLeft = when (type) { "UNLIMITED" -> "∞"; "GRANTED" -> count.coerceAtLeast(0).toString(); else -> null }
+			updateMine()
+		}
+	}
+
+	private fun updateMine() {
+		Net.main.removeCallbacks(tick)
+		val m = mine
+		if (m == null) {
+			activeButton.text = L("Activate")
+			activeInfo.text = freeLeft?.let { Lf("%@ left", it) } ?: ""
+			return
+		}
+		val hidden = m.optString("postStatus") == "HIDDEN"
+		activeButton.text = L(if (hidden) "Resume" else "Stop")
+		val end = m.optDouble("expiration", 0.0)
+		if (end > 0) {
+			val left = ((end - System.currentTimeMillis()) / 1000).toLong()
+			if (left <= 0) { loadMine(); return }
+			activeInfo.text = "%d:%02d".format(left / 60, left % 60)
+			Net.main.postDelayed(tick, 1000L)
+		} else activeInfo.text = ""
+	}
+
+	private fun activateOrStop() {
+		val m = mine
+		if (m != null) {
+			// Already running: Stop hides, Resume shows it again — same endpoint, flipped flag.
+			val postId = m.optString("id").ifEmpty { m.optString("postId") }
+			val hidden = m.optString("postStatus") == "HIDDEN"
+			Net.req("PUT", "/v3/rightnow/post/$postId/hide", mapOf("hidden" to !hidden)) { r ->
+				if (r.error != null) act.toast(L("Failed") + " (${r.error})") else loadMine()
+			}
+			return
+		}
+		act.dialog()
+			.setTitle(L("Right Now"))
+			.setMessage(L("You appear in Right Now for an hour. Grindr limits the free posts."))
+			.setPositiveButton(L("Activate now")) { _, _ ->
+				Net.req("POST", "/v3/rightnow/post", mapOf(
+					"shareLocation" to "DISTANCE_ONLY",
+					"hosting" to false,
+					"media" to emptyList<Any>(),
+				)) { r ->
+					if (r.error != null) {
+						act.toast(L("Failed") + " (${r.error})")
+					} else if ((r.json as? JSONObject)?.optJSONObject("post")?.optString("postStatus") == "AWAITING_PAYMENT") {
+						act.dialog().setTitle(L("No free post left")).setMessage(L("Grindr limits free Right Now posts.")).setPositiveButton(L("OK"), null).show()
+					}
+					loadMine(); load()
+				}
+			}
+			.setNeutralButton(L("Add a text or a photo")) { _, _ -> composeMyPost() }
+			.setNegativeButton(L("Cancel"), null)
+			.show()
+	}
+
+	private fun composeMyPost() {
+		// Simple composer: text field + Activate. (iOS has a photo picker; add in a follow-up.)
+		val input = android.widget.EditText(act).apply {
+			hint = L("What's happening?")
+			setSingleLine(false)
+			minLines = 3
+			setTextColor(T.text); setHintTextColor(T.muted)
+		}
+		val wrap = LinearLayout(act).apply {
+			orientation = LinearLayout.VERTICAL
+			setPadding(act.dp(20), act.dp(12), act.dp(20), 0)
+			addView(input, LinearLayout.LayoutParams(MATCH, WRAP))
+		}
+		act.dialog()
+			.setTitle(L("Right Now post"))
+			.setView(wrap)
+			.setPositiveButton(L("Activate now")) { _, _ ->
+				val text = input.text.toString()
+				Net.req("POST", "/v3/rightnow/post", mapOf(
+					"shareLocation" to "DISTANCE_ONLY",
+					"hosting" to false,
+					"text" to text,
+					"media" to emptyList<Any>(),
+				)) { r ->
+					if (r.error != null) act.toast(L("Failed") + " (${r.error})") else { loadMine(); load() }
+				}
+			}
+			.setNegativeButton(L("Cancel"), null)
+			.show()
+	}
 
 	private fun filters(): JSONObject = Json.parse(Prefs.p.getString("fg.rightnow.filters", "")) as? JSONObject ?: JSONObject()
 
