@@ -22,7 +22,7 @@ class SignInActivity : Screen() {
 			setImageResource(R.mipmap.ic_launcher)
 			clipRounded(dp(18).toFloat(), T.surface2)
 		}, LinearLayout.LayoutParams(dp(88), dp(88)))
-		column.addView(label("Free Grind Retro", 24f, T.text, true).apply { setPadding(0, dp(14), 0, dp(24)) })
+		column.addView(label("Free Grind Retro", 24f, T.text, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(24)) })
 
 		val email = field(L("Email"), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
 		val password = field(L("Password"), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)

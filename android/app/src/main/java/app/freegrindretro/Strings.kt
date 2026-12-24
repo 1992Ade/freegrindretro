@@ -32,9 +32,12 @@ object Strings {
 
 	fun get(en: String): String = table[en] ?: en
 
+	private val formats = Regex("%(\\d+\\$)?(?:@|l{1,2}[du])")
+
 	/** iOS formats (%@, %ld, %lu) made Java ones. */
 	fun format(en: String, vararg args: Any?): String {
-		val f = get(en).replace(Regex("%(\\d+\\$)?@"), "%$1s").replace(Regex("%(\\d+\\$)?l{1,2}[du]"), "%$1d")
+		// Not with "$1": where there is no number, old Androids (5.0) write "null" there.
+		val f = get(en).replace(formats) { m -> "%" + (m.groups[1]?.value ?: "") + (if (m.value.endsWith("@")) "s" else "d") }
 		return try {
 			String.format(Locale.getDefault(), f, *args)
 		} catch (e: Exception) {

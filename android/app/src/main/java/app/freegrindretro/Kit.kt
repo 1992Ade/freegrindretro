@@ -368,10 +368,10 @@ class Form(private val ctx: Context, val column: LinearLayout = LinearLayout(ctx
 fun Context.toggle(on: Boolean, changed: (Boolean) -> Unit) = Switch(this).apply {
 	isChecked = on
 	val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-	if (android.os.Build.VERSION.SDK_INT >= 23) {
-		trackTintList = android.content.res.ColorStateList(states, intArrayOf(T.accent, T.muted))
-		thumbTintList = android.content.res.ColorStateList(states, intArrayOf(if (T.light) 0xFFFFFFFF.toInt() else 0xFFF3F5F8.toInt(), 0xFFE0E0E0.toInt()))
-	}
+	val track = android.content.res.ColorStateList(states, intArrayOf(T.accent, T.muted))
+	val thumb = android.content.res.ColorStateList(states, intArrayOf(if (T.light) 0xFFFFFFFF.toInt() else 0xFFF3F5F8.toInt(), 0xFFE0E0E0.toInt()))
+	if (android.os.Build.VERSION.SDK_INT >= 23) { trackTintList = track; thumbTintList = thumb }
+	else { trackDrawable = trackDrawable?.mutate()?.apply { setTintList(track) }; thumbDrawable = thumbDrawable?.mutate()?.apply { setTintList(thumb) } }
 	setOnCheckedChangeListener { _, v -> changed(v) }
 }
 

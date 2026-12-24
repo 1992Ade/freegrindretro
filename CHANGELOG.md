@@ -43,6 +43,7 @@ Mostly adjustments so that the Android and iPhone versions behave the same, and 
 - Quick filters (age, role…) open in small pop-ups sized to their content; texts and dialogs are a little smaller.
 - Messages and albums: "Done" is much easier to hit when selecting, and the selector is centred. The picture of profiles without a photo is sharp. The last letter of short texts is no longer cut.
 - The FCM companion has its own icon: the app's mask with a bell.
+- Android 5: texts with a number or a name were garbled ("ulld items", "Now: ulls"); the switches are in the main colour. All the main screens were opened on Android 5.0.
 - Disguised app icons fill the launcher's shape instead of a small square.
 - Saved phrases: a sheet at the bottom in conversations; in the settings, drag by the handle to sort and swipe to the left to delete. Swipe also unblocks and unhides.
 - Delivery method for notifications: clearer names, and what each one costs in battery.
