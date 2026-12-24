@@ -77,6 +77,20 @@ That means:
 
 The trade-off this implies is in [**Notifications**](#notifications) below: without a server to keep the connection open for you, instant notifications cost battery on your phone. Some other third-party clients choose a shared push server instead — we did not, because such a server would need to hold the session of every user to run.
 
+### The device identity
+
+Like the official app, Free Grind Retro identifies itself to Grindr with a device fingerprint, sent in the `L-Device-Info` header on **every request** (not only at sign-in) and partly echoed in the `User-Agent`. In Free Grind Retro that fingerprint is **entirely synthetic**:
+
+- a random 64-bit **device id** (16 hex characters),
+- a random **advertising id** (a UUID), unrelated to your real one,
+- a random but coherent fake Android device — model, manufacturer, RAM, screen, Android version — picked once from a built-in list. (Both the iPhone and Android builds present as an Android device.)
+
+No real hardware identifier is ever sent: no IMEI, no Android ID, no Apple IDFV/IDFA. For Grindr it is a **stable pseudonym per install** — it can tie your requests together, but it does not point back to your real phone.
+
+- **How it's kept.** The fingerprint is generated on first launch and stored in `device.json`. It stays the same across sign-out and sign-in: logging out does **not** change it (signing out only removes the saved session, `session.json`).
+- **How to change it.** Delete `device.json` to get a fresh random identity on the next launch. In practice that means **reinstalling the app** on iOS (which clears its *Application Support* folder), or **clearing the app's data / reinstalling** on Android.
+- **It is not shared by the QR code.** Opening the account on another device (below) transfers the account only; each device keeps its own `device.json`, so two phones on the same account remain two distinct devices to Grindr.
+
 ## Notifications
 
 Grindr only sends push notifications to its own app. A third-party client has three ways to notify its users of new messages:
@@ -115,7 +129,7 @@ On **iOS 12**: email, Google and the QR code work; Apple can't be used (the syst
 - **the saved phrases**: the device that scans adds the other one's phrases to its own. Grindr keeps saved phrases on the account for its subscribers only, so the code is the way to pass them; scan once in each direction to have the same phrases on both;
 - how the account signs in (e-mail, Google, Apple or Facebook) and its e-mail, shown in *Me → Account*.
 
-The code is valid 3 minutes.
+The code carries the account only — it does **not** transfer the [device identity](#the-device-identity): the device that scans keeps its own, so both phones stay distinct devices to Grindr. The code holds your session token, so treat it as a secret; it is valid 3 minutes.
 
 ### If your account can't sign in on the old phone
 
