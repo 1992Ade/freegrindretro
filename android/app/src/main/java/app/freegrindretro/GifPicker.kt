@@ -98,7 +98,7 @@ class GifPickerActivity : Screen() {
 				val body = JSONObject()
 					.put("id", gifId).put("urlPath", u).put("previewPath", u)
 					.put("stillPath", stillUrl.ifEmpty { u })
-					.put("width", orig.optInt("width")).put("height", orig.optInt("height"))
+					.put("width", orig?.optInt("width") ?: 0).put("height", orig?.optInt("height") ?: 0)
 					.put("imageHash", "giphy/$gifId")
 				done?.invoke(body)
 				done = null
