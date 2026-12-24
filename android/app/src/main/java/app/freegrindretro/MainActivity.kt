@@ -1,5 +1,6 @@
 package app.freegrindretro
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
@@ -70,6 +71,33 @@ class MainActivity : Screen() {
 		// Real-time notifications: start the ForegroundService if the user opted in.
 		if (RealtimeService.isEnabled()) RealtimeService.start(this)
 		show(Prefs.p.getInt("fg.tab", 0).coerceIn(0, 4))
+		Crash.pending(this)?.let { showCrashReport(it) }
+	}
+
+	// Shows the last saved crash so it can be copied or shared for a diagnosis.
+	private fun showCrashReport(trace: String) {
+		val scroll = android.widget.ScrollView(this)
+		val text = android.widget.TextView(this).apply {
+			setText(trace); setTextIsSelectable(true)
+			typeface = android.graphics.Typeface.MONOSPACE; textSize = 11f
+			setTextColor(T.text); setPadding(dp(16), dp(12), dp(16), dp(12))
+		}
+		scroll.addView(text)
+		android.app.AlertDialog.Builder(this)
+			.setTitle(L("The app closed unexpectedly"))
+			.setView(scroll)
+			.setPositiveButton(L("Copy")) { _, _ ->
+				(getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+					.setPrimaryClip(android.content.ClipData.newPlainText("crash", trace))
+				toast(L("Copied")); Crash.clear(this)
+			}
+			.setNeutralButton(L("Share")) { _, _ ->
+				startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+					.putExtra(Intent.EXTRA_TEXT, trace), L("Share")))
+				Crash.clear(this)
+			}
+			.setNegativeButton(L("Dismiss")) { _, _ -> Crash.clear(this) }
+			.show()
 	}
 
 	fun show(i: Int) {
