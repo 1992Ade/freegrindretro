@@ -136,9 +136,9 @@ On **iOS 12**: email, Google and the QR code work; Apple can't be used (the syst
 |---|---|---|---|---|---|
 | **iOS 15+** | ✅ | ✅ | ✅ | ✅ (Touch ID / Face ID) | Shows or reads the code |
 | **iOS 12** | ✅ | ✅ | 🧪 *Browser version* (see below), or the QR code | ❌ | Use this if the others fail |
-| **Android 5.0+** | ✅ | 🧪 | 🧪 | 🧪 | Shows or reads the code. Use this if the others fail |
+| **Android 5.0+** | ✅ | ✅ | ✅ | ✅ | Shows or reads the code. Use this if the others fail |
 
-🧪: there, but not confirmed on many accounts or phones.
+🧪: there, but does not always work.
 
 - **Android**: Google, Apple and Facebook each open their sign-in page inside the app. On an old phone, update *Android System WebView* (or Chrome) first: these pages need a recent one. A custom ROM may need another WebView.
 
