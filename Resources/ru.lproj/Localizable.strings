@@ -871,3 +871,4 @@
 /* 1.3.6 Android: view-once photo send */
 "Send as view-once" = "x";
 "Send %ld photo(s)" = "Отправить как одноразовое";
+"GIF" = "GIF";

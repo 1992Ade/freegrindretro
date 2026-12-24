@@ -100,12 +100,14 @@ class ChatActivity : Screen() {
 
 		// Everything that can be sent, in one row above the text (as on the iPhone).
 		val tools = LinearLayout(this).apply { setBackgroundColor(T.surface); setPadding(dp(4), dp(4), dp(4), 0) }
-		for ((ic, what, run) in listOf<Triple<String, String, () -> Unit>>(
+		val toolList = mutableListOf<Triple<String, String, () -> Unit>>(
 			Triple("image", L("Photo"), { pickPhotos() }),
 			Triple("album", L("Share an album"), { shareAlbum() }),
 			Triple("phrases", L("Saved phrases"), { phrases() }),
 			Triple("here", L("My location"), { sendLocation() }),
-			Triple("mic-line", L("Voice message"), { record() }))) {
+			Triple("mic-line", L("Voice message"), { record() }))
+		if (!Prefs.p.getBoolean("fg.giphy.off", false)) toolList.add(2, Triple("gif", L("GIF"), { gif() }))
+		for ((ic, what, run) in toolList) {
 			tools.addView(ImageView(this).apply {
 				setImageDrawable(this@ChatActivity.icon(ic, T.muted))
 				scaleType = ImageView.ScaleType.CENTER_INSIDE
@@ -406,6 +408,16 @@ class ChatActivity : Screen() {
 
 	// MARK: Replies
 
+	/** Picture URL for a bubble, matching the iPhone app's mediaURLForMessage. */
+	private fun mediaUrl(m: JSONObject): String {
+		if (m.optBoolean("unsent")) return ""
+		return when (m.str("type")) {
+			"Image" -> m.str("body.url")
+			"Giphy" -> m.str("body.stillPath").ifEmpty { m.str("body.urlPath") }
+			else -> ""
+		}
+	}
+
 	private fun summary(m: JSONObject): String = when (m.str("type")) {
 		"Text" -> m.str("body.text")
 		"ProfilePhotoReply" -> m.str("body.photoContentReply")
@@ -602,8 +614,8 @@ class ChatActivity : Screen() {
 				val qid = m.optJSONObject("replyToMessage")?.str("messageId").orEmpty()
 				b.quote.setOnClickListener { jumpTo(qid) }
 			}
-			val url = m.str("body.url")
-			val isPhoto = type == "Image" && url.isNotEmpty()
+			val url = mediaUrl(m)
+			val isPhoto = url.isNotEmpty() && (type == "Image" || type == "Giphy")
 			b.photo.visibility = if (isPhoto) View.VISIBLE else View.GONE
 			if (isPhoto) {
 				b.photo.clipRounded(dp(10).toFloat(), T.surface)
@@ -741,6 +753,17 @@ class ChatActivity : Screen() {
 			.setNeutralButton(L("Edit")) { _, _ -> startActivity(Intent(this, PhrasesActivity::class.java)) }
 			.setNegativeButton(L("Cancel"), null)
 			.show()
+	}
+
+	/** GIPHY picker; the chosen GIF is sent as a Giphy message, like the iPhone app. */
+	private fun gif() {
+		GifPickerActivity.done = { body ->
+			val map = HashMap<String, Any>()
+			val keys = body.keys()
+			while (keys.hasNext()) { val k = keys.next(); map[k] = body.get(k) }
+			send("Giphy", map)
+		}
+		startActivity(Intent(this, GifPickerActivity::class.java))
 	}
 
 	private var recorder: android.media.MediaRecorder? = null
