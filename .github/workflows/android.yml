@@ -94,6 +94,7 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: FCM companion add-on (optional instant push, isolates Play Services)
+        continue-on-error: true   # optional add-on: never block the main app's release
         run: |
           gradle -p android-fcm :app:assembleRelease --no-daemon --stacktrace
           cp android-fcm/app/build/outputs/apk/release/app-release.apk "dist/FreeGrindRetro-$VERSION-fcm-companion.apk"

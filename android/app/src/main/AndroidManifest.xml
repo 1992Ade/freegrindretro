@@ -75,6 +75,10 @@
 		</receiver>
 		<activity android:name=".AlbumActivity" />
 		<activity android:name=".MyAlbumsActivity" />
+		<activity android:name=".JournalActivity" />
+		<activity android:name=".RightNowComposerActivity" />
+		<activity android:name=".TripsActivity" />
+		<activity android:name=".TripActivity" />
 		<activity android:name=".ProfileEditActivity" />
 		<!-- Me → Location: drop a pin or search a place (osmdroid). -->
 		<activity android:name=".LocationActivity" />

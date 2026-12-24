@@ -520,6 +520,17 @@ class ChatActivity : Screen() {
 		if (m.str("type") == "Image" && m.str("body.url").isNotEmpty()) items.add(L("Save the photo") to {
 			if (Media.canSave(this)) Net.bg { val ok = Media.bytes(m.str("body.url"))?.let { Media.save(this, it, false) } == true; Net.ui { toast(if (ok) L("Saved to Photos") else L("Could not save")) } }
 		})
+		if (m.str("type") == "Audio" && !m.optBoolean("unsent") && m.str("body.url").isNotEmpty()) items.add(L("Save the voice message") to {
+			if (Media.canSave(this)) {
+				val who = if (m.str("senderId") == me) L("Me") else name.ifEmpty { L("Someone") }
+				val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH.mm", java.util.Locale.US).format(java.util.Date(m.num("timestamp").toLong()))
+				val labelName = L("Voice message") + " " + who + " " + stamp
+				Net.bg {
+					val ok = Media.bytes(m.str("body.url"), true)?.let { Media.saveAudio(this, it, labelName) } == true
+					Net.ui { toast(if (ok) L("Saved") else L("Not saved")) }
+				}
+			}
+		})
 		val mid = m.str("messageId")
 		if (mid.isNotEmpty() && !m.optBoolean("fgSending")) {
 			val body = mapOf("conversationId" to conversation, "messageId" to mid)
@@ -552,6 +563,7 @@ class ChatActivity : Screen() {
 				}
 			})
 		}
+		if (profile.isNotEmpty()) items.add(L("Report") to { Actions.report(this, profile, name, true) })
 		if (items.isEmpty()) return
 		dialog().setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
 	}

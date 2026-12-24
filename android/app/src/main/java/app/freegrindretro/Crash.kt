@@ -38,6 +38,7 @@ object Crash {
 					append(Log.getStackTraceString(error))
 				}
 				file(app).writeText(text)
+				try { Journal.record("crash", mapOf("report" to text)) } catch (ignored: Throwable) {}
 				// Break any launch-crash loop: next launch opens the grid, not the crashing tab.
 				Prefs.p.edit().putInt("fg.tab", 0).apply()
 			} catch (ignored: Throwable) {

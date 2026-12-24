@@ -24,6 +24,7 @@ object Net {
 				""
 			}
 			val r = finish(raw)
+			if (r.error != null && r.status >= 400) Journal.http(method, path, r.status, r.error)
 			if (done != null) main.post { done(r) }
 		}
 	}

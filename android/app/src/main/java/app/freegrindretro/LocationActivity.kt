@@ -2,6 +2,7 @@ package app.freegrindretro
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
@@ -101,8 +102,8 @@ class LocationActivity : Screen() {
 
 		// Floating panel: current status + "Use my GPS" + "Move here".
 		status = label("", 13f, T.muted).apply { setLineSpacing(0f, 1.1f) }
-		val gps = button(L("Use my GPS"), false) { useGPS() }
-		useHere = button(L("Move here")) { moveHere() }
+		val gps = button(L("Use my GPS"), false) { useGPS() }.apply { if (picking) visibility = android.view.View.GONE }
+		useHere = button(if (picking) L("Use this place") else L("Move here")) { moveHere() }
 		useHere.isEnabled = false
 		useHere.alpha = 0.4f
 		val buttons = LinearLayout(this).apply {
@@ -181,8 +182,18 @@ class LocationActivity : Screen() {
 		useHere.alpha = if (pin != null) 1f else 0.4f
 	}
 
+	private val picking: Boolean get() = intent.getBooleanExtra("pick", false)
+
 	private fun moveHere() {
 		val m = pin ?: return
+		if (picking) {
+			setResult(RESULT_OK, Intent()
+				.putExtra("lat", m.position.latitude)
+				.putExtra("lon", m.position.longitude)
+				.putExtra("name", pinName))
+			finish()
+			return
+		}
 		Geo.setManual(m.position.latitude, m.position.longitude, pinName)
 		Geo.rememberPlace(pinName, m.position.latitude, m.position.longitude)
 		toast(L("Moved to ") + pinName)

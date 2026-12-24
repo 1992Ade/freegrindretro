@@ -274,6 +274,7 @@ class CallActivity : Activity() {
 		override fun onUserOffline(uid: Int, reason: Int) { Net.ui { if (uid == remote) end(L("Call ended")) } }
 
 		override fun onError(err: Int) {
+			Journal.record("call.error", mapOf("code" to err))
 			Net.ui {
 				if (over) return@ui
 				// 110: this token is for another user number.

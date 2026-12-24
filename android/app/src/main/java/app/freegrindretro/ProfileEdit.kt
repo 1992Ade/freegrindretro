@@ -91,7 +91,8 @@ class ProfileEditActivity : Screen() {
 		"Expectations" to listOf(Triple("lookingFor", "Looking for", "many"), Triple("meetAt", "Meet at", "many"), Triple("nsfw", "Accepts NSFW pics", "one")),
 		"Identity" to listOf(Triple("genders", "Gender", "many"), Triple("pronouns", "Pronouns", "many")),
 		"Health" to listOf(Triple("hivStatus", "HIV status", "one"), Triple("sexualHealth", "Health practices", "many"), Triple("vaccines", "Vaccines", "many")),
-		"Travel" to listOf(Triple("showDistance", "Show my distance", "switch")))
+		"Travel" to listOf(Triple("trips", "Trips", "page"), Triple("home", "Home", "page"),
+			Triple("travel", "Show that I travel", "page"), Triple("showDistance", "Show my distance", "switch")))
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
@@ -169,7 +170,12 @@ class ProfileEditActivity : Screen() {
 	private fun edit(key: String, title: String, kind: String) {
 		val f = form ?: return
 		when (kind) {
-			"page" -> startActivity(Intent(this, MyPhotosActivity::class.java))
+			"page" -> when (key) {
+				"trips" -> startActivity(Intent(this, TripsActivity::class.java))
+				"home" -> startActivityForResult(Intent(this, LocationActivity::class.java).putExtra("pick", true).putExtra("title", L("Home")), HOME)
+				"travel" -> pickTravel()
+				else -> startActivity(Intent(this, MyPhotosActivity::class.java))
+			}
 			"text", "long", "number" -> {
 				val field = EditText(this).apply {
 					setTextColor(T.text)
@@ -225,6 +231,37 @@ class ProfileEditActivity : Screen() {
 			toast(L("Saved"))
 		}
 	}
+
+	/** Show that I travel: a plane replaces the green dot away from home. Off / On / Auto. */
+	private fun pickTravel() {
+		Net.req("GET", "/v1/visiting/settings") { r ->
+			val current = (r.json as? JSONObject)?.optString("setting").orEmpty()
+			val options = listOf("OFF" to "Off", "ON" to "On", "AUTO" to "Auto")
+			val names = options.map { L(it.second) }.toTypedArray()
+			val cur = options.indexOfFirst { it.first == current }
+			dialog().setTitle(L("Show that I travel"))
+				.setMessage(L("A plane replaces your green dot when you are away from home. Auto: Grindr decides from your position."))
+				.setSingleChoiceItems(names, cur) { d, i ->
+					d.dismiss()
+					Net.req("PUT", "/v1/visiting/settings", mapOf("setting" to options[i].first)) { s ->
+						if (s.error != null) toast(L("Failed") + " (${s.error})")
+					}
+				}.show()
+		}
+	}
+
+	override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+		super.onActivityResult(requestCode, resultCode, data)
+		if (requestCode == HOME && resultCode == RESULT_OK && data != null) {
+			val lat = data.getDoubleExtra("lat", 0.0)
+			val lon = data.getDoubleExtra("lon", 0.0)
+			Net.req("PUT", "/v1/visiting/home", mapOf("lat" to lat, "lon" to lon)) { r ->
+				toast(if (r.error != null) L("Failed") + " (${r.error})" else L("Saved"))
+			}
+		}
+	}
+
+	companion object { private const val HOME = 61 }
 }
 
 /** My photos: the profile photos, the first one is the main photo (FGMyPhotosViewController). */

@@ -96,6 +96,29 @@ object Media {
 	} catch (e: Throwable) { false }
 
 	fun bytes(url: String, video: Boolean = false): ByteArray? = try { Core.fetchMedia(url, video) } catch (e: Throwable) { null }
+
+	/** A voice message (.aac) into "Music/Free Grind Retro". Background thread. */
+	fun saveAudio(ctx: Context, bytes: ByteArray, label: String): Boolean = try {
+		val clean = label.replace(Regex("[^\\p{Alnum} ]"), " ").trim().ifEmpty { "FGR" }
+		val name = "$clean.aac"
+		val values = ContentValues().apply {
+			put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+			put(MediaStore.MediaColumns.MIME_TYPE, "audio/aac")
+			if (Build.VERSION.SDK_INT >= 29) put(MediaStore.MediaColumns.RELATIVE_PATH, "Music/Free Grind Retro")
+		}
+		if (Build.VERSION.SDK_INT < 29) {
+			@Suppress("DEPRECATION")
+			val dir = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MUSIC), "Free Grind Retro")
+			dir.mkdirs()
+			val file = File(dir, name)
+			file.writeBytes(bytes)
+			@Suppress("DEPRECATION")
+			values.put(MediaStore.MediaColumns.DATA, file.absolutePath)
+		}
+		val uri = ctx.contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+		if (uri != null && Build.VERSION.SDK_INT >= 29) ctx.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+		uri != null
+	} catch (e: Throwable) { false }
 }
 
 /** Full-screen photos, swiped one to the next (FGPhotoViewer). "save" allows the download button. */

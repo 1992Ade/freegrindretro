@@ -6,11 +6,29 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.net.Uri
 import android.util.LruCache
 import android.widget.ImageView
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.Executors
+
+/** Read a picked image, downscaled to at most [maxPx] on its long edge, as JPEG bytes. Shared by chat and Right Now. */
+fun Context.jpegBytes(uri: Uri, maxPx: Int = 1600): ByteArray? {
+	val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+	contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+	var sample = 1
+	while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxPx) sample *= 2
+	val bmp = contentResolver.openInputStream(uri)?.use {
+		BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+	} ?: return null
+	val scale = minOf(1f, maxPx.toFloat() / maxOf(bmp.width, bmp.height))
+	val sized = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp
+	val out = ByteArrayOutputStream()
+	sized.compress(Bitmap.CompressFormat.JPEG, 85, out)
+	return out.toByteArray()
+}
 
 /** Pictures through the core (its own certificates: fine on old Android), cached in memory and on disk. */
 object Img {

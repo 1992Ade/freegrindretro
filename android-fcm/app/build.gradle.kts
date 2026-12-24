@@ -12,12 +12,12 @@ val fgKeystore: String? = System.getenv("FG_KEYSTORE")?.takeIf { it.isNotBlank()
 
 android {
     namespace = "org.opengrind.fcm"
-    compileSdk = 36
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "app.freegrindretro.fcm"
         minSdk = 28
-        targetSdk = 36
+        targetSdk = 35
         versionCode = 15
         versionName = "1.3.7"
     }

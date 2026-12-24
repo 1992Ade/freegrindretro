@@ -74,14 +74,14 @@ class RightNowTab(act: MainActivity) : Tab(act) {
 
 	private fun loadMine() {
 		if (!App.hasSession) return
-		Net.req("GET", "/v3/rightnow/post/active") { r ->
+		Net.req("GET", "/v3/rightnow/active-post") { r ->
 			val post = (r.json as? JSONObject)?.optJSONObject("post")
 			val status = post?.optString("postStatus").orEmpty()
 			val exp = post?.optDouble("expiration", 0.0) ?: 0.0
 			mine = if (post != null && status != "EXPIRED" && (exp <= 0 || exp > System.currentTimeMillis())) post else null
 			updateMine()
 		}
-		Net.req("GET", "/v3/rightnow/entitlements") { r ->
+		Net.req("GET", "/v1/rightnow/entitlements/posts") { r ->
 			val type = (r.json as? JSONObject)?.optString("type").orEmpty()
 			val count = (r.json as? JSONObject)?.optInt("count", 0) ?: 0
 			freeLeft = when (type) { "UNLIMITED" -> "∞"; "GRANTED" -> count.coerceAtLeast(0).toString(); else -> null }
@@ -114,7 +114,7 @@ class RightNowTab(act: MainActivity) : Tab(act) {
 			// Already running: Stop hides, Resume shows it again — same endpoint, flipped flag.
 			val postId = m.optString("id").ifEmpty { m.optString("postId") }
 			val hidden = m.optString("postStatus") == "HIDDEN"
-			Net.req("PUT", "/v3/rightnow/post/$postId/hide", mapOf("hidden" to !hidden)) { r ->
+			Net.req("PATCH", "/v1/rightnow/posts/$postId/settings", mapOf("hidden" to !hidden)) { r ->
 				if (r.error != null) act.toast(L("Failed") + " (${r.error})") else loadMine()
 			}
 			return
@@ -123,7 +123,7 @@ class RightNowTab(act: MainActivity) : Tab(act) {
 			.setTitle(L("Right Now"))
 			.setMessage(L("You appear in Right Now for an hour. Grindr limits the free posts."))
 			.setPositiveButton(L("Activate now")) { _, _ ->
-				Net.req("POST", "/v3/rightnow/post", mapOf(
+				Net.req("POST", "/v3/rightnow/posts", mapOf(
 					"shareLocation" to "DISTANCE_ONLY",
 					"hosting" to false,
 					"media" to emptyList<Any>(),
@@ -141,35 +141,9 @@ class RightNowTab(act: MainActivity) : Tab(act) {
 			.show()
 	}
 
+	/** Full composer (text, host, location sharing, photo), like iOS FGRightNowComposer. */
 	private fun composeMyPost() {
-		// Simple composer: text field + Activate. (iOS has a photo picker; add in a follow-up.)
-		val input = android.widget.EditText(act).apply {
-			hint = L("What's happening?")
-			setSingleLine(false)
-			minLines = 3
-			setTextColor(T.text); setHintTextColor(T.muted)
-		}
-		val wrap = LinearLayout(act).apply {
-			orientation = LinearLayout.VERTICAL
-			setPadding(act.dp(20), act.dp(12), act.dp(20), 0)
-			addView(input, LinearLayout.LayoutParams(MATCH, WRAP))
-		}
-		act.dialog()
-			.setTitle(L("Right Now post"))
-			.setView(wrap)
-			.setPositiveButton(L("Activate now")) { _, _ ->
-				val text = input.text.toString()
-				Net.req("POST", "/v3/rightnow/post", mapOf(
-					"shareLocation" to "DISTANCE_ONLY",
-					"hosting" to false,
-					"text" to text,
-					"media" to emptyList<Any>(),
-				)) { r ->
-					if (r.error != null) act.toast(L("Failed") + " (${r.error})") else { loadMine(); load() }
-				}
-			}
-			.setNegativeButton(L("Cancel"), null)
-			.show()
+		act.startActivity(Intent(act, RightNowComposerActivity::class.java))
 	}
 
 	private fun filters(): JSONObject = Json.parse(Prefs.p.getString("fg.rightnow.filters", "")) as? JSONObject ?: JSONObject()

@@ -196,6 +196,7 @@ class MeTab(act: MainActivity) : Tab(act) {
 			Net.bg { Img.clear() }
 			act.toast(L("Done"))
 		}
+		row(L("Journal"), "") { act.startActivity(Intent(act, JournalActivity::class.java)) }
 	}
 
 	/** Privacy: Grindr's own privacy settings, then blocked and hidden profiles (like the iPhone). */
@@ -230,6 +231,10 @@ class MeTab(act: MainActivity) : Tab(act) {
 		// Device-local, like iOS: the key stores "off", so the switch is its inverse.
 		toggle(L("Send read receipts"), "fg.reads.off")
 		toggle(L("Show when I'm typing"), "fg.typing.off")
+		gap()
+		switchRow(L("GIF search"), L("When off, the GIF button is hidden and the app never contacts GIPHY."), !Prefs.p.getBoolean("fg.giphy.off", false)) { on ->
+			Prefs.p.edit().putBoolean("fg.giphy.off", !on).apply()
+		}
 		switchRow(L("Unsend for everyone (Honduras)"), L("Bypasses Grindr's paywall"), Honduras.enabled) { on ->
 			if (on) {
 				act.dialog()

@@ -13,6 +13,7 @@ class App : Application() {
 	override fun onCreate() {
 		super.onCreate()
 		Prefs.p = getSharedPreferences("fg", Context.MODE_PRIVATE)
+		Journal.init(this)    // event journal store (what Grindr refused, crashes, failed requests)
 		Crash.install(this)   // catch crashes and keep the app reopenable
 		Strings.load(this)
 		T.refresh(this)
