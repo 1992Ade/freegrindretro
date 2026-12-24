@@ -76,8 +76,7 @@ object Notify {
 		val tap = PendingIntent.getActivity(ctx, conversation.hashCode(), open, flags)
 		@Suppress("DEPRECATION")
 		val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(ctx, CHANNEL) else Notification.Builder(ctx).setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_LIGHTS or Notification.DEFAULT_VIBRATE).setSound(Sounds.notification(ctx))
-		val icon = ctx.resources.getIdentifier("ic_tab_chat", "drawable", ctx.packageName)
-		b.setSmallIcon(if (icon != 0) icon else android.R.drawable.stat_notify_chat)
+		b.setSmallIcon(smallIcon(ctx)).setColor(T.accent)
 			.setContentTitle(name.ifEmpty { L("New message") })
 			.setContentText(text.ifEmpty { L("New message") })
 			.setAutoCancel(true)
@@ -89,13 +88,21 @@ object Notify {
 		}
 	}
 
+	/** The small sign in the status bar and on the notification: the app's mask, in white as Android
+	 *  wants it. With a disguised app icon, a plain bubble, so that the mask does not give it away. */
+	fun smallIcon(ctx: Context): Int {
+		val plain = try { AppIcons.current(ctx) == AppIcons.all.first().first } catch (e: Throwable) { true }
+		val name = if (plain) "ic_notify" else "ic_tab_chat"
+		return ctx.resources.getIdentifier(name, "drawable", ctx.packageName).takeIf { it != 0 } ?: android.R.drawable.stat_notify_chat
+	}
+
 	/** An incoming call while the app is in the background: tapping opens the ringing screen. */
 	fun call(ctx: Context, open: Intent, name: String) {
 		val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
 		val tap = PendingIntent.getActivity(ctx, 9001, open, flags)
 		@Suppress("DEPRECATION")
 		val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(ctx, CHANNEL) else Notification.Builder(ctx).setPriority(Notification.PRIORITY_MAX).setDefaults(Notification.DEFAULT_ALL)
-		b.setSmallIcon(android.R.drawable.sym_call_incoming)
+		b.setSmallIcon(smallIcon(ctx)).setColor(T.accent)
 			.setContentTitle(name.ifEmpty { L("Someone") })
 			.setContentText("📹 " + L("Incoming video call"))
 			.setAutoCancel(true)

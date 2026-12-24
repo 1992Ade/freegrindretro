@@ -16,6 +16,7 @@
 - **Fixed: the app closed, and could not be opened again, once the app lock was on.**
 - Fixed: open conversations did not get new messages live; older messages did not load; the places search used an address Grindr no longer has.
 - Messages: read state, time and distance in the list. Conversation: day labels, "Read", failed messages to send again, voice messages with a progress bar, view-once states, received photos.
+- Notifications: the app's mask as the small icon in the status bar (a plain bubble with a disguised app icon).
 - Sounds: the phone's own and Free Grind's, for sending, receiving and calls. 24 app icons. Colour swatches in the theme.
 
 **Fixes**
