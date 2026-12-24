@@ -2,7 +2,8 @@
 #import <MapKit/MapKit.h>
 
 // Location screen: a map where you drop a pin (tap or long press) and move
-// there, or go back to the iPhone's GPS. Saved places are kept locally.
+// there, or go back to the iPhone's GPS. Saved places are kept locally. The round
+// buttons are those of TrollBox's LocSim, in the main colour.
 
 @interface FGLocationViewController () <MKMapViewDelegate, UISearchBarDelegate>
 @property (nonatomic, strong) MKMapView *map;
@@ -11,6 +12,7 @@
 @property (nonatomic, strong) UILabel *status;
 @property (nonatomic, strong) UIButton *useHere;
 @property (nonatomic, copy) NSString *pinName;
+@property (nonatomic, strong) NSArray<UIButton *> *pinButtons;   // save, remove, centre: only with a pin
 @end
 
 #pragma mark - Opening a place
@@ -154,7 +156,6 @@
 	[super viewDidLoad];
 	self.title = L(@"Location");
 	self.view.backgroundColor = [FGTheme background];
-	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:L(@"Saved") style:UIBarButtonItemStylePlain target:self action:@selector(saved)];
 
 	self.map = [MKMapView new];
 	self.map.translatesAutoresizingMaskIntoConstraints = NO;
@@ -198,8 +199,28 @@
 	stack.translatesAutoresizingMaskIntoConstraints = NO;
 	[panel addSubview:stack];
 
+	// Above the panel, on the right: saved places, save the pin, remove it, centre on it, my position.
+	UIStackView *column = [UIStackView new];
+	column.translatesAutoresizingMaskIntoConstraints = NO;
+	column.axis = UILayoutConstraintAxisVertical;
+	column.spacing = 12;
+	NSMutableArray *pinButtons = [NSMutableArray array];
+	for (NSArray *b in @[@[@"star-on", @"Saved places", @"saved"], @[@"plus", @"Save this place", @"savePin"], @[@"pin-off", @"Remove the pin", @"removePin"],
+		@[@"target", @"Centre on the pin", @"centrePin"], @[@"locate", @"My GPS position", @"centreMe"]]) {
+		BOOL me = [b[0] isEqualToString:@"locate"];
+		FGRoundButton *round = [FGRoundButton icon:b[0] color:me ? [UIColor colorWithRed:0.04 green:0.52 blue:1 alpha:1] : [FGTheme accent]
+			symbol:me ? [UIColor whiteColor] : [FGTheme accentText] label:L(b[1])];
+		[round addTarget:self action:NSSelectorFromString(b[2]) forControlEvents:UIControlEventTouchUpInside];
+		[column addArrangedSubview:round];
+		if (!me && ![b[0] isEqualToString:@"star-on"]) [pinButtons addObject:round];
+	}
+	self.pinButtons = pinButtons;
+	[self.view addSubview:column];
+
 	UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
 	[NSLayoutConstraint activateConstraints:@[
+		[column.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16],
+		[column.bottomAnchor constraintEqualToAnchor:panel.topAnchor constant:-14],
 		[self.search.topAnchor constraintEqualToAnchor:safe.topAnchor],
 		[self.search.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
 		[self.search.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
@@ -231,6 +252,7 @@
 }
 
 - (void)updateStatus {
+	for (UIButton *b in self.pinButtons) b.hidden = self.pin == nil;
 	if (self.onPick) {
 		self.status.text = self.pin ? self.pinName : L(@"Tap the map or search a city: where do you live?");
 		self.useHere.enabled = self.pin != nil;
@@ -240,7 +262,7 @@
 	FGLocation *loc = [FGLocation shared];
 	NSString *now = loc.manual ? [NSString stringWithFormat:L(@"Now: %@ (moved)"), [loc manualName] ?: @"pin"] : L(@"Now: your GPS position");
 	self.status.text = self.pin ? [NSString stringWithFormat:L(@"%@\nPin: %@"), now, self.pinName ?: L(@"dropped pin")]
-		: [now stringByAppendingString:@"\nTap or long-press the map to drop a pin."];
+		: [now stringByAppendingFormat:@"\n%@", L(@"Tap or long-press the map to drop a pin.")];
 	self.useHere.enabled = self.pin != nil;
 	self.useHere.alpha = self.pin ? 1 : 0.4;
 }
@@ -362,10 +384,38 @@
 	[[NSUserDefaults standardUserDefaults] setObject:list forKey:@"fg.loc.places"];
 }
 
+- (void)savePin {
+	if (!self.pin) return;
+	CLLocationCoordinate2D place = self.pin.coordinate;
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Save this place") message:nil preferredStyle:UIAlertControllerStyleAlert];
+	[a addTextFieldWithConfigurationHandler:^(UITextField *t) { t.placeholder = L(@"Name"); t.text = self.pinName; t.clearButtonMode = UITextFieldViewModeWhileEditing; }];
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Save") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+		NSString *name = [a.textFields.firstObject.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+		[self rememberPlace:place name:name.length ? name : self.pinName];
+	}]];
+	[self presentViewController:a animated:YES completion:nil];
+}
+
+- (void)removePin {
+	if (self.pin) [self.map removeAnnotation:self.pin];
+	self.pin = nil;
+	self.pinName = nil;
+	[self updateStatus];
+}
+
+- (void)centrePin { if (self.pin) [self.map setCenterCoordinate:self.pin.coordinate animated:YES]; }
+
+- (void)centreMe {
+	CLLocation *here = self.map.userLocation.location;
+	if (here) [self.map setCenterCoordinate:here.coordinate animated:YES];
+	else [FGUtil alert:self title:L(@"Location unavailable") message:nil];
+}
+
 - (void)saved {
 	NSArray *places = self.places;
 	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Saved places")
-		message:places.count ? nil : L(@"Places you move to are saved here.") preferredStyle:UIAlertControllerStyleActionSheet];
+		message:places.count ? nil : L(@"Places you move to are saved here. + saves the pin on the map.") preferredStyle:UIAlertControllerStyleActionSheet];
 	for (NSDictionary *p in FGDicts(places)) {
 		[a addAction:[UIAlertAction actionWithTitle:p[@"name"] style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
 			[self showPlace:CLLocationCoordinate2DMake(FGDbl(p[@"lat"]), FGDbl(p[@"lon"])) name:p[@"name"]];
@@ -377,8 +427,7 @@
 		}]];
 	}
 	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
-	a.popoverPresentationController.barButtonItem = self.navigationItem.rightBarButtonItem;
-	[self presentViewController:a animated:YES completion:nil];
+	[FGActions present:a from:self];
 }
 
 @end

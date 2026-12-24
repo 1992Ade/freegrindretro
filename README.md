@@ -47,7 +47,7 @@ If the app can't sign in at all, see [Signing in](#signing-in-what-works-decembe
 | Area | What works |
 |---|---|
 | Sign-in | Email and password (and forgotten password), Google, Apple, Facebook, or **from another Free Grind Retro app** already signed in (QR code, which also brings the theme and the saved phrases, see below) |
-| Explorer | Nearby grid with distance and last connection on each tile, location on a map (drop a pin, or use GPS; saved places), filters, 3–5 columns. One tap opens the profile, two taps the conversation, the arrow goes back to the top |
+| Explorer | Nearby grid with distance and last connection on each tile, location on a map (drop a pin, search, or use GPS; saved places), filters (tags and min-max sliders included, one set to save and bring back), 3–5 columns. One tap opens the profile, two taps the conversation, the arrow goes back to the top |
 | Terminal | Open Grind's command center: `#ID` profile, `?filters`, `/screen`, `@geohash` |
 | Profiles | Photos, details, distance, taps (the one you sent stays lit for 24 hours, as in Grindr), favorite, private note on favorites (kept by Grindr), their Right Now post, ID to copy, block, hide, report |
 | **Shared albums** | Albums a profile shared with you, on their profile and in a grid in Messages, with the time left and shortcuts to the profile and the conversation |

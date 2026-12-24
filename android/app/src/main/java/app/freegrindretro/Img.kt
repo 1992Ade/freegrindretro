@@ -87,6 +87,8 @@ object Img {
 		return bitmap
 	}
 
+	fun size(): Long = dir.listFiles()?.sumOf { it.length() } ?: 0L
+
 	fun clear() {
 		memory.evictAll()
 		dir.listFiles()?.forEach { it.delete() }

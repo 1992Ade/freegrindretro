@@ -194,10 +194,13 @@
 	pin.tintColor = [FGLocation shared].manual ? [FGTheme accent] : [FGTheme text];
 	UIBarButtonItem *top = [[UIBarButtonItem alloc] initWithImage:[FGIcons up] style:UIBarButtonItemStylePlain target:self action:@selector(scrollToTop)];
 	top.accessibilityLabel = L(@"Back to top");
-	self.navigationItem.leftBarButtonItems = self.topShown ? @[pin, top] : @[pin];
+	// Always there, so that nothing in the bar changes size: grey until the grid is scrolled.
+	top.tintColor = self.topShown ? [FGTheme accent] : [FGTheme muted];
+	top.enabled = self.topShown;
+	pin.accessibilityLabel = L(@"Location");
+	self.navigationItem.leftBarButtonItems = @[pin, top];
 }
 
-// The arrow appears next to the pin once the grid is scrolled down.
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView {
 	BOOL down = scrollView.contentOffset.y > scrollView.bounds.size.height * 0.8;
 	if (down == self.topShown) return;
@@ -245,6 +248,7 @@
 	UIStackView *bar = [UIStackView new];
 	bar.spacing = 6;
 	// Narrow screens (iPhone 5s, SE) share the bar with five buttons.
+	// Two buttons on each side: the four filters keep the middle, always the same size.
 	CGFloat chip = [UIScreen mainScreen].bounds.size.width <= 320 ? 30 : 42;
 	bar.frame = CGRectMake(0, 0, self.quickKeys.count * chip + 6 * (self.quickKeys.count - 1), 32);
 	for (NSUInteger i = 0; i < self.quickKeys.count; i++) {
@@ -369,7 +373,6 @@
 #pragma mark - Filters (stored locally, sent as cascade query parameters)
 
 @interface FGFiltersViewController ()
-@property (nonatomic, strong) NSArray *genderOptions;
 @end
 
 @implementation FGFiltersViewController
@@ -406,7 +409,7 @@
 }
 
 + (NSArray *)toggles {
-	return @[@[@"favorites", @"★ Favorites"], @[@"onlineOnly", @"● Online now"], @[@"rightNow", @"Right Now"],
+	return @[@[@"favorites", @"Favorites"], @[@"onlineOnly", @"Online now"], @[@"rightNow", @"Right Now"],
 		@[@"photoOnly", @"With photos"], @[@"faceOnly", @"Face photos"], @[@"hasAlbum", @"Has albums"],
 		@[@"notRecentlyChatted", @"Haven't chatted today"], @[@"fresh", @"New faces"]];
 }
@@ -425,12 +428,32 @@
 	];
 }
 
-// key, title, unit
-+ (NSArray *)ranges {
-	return @[@[@"ageMin", @"Minimum age", @""], @[@"ageMax", @"Maximum age", @""],
-		@[@"heightCmMin", @"Minimum height", @"cm"], @[@"heightCmMax", @"Maximum height", @"cm"],
-		@[@"weightGramsMin", @"Minimum weight", @"kg"], @[@"weightGramsMax", @"Maximum weight", @"kg"]];
+// title, key of the lower end, key of the upper end, the two ends of the line (the
+// limits of Grindr's own search), what one step is worth in the stored value.
++ (NSArray<NSArray *> *)ranges {
+	return @[@[@"Age", @"ageMin", @"ageMax", @18, @99, @1], @[@"Height", @"heightCmMin", @"heightCmMax", @121, @241, @1], @[@"Weight", @"weightGramsMin", @"weightGramsMax", @41, @272, @1000]];
 }
+
++ (NSString *)show:(NSString *)title value:(NSInteger)v {
+	BOOL imperial = [[NSUserDefaults standardUserDefaults] boolForKey:@"fg.imperial"];
+	if ([title isEqualToString:@"Height"]) {
+		NSInteger inches = (NSInteger)lround(v / 2.54);
+		return imperial ? [NSString stringWithFormat:@"%ld'%ld\"", (long)inches / 12, (long)inches % 12] : [NSString stringWithFormat:@"%ld cm", (long)v];
+	}
+	if ([title isEqualToString:@"Weight"]) return imperial ? [NSString stringWithFormat:@"%.0f lb", v * 2.20462] : [NSString stringWithFormat:@"%ld kg", (long)v];
+	return [NSString stringWithFormat:@"%ld", (long)v];
+}
+
+// Only what filters something: a choice switched off then on again is the same choice.
++ (NSDictionary *)active:(NSDictionary *)f {
+	NSMutableDictionary *d = [NSMutableDictionary dictionary];
+	for (NSString *k in f) if ([f[k] isKindOfClass:[NSArray class]] ? [f[k] count] > 0 : [f[k] doubleValue] > 0) d[k] = f[k];
+	return d;
+}
+
+// The choice kept with "+", brought back with the heart.
+- (NSString *)savedKey { return self.inbox ? @"fg.inbox.filters.saved" : @"fg.filters.saved"; }
+- (nullable NSDictionary *)saved { return [[NSUserDefaults standardUserDefaults] dictionaryForKey:self.savedKey]; }
 
 // The same screen serves the grid (sent to Grindr) and Messages (applied here).
 - (NSMutableDictionary *)filters {
@@ -444,38 +467,63 @@
 }
 
 - (NSArray *)switches {
-	return self.inbox ? @[@[@"unreadOnly", @"Unread"], @[@"favoritesOnly", @"★ Favorites"], @[@"onlineNowOnly", @"● Online now"], @[@"rightNowOnly", @"Right Now"],
+	return self.inbox ? @[@[@"unreadOnly", @"Unread"], @[@"favoritesOnly", @"Favorites"], @[@"onlineNowOnly", @"Online now"], @[@"rightNowOnly", @"Right Now"],
 		@[@"readByThem", @"Read by the other person"], @[@"photoOnly", @"With photos"]] : [FGFiltersViewController toggles];
-}
-
-- (NSArray *)numbers {
-	return self.inbox ? [@[@[@"distance", @"Maximum distance", @""]] arrayByAddingObjectsFromArray:[FGFiltersViewController ranges]] : [FGFiltersViewController ranges];
 }
 
 - (void)viewDidLoad {
 	[super viewDidLoad];
 	self.title = L(@"Filters");
 	self.tableView.backgroundColor = [FGTheme background];
-	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:L(@"Reset") style:UIBarButtonItemStylePlain target:self action:@selector(reset)];
-	[FGAPI genders:^(id json, NSInteger s, NSError *e) {
-		NSMutableArray *opts = [NSMutableArray array];
-		NSArray *list = [json isKindOfClass:[NSArray class]] ? json : [FGUtil value:json path:@"genders"];
-		for (NSDictionary *g in FGDicts(list)) {
-			if (![g isKindOfClass:[NSDictionary class]] || !g[@"genderId"]) continue;
-			NSString *label = [FGUtil str:g[@"genderPlural"]].length ? [FGUtil str:g[@"genderPlural"]] : [FGUtil str:g[@"gender"]];
-			[opts addObject:@[g[@"genderId"], label]];
-		}
-		self.genderOptions = opts;
-		[self.tableView reloadData];
-	}];
+	self.tableView.rowHeight = UITableViewAutomaticDimension;
+	self.tableView.estimatedRowHeight = 50;
+	[self refreshBar];
+	// Genders and tags come from Grindr.
+	[FGProfileFields prepare:^{ [self.tableView reloadData]; }];
 }
 
-- (void)reset {
-	[self keep:@{}];
+// Clear everything, keep this choice, bring back the choice kept.
+- (void)refreshBar {
+	NSDictionary *saved = self.saved;
+	BOOL same = saved && [saved isEqualToDictionary:[FGFiltersViewController active:[self filters]]];
+	UIBarButtonItem *clear = [[UIBarButtonItem alloc] initWithImage:[FGIcons named:@"close"] style:UIBarButtonItemStylePlain target:self action:@selector(reset)];
+	clear.accessibilityLabel = L(@"Remove all filters");
+	UIBarButtonItem *keep = [[UIBarButtonItem alloc] initWithImage:[FGIcons named:@"plus"] style:UIBarButtonItemStylePlain target:self action:@selector(save)];
+	keep.accessibilityLabel = L(@"Save these filters");
+	UIBarButtonItem *heart = [[UIBarButtonItem alloc] initWithImage:[FGIcons named:same ? @"heart-on" : @"heart"] style:UIBarButtonItemStylePlain target:self action:@selector(restore)];
+	heart.accessibilityLabel = L(@"My saved filters");
+	heart.tintColor = saved ? [FGTheme accent] : [FGTheme muted];
+	self.navigationItem.rightBarButtonItems = @[heart, keep, clear];   // from the right
+}
+
+- (void)changed:(NSDictionary *)filters { [self keep:filters]; [self refreshBar]; }
+
+- (void)reset { [self changed:@{}]; [self.tableView reloadData]; }
+
+- (void)save {
+	NSDictionary *now = [FGFiltersViewController active:[self filters]];
+	if (!now.count) { [FGUtil alert:self title:L(@"Nothing to save") message:L(@"Choose some filters first.")]; return; }
+	void (^go)(void) = ^{
+		[[NSUserDefaults standardUserDefaults] setObject:now forKey:self.savedKey];
+		[self refreshBar];
+	};
+	if (!self.saved) { go(); [FGUtil alert:self title:L(@"Filters saved. The heart brings them back.") message:nil]; }
+	else [FGActions confirm:L(@"Replace the saved filters?") message:nil button:L(@"Replace") from:self action:go];
+}
+
+- (void)restore {
+	if (!self.saved) { [FGUtil alert:self title:L(@"No saved filters") message:L(@"Choose your filters, then + keeps them. The heart brings them back.")]; return; }
+	[self changed:self.saved];
 	[self.tableView reloadData];
 }
 
-- (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self.tableView reloadData]; }
+// Gender and tags (names given by Grindr), then the fixed lists: key, title, options.
+- (NSArray<NSArray *> *)choices {
+	return [@[@[@"genders", @"Gender", [FGProfileFields optionsFor:@"genders"]], @[@"tags", @"Tags", [FGProfileFields optionsFor:@"profileTags"]]]
+		arrayByAddingObjectsFromArray:[FGFiltersViewController lists]];
+}
+
+- (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self refreshBar]; [self.tableView reloadData]; }
 
 - (void)viewWillDisappear:(BOOL)animated {
 	[super viewWillDisappear:animated];
@@ -486,8 +534,8 @@
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
 	if (section == 0) return self.switches.count;
-	if (section == 1) return self.numbers.count;
-	return [FGFiltersViewController lists].count + 1;
+	if (section == 1) return [FGFiltersViewController ranges].count + (self.inbox ? 1 : 0);   // Messages: the distance first
+	return self.choices.count;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
@@ -503,7 +551,7 @@
 	if (!selected.count) return L(@"Any");
 	NSMutableArray *names = [NSMutableArray array];
 	for (NSArray *o in options) if ([selected containsObject:o[0]]) [names addObject:L(o[1])];
-	return names.count > 2 ? [NSString stringWithFormat:L(@"%lu selected"), (unsigned long)names.count] : [names componentsJoinedByString:@", "];
+	return names.count > 2 || !names.count ? [NSString stringWithFormat:L(@"%lu selected"), (unsigned long)MAX(names.count, selected.count)] : [names componentsJoinedByString:@", "];
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -514,26 +562,47 @@
 	NSDictionary *f = [self filters];
 	if (indexPath.section == 0) {
 		NSArray *t = self.switches[indexPath.row];
-		cell.textLabel.text = L(t[1]);
+		// The same coloured signs as in the grid: star, green dot, splash.
+		NSString *key = t[0], *sign = [key hasPrefix:@"favorites"] ? @"star-on" : [key hasPrefix:@"rightNow"] ? @"splash" : nil;
+		UIFont *font = [UIFont systemFontOfSize:17];
+		NSMutableAttributedString *title = [NSMutableAttributedString new];
+		if (sign) [title appendAttributedString:[FGIcons text:sign color:[sign isEqualToString:@"splash"] ? [FGIcons rightNowColor] : [UIColor colorWithRed:1 green:0.8 blue:0.004 alpha:1] font:font]];
+		if ([key hasPrefix:@"online"]) [title appendAttributedString:[[NSAttributedString alloc] initWithString:@"●" attributes:@{NSFontAttributeName: font, NSForegroundColorAttributeName: [FGTheme online]}]];
+		[title appendAttributedString:[[NSAttributedString alloc] initWithString:[title.length ? @"  " : @"" stringByAppendingString:L(t[1])]
+			attributes:@{NSFontAttributeName: font, NSForegroundColorAttributeName: [FGTheme text]}]];
+		cell.textLabel.attributedText = title;
 		UISwitch *sw = [UISwitch new];
-		sw.on = [f[t[0]] boolValue];
+		sw.on = [f[key] boolValue];
 		sw.tag = indexPath.row;
 		[sw addTarget:self action:@selector(toggled:) forControlEvents:UIControlEventValueChanged];
 		cell.accessoryView = sw;
 		cell.selectionStyle = UITableViewCellSelectionStyleNone;
 	} else if (indexPath.section == 1) {
-		NSArray *r = self.numbers[indexPath.row];
-		cell.textLabel.text = L(r[1]);
-		double v = [f[r[0]] doubleValue];
-		if ([r[0] hasPrefix:@"weight"]) v /= 1000.0;
-		cell.detailTextLabel.text = v <= 0 ? L(@"Any") : [r[0] isEqualToString:@"distance"] ? [FGUtil distanceText:@(v)] : [NSString stringWithFormat:@"%.0f %@", v, r[2]];
-		cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-	} else if (indexPath.row == 0) {
-		cell.textLabel.text = L(@"Gender");
-		cell.detailTextLabel.text = [self summary:f[@"genders"] options:self.genderOptions ?: @[]];
-		cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+		NSInteger i = indexPath.row - (self.inbox ? 1 : 0);
+		if (i < 0) {
+			cell.textLabel.text = L(@"Maximum distance");
+			cell.detailTextLabel.text = [f[@"distance"] doubleValue] > 0 ? [FGUtil distanceText:f[@"distance"]] : L(@"Any");
+			cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+			return cell;
+		}
+		NSArray *r = [FGFiltersViewController ranges][i];
+		double unit = [r[5] doubleValue];
+		FGRangeView *range = [[FGRangeView alloc] initWithTitle:L(r[0]) min:[r[3] integerValue] max:[r[4] integerValue]
+			from:(NSInteger)lround([f[r[1]] doubleValue] / unit) to:(NSInteger)lround([f[r[2]] doubleValue] / unit) show:^NSString *(NSInteger v) { return [FGFiltersViewController show:r[0] value:v]; }];
+		__weak typeof(self) me = self;
+		range.onDone = ^(NSInteger from, NSInteger to) {
+			NSMutableDictionary *n = [me filters];
+			n[r[1]] = from ? @(from * (NSInteger)unit) : nil;
+			n[r[2]] = to ? @(to * (NSInteger)unit) : nil;
+			[me changed:n];
+		};
+		range.translatesAutoresizingMaskIntoConstraints = NO;
+		[cell.contentView addSubview:range];
+		[NSLayoutConstraint activateConstraints:@[[range.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:11], [range.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-9],
+			[range.leadingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.leadingAnchor], [range.trailingAnchor constraintEqualToAnchor:cell.contentView.layoutMarginsGuide.trailingAnchor]]];
+		cell.selectionStyle = UITableViewCellSelectionStyleNone;
 	} else {
-		NSArray *l = [FGFiltersViewController lists][indexPath.row - 1];
+		NSArray *l = self.choices[indexPath.row];
 		cell.textLabel.text = L(l[1]);
 		cell.detailTextLabel.text = [self summary:f[l[0]] options:l[2]];
 		cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
@@ -547,7 +616,7 @@
 	void (^set)(NSNumber *) = ^(NSNumber *meters) {
 		NSMutableDictionary *f = [self filters];
 		f[@"distance"] = meters;
-		[self keep:f];
+		[self changed:f];
 		[self.tableView reloadData];
 	};
 	for (NSNumber *step in @[@0.5, @1, @2, @3, @5, @10, @20, @30, @50]) {
@@ -563,33 +632,17 @@
 - (void)toggled:(UISwitch *)sw {
 	NSMutableDictionary *f = [self filters];
 	f[self.switches[sw.tag][0]] = @(sw.on);
-	[self keep:f];
+	[self changed:f];
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
 	[tableView deselectRowAtIndexPath:indexPath animated:YES];
 	if (indexPath.section == 0) return;
-	if (indexPath.section == 1) {
-		NSArray *r = self.numbers[indexPath.row];
-		if ([r[0] isEqualToString:@"distance"]) { [self pickDistance]; return; }
-		UIAlertController *a = [UIAlertController alertControllerWithTitle:L(r[1]) message:L(@"Leave empty for any") preferredStyle:UIAlertControllerStyleAlert];
-		[a addTextFieldWithConfigurationHandler:^(UITextField *t) { t.keyboardType = UIKeyboardTypeNumberPad; t.placeholder = r[2]; }];
-		[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
-		[a addAction:[UIAlertAction actionWithTitle:L(@"Save") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-			NSMutableDictionary *f = [self filters];
-			double v = a.textFields.firstObject.text.doubleValue;
-			if ([r[0] hasPrefix:@"weight"]) v *= 1000.0;
-			if ([r[0] hasPrefix:@"age"] && v > 0 && v < 18) v = 18;
-			if (v > 0) f[r[0]] = @((NSInteger)v); else [f removeObjectForKey:r[0]];
-			[self keep:f];
-			[tableView reloadData];
-		}]];
-		[self presentViewController:a animated:YES completion:nil];
-		return;
-	}
-	NSString *key = indexPath.row == 0 ? @"genders" : [FGFiltersViewController lists][indexPath.row - 1][0];
-	NSString *title = indexPath.row == 0 ? L(@"Gender") : L([FGFiltersViewController lists][indexPath.row - 1][1]);
-	NSArray *options = indexPath.row == 0 ? (self.genderOptions ?: @[]) : [FGFiltersViewController lists][indexPath.row - 1][2];
+	if (indexPath.section == 1) { if (self.inbox && indexPath.row == 0) [self pickDistance]; return; }
+	NSArray *l = self.choices[indexPath.row];
+	NSString *key = l[0], *title = L(l[1]);
+	NSArray *options = l[2];
+	if (!options.count) { [FGProfileFields prepare:^{ [tableView reloadData]; }]; return; }   // not there yet
 	FGChecklistViewController *c = [[FGChecklistViewController alloc] initWithTitle:title options:options
 		selected:[self filters][key] onChange:^(NSArray *selected) {
 		NSMutableDictionary *f = [self filters];
@@ -604,6 +657,8 @@
 #pragma mark - Profile
 
 @interface FGProfileViewController () <UIScrollViewDelegate>
+@property (nonatomic, strong) UIView *barBack;
+@property (nonatomic, strong) UIStackView *bar;
 @property (nonatomic, copy) NSString *profileId;
 @property (nonatomic, strong) NSDictionary *profile;
 @property (nonatomic, strong) UIScrollView *scroll;
@@ -655,6 +710,26 @@
 	self.stack.frame = CGRectMake(16, w + 14, w - 32, 10);
 	[self.scroll addSubview:self.stack];
 
+	self.barBack = [UIView new];
+	self.barBack.translatesAutoresizingMaskIntoConstraints = NO;
+	self.barBack.backgroundColor = [FGTheme surface];
+	self.barBack.hidden = YES;   // until the profile is there
+	UIView *edge = [UIView new];
+	edge.translatesAutoresizingMaskIntoConstraints = NO;
+	edge.backgroundColor = [FGTheme border];
+	self.bar = [UIStackView new];
+	self.bar.translatesAutoresizingMaskIntoConstraints = NO;
+	[self.barBack addSubview:edge];
+	[self.barBack addSubview:self.bar];
+	[self.view addSubview:self.barBack];
+	[NSLayoutConstraint activateConstraints:@[
+		[self.barBack.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor], [self.barBack.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+		[self.barBack.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+		[edge.topAnchor constraintEqualToAnchor:self.barBack.topAnchor], [edge.leadingAnchor constraintEqualToAnchor:self.barBack.leadingAnchor],
+		[edge.trailingAnchor constraintEqualToAnchor:self.barBack.trailingAnchor], [edge.heightAnchor constraintEqualToConstant:0.5],
+		[self.bar.topAnchor constraintEqualToAnchor:self.barBack.topAnchor constant:8], [self.bar.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-8],
+		[self.bar.leadingAnchor constraintEqualToAnchor:self.barBack.leadingAnchor constant:16], [self.bar.trailingAnchor constraintEqualToAnchor:self.barBack.trailingAnchor constant:-16]]];
+
 	[self load];
 	if (!self.isMe) {
 		[FGAPI recordView:self.profileId];
@@ -702,9 +777,9 @@
 - (UILabel *)line:(NSString *)text size:(CGFloat)size color:(UIColor *)color {
 	UILabel *l = [UILabel new];
 	l.text = text;
-	l.numberOfLines = 0;
 	l.font = [UIFont systemFontOfSize:size];
 	l.textColor = color;
+	[l fg_justify];
 	return l;
 }
 
@@ -753,7 +828,7 @@
 		[note setTitle:[@" " stringByAppendingString:text.length ? [text stringByReplacingOccurrencesOfString:@"\n" withString:@" "] : L(@"Note")] forState:UIControlStateNormal];
 		note.titleLabel.font = [UIFont systemFontOfSize:14];
 		note.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-		note.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+		note.contentHorizontalAlignment = UIControlContentHorizontalAlignmentRight;   // at the end of the line
 		note.accessibilityLabel = L(@"Private note");
 		[note addTarget:self action:@selector(editNote) forControlEvents:UIControlEventTouchUpInside];
 		[title setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -806,7 +881,69 @@
 		[self.stack addArrangedSubview:state];
 	}
 	if (self.rightNowPost) [self.stack addArrangedSubview:[self rightNowCard:self.rightNowPost]];
-	UIStackView *actions = [UIStackView new];
+	[self showActions];
+
+	NSString *about = [FGUtil str:p[@"aboutMe"]];
+	if (about.length) [self.stack addArrangedSubview:[self line:about size:15 color:[FGTheme text]]];
+
+	NSMutableArray *facts = [NSMutableArray array];
+	if ([FGPeople rightNowIn:p].boolValue) [facts addObject:L(@"Right Now active")];
+	for (NSString *f in facts) [self.stack addArrangedSubview:[self line:f size:14 color:[FGTheme muted]]];
+
+	NSString *section = nil;
+	for (NSArray<NSString *> *line in [FGProfileFields linesFor:p]) {
+		if (![line[0] isEqualToString:section]) {
+			section = line[0];
+			UILabel *h = [self line:L(section) size:17 color:[FGTheme text]];
+			h.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+			[self.stack addArrangedSubview:h];
+		}
+		NSMutableAttributedString *t = [[NSMutableAttributedString alloc] initWithString:[L(line[1]) stringByAppendingString:@"  "]
+			attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:14], NSForegroundColorAttributeName: [FGTheme muted]}];
+		[t appendAttributedString:[[NSAttributedString alloc] initWithString:line[2] attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:14], NSForegroundColorAttributeName: [FGTheme text]}]];
+		UILabel *l = [self line:@"" size:14 color:[FGTheme text]];
+		l.attributedText = t;
+		[self.stack addArrangedSubview:l];
+	}
+
+	if (self.albums.count) {
+		UILabel *h = [self line:L(@"Albums shared with you") size:17 color:[FGTheme text]];
+		h.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+		[self.stack addArrangedSubview:h];
+		NSInteger i = 0;
+		for (NSDictionary *album in FGDicts(self.albums)) {
+			NSString *label = [FGUtil str:album[@"albumName"]];
+			if (!label.length) label = L(@"Album");
+			NSInteger count = FGAlbumCount(album[@"contentCount"]);
+			if (count) label = [label stringByAppendingFormat:@" (%ld)", (long)count];
+			UIButton *b = [FGTheme secondaryButton:label];
+			b.tag = i++;
+			[b addTarget:self action:@selector(openAlbum:) forControlEvents:UIControlEventTouchUpInside];
+			[self.stack addArrangedSubview:b];
+		}
+	}
+
+	NSDate *created = [FGPeople createdEstimate:[FGUtil str:p[@"profileId"]]];
+	if (created) {
+		NSDateFormatter *df = [NSDateFormatter new];
+		df.locale = [NSLocale localeWithLocaleIdentifier:[FGLanguage code]];
+		df.dateFormat = [NSDateFormatter dateFormatFromTemplate:@"MMMMy" options:0 locale:df.locale];
+		[self.stack addArrangedSubview:[self line:[NSString stringWithFormat:L(@"Account created around %@ (estimate)"), [df stringFromDate:created]] size:13 color:[FGTheme muted]]];
+	}
+
+	CGSize fit = [self.stack systemLayoutSizeFittingSize:CGSizeMake(self.stack.bounds.size.width, UILayoutFittingCompressedSize.height)
+		withHorizontalFittingPriority:UILayoutPriorityRequired verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+	CGRect f = self.stack.frame;
+	f.size.height = fit.height;
+	self.stack.frame = f;
+	self.scroll.contentSize = CGSizeMake(self.view.bounds.size.width, CGRectGetMaxY(f) + 30);
+}
+
+// Fixed at the bottom of the screen, whatever is scrolled above: star, taps and
+// message; on my own profile, editing and photos.
+- (void)showActions {
+	for (UIView *v in self.bar.arrangedSubviews) [v removeFromSuperview];
+	UIStackView *actions = self.bar;
 	actions.axis = UILayoutConstraintAxisHorizontal;
 	actions.distribution = UIStackViewDistributionFill;
 	actions.spacing = 8;
@@ -885,62 +1022,17 @@
 		[actions addArrangedSubview:pill];
 		[actions addArrangedSubview:chat];
 	}
-	[self.stack addArrangedSubview:actions];
+	self.barBack.hidden = NO;
+}
 
-	NSString *about = [FGUtil str:p[@"aboutMe"]];
-	if (about.length) [self.stack addArrangedSubview:[self line:about size:15 color:[FGTheme text]]];
-
-	NSMutableArray *facts = [NSMutableArray array];
-	if ([FGPeople rightNowIn:p].boolValue) [facts addObject:L(@"Right Now active")];
-	for (NSString *f in facts) [self.stack addArrangedSubview:[self line:f size:14 color:[FGTheme muted]]];
-
-	NSString *section = nil;
-	for (NSArray<NSString *> *line in [FGProfileFields linesFor:p]) {
-		if (![line[0] isEqualToString:section]) {
-			section = line[0];
-			UILabel *h = [self line:L(section) size:17 color:[FGTheme text]];
-			h.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
-			[self.stack addArrangedSubview:h];
-		}
-		NSMutableAttributedString *t = [[NSMutableAttributedString alloc] initWithString:[L(line[1]) stringByAppendingString:@"  "]
-			attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:14], NSForegroundColorAttributeName: [FGTheme muted]}];
-		[t appendAttributedString:[[NSAttributedString alloc] initWithString:line[2] attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:14], NSForegroundColorAttributeName: [FGTheme text]}]];
-		UILabel *l = [self line:@"" size:14 color:[FGTheme text]];
-		l.attributedText = t;
-		[self.stack addArrangedSubview:l];
-	}
-
-	if (self.albums.count) {
-		UILabel *h = [self line:L(@"Albums shared with you") size:17 color:[FGTheme text]];
-		h.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
-		[self.stack addArrangedSubview:h];
-		NSInteger i = 0;
-		for (NSDictionary *album in FGDicts(self.albums)) {
-			NSString *label = [FGUtil str:album[@"albumName"]];
-			if (!label.length) label = L(@"Album");
-			NSInteger count = FGAlbumCount(album[@"contentCount"]);
-			if (count) label = [label stringByAppendingFormat:@" (%ld)", (long)count];
-			UIButton *b = [FGTheme secondaryButton:label];
-			b.tag = i++;
-			[b addTarget:self action:@selector(openAlbum:) forControlEvents:UIControlEventTouchUpInside];
-			[self.stack addArrangedSubview:b];
-		}
-	}
-
-	NSDate *created = [FGPeople createdEstimate:[FGUtil str:p[@"profileId"]]];
-	if (created) {
-		NSDateFormatter *df = [NSDateFormatter new];
-		df.locale = [NSLocale localeWithLocaleIdentifier:[FGLanguage code]];
-		df.dateFormat = [NSDateFormatter dateFormatFromTemplate:@"MMMMy" options:0 locale:df.locale];
-		[self.stack addArrangedSubview:[self line:[NSString stringWithFormat:L(@"Account created around %@ (estimate)"), [df stringFromDate:created]] size:13 color:[FGTheme muted]]];
-	}
-
-	CGSize fit = [self.stack systemLayoutSizeFittingSize:CGSizeMake(self.stack.bounds.size.width, UILayoutFittingCompressedSize.height)
-		withHorizontalFittingPriority:UILayoutPriorityRequired verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
-	CGRect f = self.stack.frame;
-	f.size.height = fit.height;
-	self.stack.frame = f;
-	self.scroll.contentSize = CGSizeMake(self.view.bounds.size.width, CGRectGetMaxY(f) + 30);
+- (void)viewDidLayoutSubviews {
+	[super viewDidLayoutSubviews];
+	CGFloat bottom = self.barBack.hidden ? 0 : self.view.bounds.size.height - self.view.safeAreaInsets.bottom - CGRectGetMinY(self.barBack.frame);
+	UIEdgeInsets i = self.scroll.contentInset;
+	if (fabs(i.bottom - bottom) < 0.5) return;
+	i.bottom = bottom;
+	self.scroll.contentInset = i;
+	self.scroll.scrollIndicatorInsets = i;
 }
 
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView {
@@ -968,6 +1060,7 @@
 	for (UIView *v in self.photos.subviews) [v removeFromSuperview];
 	self.pager.numberOfPages = 0;
 	self.navigationItem.rightBarButtonItem = nil;
+	self.barBack.hidden = YES;
 	UILabel *t = [self line:L(@"Blocked") size:22 color:[FGTheme text]];
 	t.font = [UIFont systemFontOfSize:22 weight:UIFontWeightBold];
 	[self.stack addArrangedSubview:t];
@@ -1106,7 +1199,6 @@
 	UIAlertController *a = [UIAlertController alertControllerWithTitle:nil message:nil preferredStyle:UIAlertControllerStyleActionSheet];
 	[a addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:L(@"Copy ID %@"), self.profileId] style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self copyId]; }]];
 	if (!self.isMe) {
-		[a addAction:[UIAlertAction actionWithTitle:L(@"Private note") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self editNote]; }]];
 		[a addAction:[UIAlertAction actionWithTitle:L(@"Hide from my grid") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [FGActions hide:self.profileId name:[FGUtil str:self.profile[@"displayName"]] from:self]; }]];
 		[a addAction:[UIAlertAction actionWithTitle:L(@"Block") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
 			[FGActions block:self.profileId name:[FGUtil str:self.profile[@"displayName"]] from:self done:^{ [self showBlocked]; }];

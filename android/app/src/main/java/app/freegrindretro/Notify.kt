@@ -17,22 +17,19 @@ import org.json.JSONObject
 /** Message notifications: live while the app runs, and a check about every
  *  15 minutes while it is closed (Android decides the exact moment). */
 object Notify {
-	private const val CHANNEL = "messages"
+	/** Android fixes the sound of a channel once it exists: one channel per choice. */
+	private val CHANNEL get() = "messages" + Sounds.notificationKey().let { if (it == "default") "" else ".$it" }
 	private const val JOB = 77
 	@Volatile var unread = 0
 		private set
-	/** The app on screen (set by MainActivity and the other screens through onResume/onPause). */
+	/** The app on screen (set by AppLock, which watches every screen). */
 	@Volatile var foreground = false
 	private val listeners = ArrayList<(Int) -> Unit>()
 
 	fun onUnread(l: (Int) -> Unit) = listeners.add(l)
 
 	fun setUp(ctx: Context) {
-		if (Build.VERSION.SDK_INT >= 26) {
-			val nm = ctx.getSystemService(NotificationManager::class.java)
-			if (nm.getNotificationChannel(CHANNEL) == null)
-				nm.createNotificationChannel(NotificationChannel(CHANNEL, L("Messages"), NotificationManager.IMPORTANCE_HIGH))
-		}
+		channel(ctx)
 		val js = ctx.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
 		if (js.allPendingJobs.none { it.id == JOB }) {
 			js.schedule(JobInfo.Builder(JOB, ComponentName(ctx, NotifyJob::class.java))
@@ -41,6 +38,16 @@ object Notify {
 				.setPersisted(false)
 				.build())
 		}
+	}
+
+	fun channel(ctx: Context) {
+		if (Build.VERSION.SDK_INT < 26) return
+		val nm = ctx.getSystemService(NotificationManager::class.java)
+		for (id in listOf("messages", "messages.freegrind", "messages.none")) if (id != CHANNEL) nm.deleteNotificationChannel(id)
+		if (nm.getNotificationChannel(CHANNEL) != null) return
+		nm.createNotificationChannel(NotificationChannel(CHANNEL, L("Messages"), NotificationManager.IMPORTANCE_HIGH).apply {
+			setSound(Sounds.notification(ctx), android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT).build())
+		})
 	}
 
 	/** Live messages from other people, outside the conversation on screen. */
@@ -54,6 +61,8 @@ object Notify {
 			val cid = m.str("conversationId")
 			if (m.str("senderId").isEmpty() || m.str("senderId") == App.me || cid.isEmpty() || cid == ChatActivity.open) return@add
 			val text = if (m.str("type") == "Text") m.str("body.text") else MessagesTab.typeLabel(m.str("type"))
+			// The app is open on another screen: its own sound, and no second one from the notification.
+			if (foreground) { Sounds.arrived(app); return@add }
 			show(app, cid, m.str("senderId"), Prefs.p.getString("fg.name.${m.str("senderId")}", "").orEmpty(), text)
 		}
 	}
@@ -66,7 +75,7 @@ object Notify {
 		val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
 		val tap = PendingIntent.getActivity(ctx, conversation.hashCode(), open, flags)
 		@Suppress("DEPRECATION")
-		val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(ctx, CHANNEL) else Notification.Builder(ctx).setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL)
+		val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(ctx, CHANNEL) else Notification.Builder(ctx).setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_LIGHTS or Notification.DEFAULT_VIBRATE).setSound(Sounds.notification(ctx))
 		val icon = ctx.resources.getIdentifier("ic_tab_chat", "drawable", ctx.packageName)
 		b.setSmallIcon(if (icon != 0) icon else android.R.drawable.stat_notify_chat)
 			.setContentTitle(name.ifEmpty { L("New message") })

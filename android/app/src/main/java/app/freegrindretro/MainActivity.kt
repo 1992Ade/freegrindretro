@@ -19,13 +19,10 @@ abstract class Tab(val act: MainActivity) {
 	open fun back() = false
 }
 
-class SoonTab(act: MainActivity) : Tab(act) {
-	override val view: View = act.label(L("Coming in a next test version."), 16f, T.muted).apply {
-		gravity = Gravity.CENTER
-	}
-}
+/** What the manifest opens: ".MainActivity" is the name of the launcher icon (see AppIcons). */
+class HomeActivity : MainActivity()
 
-class MainActivity : Screen() {
+open class MainActivity : Screen() {
 	private lateinit var content: FrameLayout
 	private var navBar: LinearLayout? = null
 	private var navBorder: View? = null
@@ -58,7 +55,14 @@ class MainActivity : Screen() {
 				setPadding(0, dp(6), 0, dp(5))
 				setOnClickListener { show(i) }
 			}
-			cell.addView(ImageView(this), LinearLayout.LayoutParams(dp(25), dp(25)))
+			val picture = FrameLayout(this)
+			picture.addView(ImageView(this), FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
+			// The number of unread messages, as on the iPhone's tabs.
+			picture.addView(label("", 11f, 0xFFFFFFFF.toInt(), true).apply {
+				gravity = Gravity.CENTER; includeFontPadding = false; minWidth = dp(17); setPadding(dp(4), 0, dp(4), 0)
+				background = rounded(0xFFFF3B30.toInt(), dp(9).toFloat()); visibility = View.GONE
+			}, FrameLayout.LayoutParams(WRAP, dp(17), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { leftMargin = dp(20) })
+			cell.addView(picture, LinearLayout.LayoutParams(dp(64), dp(27)))
 			cell.addView(label(L(names[i]), 11f, T.muted).apply { gravity = Gravity.CENTER; setSingleLine() })
 			bar.addView(cell, LinearLayout.LayoutParams(0, WRAP, 1f))
 			cells.add(cell)
@@ -70,13 +74,19 @@ class MainActivity : Screen() {
 			requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 8)
 		Notify.setUp(this)
 		if (!listening) { listening = true; Notify.listen(this) }
-		Notify.onUnread { n -> (cells.getOrNull(3)?.getChildAt(1) as? TextView)?.text = if (n > 0) "${L(names[3])} ($n)" else L(names[3]) }
+		Notify.onUnread { n -> badge(3, n) }
 		Notify.countUnread()
 		// Real-time notifications: start the ForegroundService if the user opted in.
 		if (RealtimeService.isEnabled()) RealtimeService.start(this)
 		Fcm.refresh(this)   // re-register the push token if FCM is the chosen method
 		show(Prefs.p.getInt("fg.tab", 0).coerceIn(0, 4))
 		Crash.pending(this)?.let { showCrashReport(it) }
+	}
+
+	private fun badge(tab: Int, n: Int) {
+		val b = (cells.getOrNull(tab)?.getChildAt(0) as? FrameLayout)?.getChildAt(1) as? TextView ?: return
+		b.text = "$n"
+		b.visibility = if (n > 0) View.VISIBLE else View.GONE
 	}
 
 	// Shows the last saved crash so it can be copied or shared for a diagnosis.
@@ -88,7 +98,7 @@ class MainActivity : Screen() {
 			setTextColor(T.text); setPadding(dp(16), dp(12), dp(16), dp(12))
 		}
 		scroll.addView(text)
-		android.app.AlertDialog.Builder(this)
+		dialog()
 			.setTitle(L("The app closed unexpectedly"))
 			.setView(scroll)
 			.setPositiveButton(L("Copy")) { _, _ ->
@@ -119,13 +129,12 @@ class MainActivity : Screen() {
 			3 -> MessagesTab(this)
 			1 -> RightNowTab(this)
 			2 -> InterestTab(this)
-			4 -> MeTab(this)
-			else -> SoonTab(this)
+			else -> MeTab(this)
 		}.also { tabs[i] = it }
 		content.addView(tab.view, FrameLayout.LayoutParams(MATCH, MATCH))
 		for ((n, cell) in cells.withIndex()) {
 			val color = if (n == i) T.accent else T.muted
-			(cell.getChildAt(0) as ImageView).setImageDrawable(icon(icons[n], color))
+			((cell.getChildAt(0) as FrameLayout).getChildAt(0) as ImageView).setImageDrawable(icon(icons[n], color))
 			(cell.getChildAt(1) as TextView).setTextColor(color)
 		}
 		tab.shown()
@@ -135,9 +144,8 @@ class MainActivity : Screen() {
 		super.onResume()
 		shared = this
 		if (!App.hasSession) return
-		Net.bg { try { Core.setActive(true) } catch (e: Throwable) {} }
+		Net.bg { try { Core.setActive(true) } catch (e: Throwable) {} }   // just signed in: nothing said so before
 		Phrases.syncIfDue()   // phrases added or removed on another device
-		Notify.foreground = true
 		if (current >= 0) tabs[current]?.shown()
 		Notify.countUnread()
 	}
@@ -159,26 +167,9 @@ class MainActivity : Screen() {
 		fun reloadGridNow() = shared?.let { m -> m.runOnUiThread { m.reloadGrid() } }
 	}
 
-	override fun onPause() {
-		super.onPause()
-		// Keep the Grindr WebSocket connected in background when the user asked
-		// for real-time notifications; otherwise let Core sleep to save battery.
-		if (App.hasSession && !RealtimeService.isEnabled()) Net.bg { try { Core.setActive(false) } catch (e: Throwable) {} }
-		Notify.foreground = false
-	}
-
 	override fun onDestroy() {
 		super.onDestroy()
 		if (shared === this) shared = null
-	}
-
-	@Deprecated("Activity result")
-	override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-		super.onActivityResult(requestCode, resultCode, data)
-		if ((requestCode == 21 || requestCode == 22) && resultCode == RESULT_OK) {
-			Sounds.picked(if (requestCode == 21) "sent" else "received", data)
-			(tabs[4] as? MeTab)?.refresh()
-		}
 	}
 
 	override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {

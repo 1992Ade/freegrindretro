@@ -149,7 +149,7 @@ class SignInActivity : Screen() {
 		setSingleLine()
 		setTextColor(T.text)
 		setHintTextColor(T.muted)
-		background = rounded(T.surface2, dp(12).toFloat(), dp(1), T.border)
+		background = rounded(T.field, dp(12).toFloat(), dp(1), T.border)
 		setPadding(dp(14), dp(12), dp(14), dp(12))
 	}
 
@@ -158,7 +158,7 @@ class SignInActivity : Screen() {
 	private fun done() {
 		App.hasSession = true
 		Phrases.sync()   // any sign-in (e-mail, Google, Apple, Facebook, QR): the account's phrases joined with mine
-		startActivity(Intent(this, MainActivity::class.java))
+		startActivity(Intent(this, HomeActivity::class.java))
 		finish()
 	}
 }

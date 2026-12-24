@@ -16,7 +16,6 @@ import android.provider.MediaStore
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -245,6 +244,8 @@ class AlbumActivity : Screen() {
 	private lateinit var grid: RecyclerView
 	private lateinit var note: TextView
 	private lateinit var bar: LinearLayout
+	private var trash: View? = null
+	private var select: TextView? = null
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
@@ -252,11 +253,14 @@ class AlbumActivity : Screen() {
 		mine = intent.getBooleanExtra("mine", false)
 		bar = bar(intent.getStringExtra("title").orEmpty().ifEmpty { L("Album") })
 		if (mine) {
-			barButton(bar, "plus") { startActivityForResult(Media.pickIntent(), 31) }
-			barButton(bar, "download") { saveAll() }
-			bar.addView(label(L("Select"), 15f, T.accent).apply { setPadding(dp(8), 0, dp(8), 0); setOnClickListener { toggleSelect(this) } })
+			barButton(bar, "plus", label = L("Add")) { startActivityForResult(Media.pickIntent(), 31) }
+			barButton(bar, "download", label = L("Save all")) { saveAll() }
+			trash = barButton(bar, "trash", T.danger, L("Remove from album")) { removePicked() }
+			select = barText(bar, L("Select")) { toggleSelect() }
+			refreshBar()
 		} else intent.getStringExtra("owner")?.takeIf { it.isNotEmpty() }?.let { owner ->
-			barButton(bar, "person") { startActivity(Intent(this, ProfileActivity::class.java).putExtra("id", owner)) }
+			barButton(bar, "bubble", label = L("Chat")) { openChat(owner, intent.getStringExtra("title").orEmpty()) }
+			barButton(bar, "person", label = L("Profile")) { openProfile(owner) }
 		}
 		note = label("", 15f, T.muted).apply { gravity = Gravity.CENTER; setPadding(dp(24), dp(24), dp(24), dp(24)) }
 		root.addView(note, LinearLayout.LayoutParams(MATCH, WRAP))
@@ -277,7 +281,7 @@ class AlbumActivity : Screen() {
 				note.visibility = if (note.text.isEmpty()) View.GONE else View.VISIBLE
 				grid.adapter?.notifyDataSetChanged()
 			}
-			if (mine || first.json.objects("content").isNotEmpty()) show(first)
+			if (mine) show(first)
 			else Net.req("GET", "/v2/albums/$id") { show(it) }
 		}
 	}
@@ -285,20 +289,36 @@ class AlbumActivity : Screen() {
 	private fun thumb(c: JSONObject) = c.str("thumbUrl").ifEmpty { c.str("coverUrl") }.ifEmpty { c.str("url") }
 	private fun isVideo(c: JSONObject) = c.str("contentType").startsWith("video")
 
-	private fun toggleSelect(label: TextView) {
+	private fun refreshBar() {
+		select?.text = if (selecting) L("Done") else L("Select")
+		trash?.visibility = if (selecting) View.VISIBLE else View.GONE
+		trash?.alpha = if (picked.isEmpty()) 0.4f else 1f
+		for (i in 0..1) bar.getChildAt(i).visibility = if (selecting) View.GONE else View.VISIBLE
+	}
+
+	private fun toggleSelect() {
 		selecting = !selecting
 		picked.clear()
-		label.text = if (selecting) L("Delete") else L("Select")
-		label.setTextColor(if (selecting) T.danger else T.accent)
-		if (!selecting) return
-		label.setOnClickListener {
-			if (picked.isEmpty()) { selecting = false; label.text = L("Select"); label.setTextColor(T.accent); label.setOnClickListener { toggleSelect(label) }; grid.adapter?.notifyDataSetChanged(); return@setOnClickListener }
-			confirm(Lf("Delete %lu item(s)?", picked.size), L("Delete")) {
-				var left = picked.size
-				for (cid in picked.toList()) Net.req("DELETE", "/v1/albums/$id/content/$cid") { if (--left == 0) { picked.clear(); load() } }
+		refreshBar()
+		grid.adapter?.notifyDataSetChanged()
+	}
+
+	private fun removePicked() {
+		if (picked.isEmpty()) return
+		confirm(Lf("Remove %lu item(s) from the album?", picked.size), L("Remove")) { remove(picked.toList()) }
+	}
+
+	private fun remove(ids: List<String>) {
+		var left = ids.size
+		var failures = 0
+		for (cid in ids) Net.req("DELETE", "/v1/albums/$id/content/$cid") { r ->
+			if (r.error != null) failures++
+			if (--left == 0) {
+				if (failures > 0) alert(Lf("%ld failed", failures))
+				if (selecting) toggleSelect()
+				load()
 			}
 		}
-		grid.adapter?.notifyDataSetChanged()
 	}
 
 	private fun saveAll() {
@@ -308,12 +328,12 @@ class AlbumActivity : Screen() {
 			Net.bg {
 				var saved = 0
 				for ((i, c) in items.withIndex()) {
-					Net.ui { title = "${i + 1} / ${items.size}" }
+					Net.ui { nav?.title?.text = "${i + 1} / ${items.size}" }
 					val url = c.str("url").ifEmpty { thumb(c) }
 					val data = Media.bytes(url, isVideo(c)) ?: continue
 					if (Media.save(this, data, isVideo(c))) saved++
 				}
-				Net.ui { toast(Lf("%lu of %lu item(s) saved", saved, items.size)) }
+				Net.ui { nav?.title?.text = intent.getStringExtra("title").orEmpty().ifEmpty { L("Album") }; alert(Lf("%lu of %lu item(s) saved", saved, items.size)) }
 			}
 		}
 	}
@@ -360,75 +380,65 @@ class AlbumActivity : Screen() {
 			iv.alpha = if (selecting && cid !in picked) 0.5f else 1f
 			box.foreground = if (selecting && cid in picked) rounded(0, dp(6).toFloat(), dp(3), T.accent) else null
 			box.setOnClickListener {
-				if (selecting) { if (!picked.add(cid)) picked.remove(cid); notifyItemChanged(h.adapterPosition); return@setOnClickListener }
+				if (selecting) { if (!picked.add(cid)) picked.remove(cid); refreshBar(); notifyItemChanged(h.adapterPosition); return@setOnClickListener }
 				if (isVideo(c)) startActivity(Intent(this@AlbumActivity, VideoActivity::class.java).putExtra("url", c.str("url")).putExtra("save", mine))
-				else {
-					val photos = content.filter { !isVideo(it) }
-					startActivity(Intent(this@AlbumActivity, PhotoViewerActivity::class.java)
-						.putStringArrayListExtra("urls", ArrayList(photos.map { it.str("url").ifEmpty { thumb(it) } }))
-						.putExtra("index", photos.indexOf(c).coerceAtLeast(0)).putExtra("save", mine))
-				}
+				else if (mine) dialog().setItems(arrayOf(L("View"), L("Remove from album"))) { _, i -> if (i == 0) view(c) else remove(listOf(cid)) }.show()
+				else view(c)
 			}
+		}
+
+		private fun view(c: JSONObject) {
+			val photos = content.filter { !isVideo(it) }
+			startActivity(Intent(this@AlbumActivity, PhotoViewerActivity::class.java)
+				.putStringArrayListExtra("urls", ArrayList(photos.map { it.str("url").ifEmpty { thumb(it) } }))
+				.putExtra("index", photos.indexOf(c).coerceAtLeast(0)).putExtra("save", mine))
 		}
 	}
 }
 
-/** Me › Albums: my albums, created, renamed, deleted, opened. */
+/** Me › My albums: created, opened, renamed, deleted; from a chat ("pick"), the one to share. */
 class MyAlbumsActivity : Screen() {
-	private lateinit var list: LinearLayout
+	private lateinit var list: Form
+	private val picking get() = intent.getBooleanExtra("pick", false)
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
-		val bar = bar(L("My albums"))
-		barButton(bar, "plus") { create() }
-		list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-		root.addView(android.widget.ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(MATCH, MATCH))
+		barButton(bar(if (picking) L("Share an album") else L("My albums")), "plus", label = L("New album")) {
+			ask(L("New album"), "", L("Create")) { name -> Net.req("POST", "/v2/albums", mapOf("albumName" to name)) { r -> if (r.error != null) alert(L("Failed"), r.error); load() } }
+		}
+		list = page()
 	}
 
-	override fun onResume() {
-		super.onResume()
-		load()
-	}
+	override fun onResume() { super.onResume(); load() }
 
 	private fun load() {
 		Net.req("GET", "/v1/albums") { r ->
-			list.removeAllViews()
+			list.clear()
+			list.gap()
 			val albums = r.json.objects("albums")
-			if (albums.isEmpty()) list.addView(label(r.error ?: L("No albums yet. Create one with +."), 15f, T.muted).apply { setPadding(dp(16), dp(24), dp(16), dp(24)) })
+			if (albums.isEmpty()) { list.footer(r.error ?: L("No albums yet.")); return@req }
 			for (a in albums) {
 				val id = a.str("albumId")
 				val name = a.str("albumName").ifEmpty { L("Untitled album") }
-				val row = LinearLayout(this).apply {
-					orientation = LinearLayout.VERTICAL
-					setBackgroundColor(T.surface)
-					setPadding(dp(16), dp(12), dp(16), dp(12))
-					setOnClickListener {
-						// From a chat: the album to share.
-						if (intent.getBooleanExtra("pick", false)) { setResult(RESULT_OK, Intent().putExtra("id", id)); finish() }
-						else startActivity(Intent(this@MyAlbumsActivity, AlbumActivity::class.java).putExtra("id", id).putExtra("mine", true).putExtra("title", name))
-					}
-					setOnLongClickListener { manage(id, name); true }
-				}
-				row.addView(label(name, 16f, T.text))
-				val n = a.objects("content").size
-				row.addView(label(Lf("%ld items · shared with %@", n, a.str("sharedCount").ifEmpty { "0" }), 13f, T.muted))
-				list.addView(row, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = 1 })
+				val n = a.objects("content").size.let { if (it > 0) it else (a.num("contentCount.imageCount") + a.num("contentCount.videoCount")).toInt() }
+				list.row(name, Lf("%ld items · shared with %@", n, a.str("sharedCount").ifEmpty { "0" }), chevron = !picking, big = true) {
+					if (picking) { setResult(RESULT_OK, Intent().putExtra("id", id)); finish() }
+					else startActivity(Intent(this, AlbumActivity::class.java).putExtra("id", id).putExtra("mine", true).putExtra("title", name))
+				}.apply { if (!picking) setOnLongClickListener { manage(id, a.str("albumName")); true } }
 			}
-			list.addView(label(L("Press and hold an album to rename or delete it."), 13f, T.muted).apply { setPadding(dp(16), dp(12), dp(16), dp(12)) })
+			if (!picking) list.footer(L("Press and hold an album to rename or delete it."))
 		}
 	}
 
-	private fun ask(title: String, start: String, done: (String) -> Unit) {
-		val field = EditText(this).apply { setText(start); setTextColor(T.text) }
-		dialog().setTitle(title).setView(field).setNegativeButton(L("Cancel"), null)
-			.setPositiveButton(L("Save")) { _, _ -> done(field.text.toString().trim()) }.show()
+	private fun ask(title: String, start: String, button: String, done: (String) -> Unit) {
+		val field = field(L("Name"), start)
+		dialog().setTitle(title).setView(boxed(field)).setNegativeButton(L("Cancel"), null)
+			.setPositiveButton(button) { _, _ -> done(field.text.toString().trim()) }.show()
 	}
 
-	private fun create() = ask(L("New album"), "") { name -> Net.req("POST", "/v2/albums", mapOf("albumName" to name)) { load() } }
-
 	private fun manage(id: String, name: String) {
-		dialog().setTitle(name).setItems(arrayOf(L("Rename"), L("Delete"))) { _, i ->
-			if (i == 0) ask(L("Rename"), name) { n -> Net.req("PUT", "/v2/albums/$id", mapOf("albumName" to n)) { load() } }
+		dialog().setTitle(name.ifEmpty { L("Untitled album") }).setItems(arrayOf(L("Rename"), L("Delete"))) { _, i ->
+			if (i == 0) ask(L("Rename"), name, L("Save")) { n -> Net.req("PUT", "/v2/albums/$id", mapOf("albumName" to n)) { load() } }
 			else confirm(L("Delete this album?"), L("Delete")) { Net.req("DELETE", "/v1/albums/$id") { load() } }
 		}.show()
 	}

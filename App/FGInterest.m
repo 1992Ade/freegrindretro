@@ -5,7 +5,7 @@
 #pragma mark - Taps and views
 
 @interface FGInterestViewController ()
-@property (nonatomic, strong) UISegmentedControl *segment;
+@property (nonatomic, strong) FGPills *segment;
 @property (nonatomic, strong) NSArray *taps;
 @property (nonatomic, strong) NSArray *views;
 @property (nonatomic, copy) NSString *viewsNote;
@@ -18,7 +18,7 @@
 	self.tableView.backgroundColor = [FGTheme background];
 	self.tableView.rowHeight = 96;
 	self.tableView.separatorInset = UIEdgeInsetsMake(0, 96, 0, 0);
-	self.segment = [[UISegmentedControl alloc] initWithItems:@[L(@"Taps"), L(@"Viewed me")]];
+	self.segment = [[FGPills alloc] initWithItems:@[L(@"Taps"), L(@"Viewed me")]];
 	self.segment.selectedSegmentIndex = 0;
 	[self.segment addTarget:self action:@selector(switched) forControlEvents:UIControlEventValueChanged];
 	self.navigationItem.titleView = self.segment;
@@ -282,18 +282,12 @@
 	if (i == 0) {
 		[self set:@{@"sort": [f[@"sort"] isEqual:@"DISTANCE"] ? @"NEWEST" : @"DISTANCE"}];
 	} else if (i == 1) {
-		UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Age") message:L(@"Leave empty for any") preferredStyle:UIAlertControllerStyleAlert];
-		[a addTextFieldWithConfigurationHandler:^(UITextField *t) { t.keyboardType = UIKeyboardTypeNumberPad; t.placeholder = L(@"Minimum age"); t.text = [FGUtil str:f[@"ageMin"]]; }];
-		[a addTextFieldWithConfigurationHandler:^(UITextField *t) { t.keyboardType = UIKeyboardTypeNumberPad; t.placeholder = L(@"Maximum age"); t.text = [FGUtil str:f[@"ageMax"]]; }];
-		[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
-		[a addAction:[UIAlertAction actionWithTitle:L(@"OK") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-			NSInteger lo = a.textFields[0].text.integerValue, hi = a.textFields[1].text.integerValue;
-			if (lo) lo = MAX(18, MIN(99, lo));
-			if (hi) hi = MAX(18, MIN(99, hi));
-			if (lo && hi && lo > hi) { NSInteger t = lo; lo = hi; hi = t; }
-			[self set:@{@"ageMin": lo ? @(lo) : [NSNull null], @"ageMax": hi ? @(hi) : [NSNull null]}];
-		}]];
-		[self presentViewController:a animated:YES completion:nil];
+		// The same double slider as in the filters.
+		FGRangeView *range = [[FGRangeView alloc] initWithTitle:L(@"Age") min:18 max:99 from:(NSInteger)FGInt(f[@"ageMin"]) to:(NSInteger)FGInt(f[@"ageMax"])
+			show:^NSString *(NSInteger v) { return [NSString stringWithFormat:@"%ld", (long)v]; }];
+		__weak typeof(self) me = self;
+		range.onDone = ^(NSInteger from, NSInteger to) { [me set:@{@"ageMin": from ? @(from) : [NSNull null], @"ageMax": to ? @(to) : [NSNull null]}]; };
+		[self.navigationController pushViewController:[[FGRangeViewController alloc] initWithTitle:L(@"Age") range:range] animated:YES];
 	} else if (i == 2) {
 		FGChecklistViewController *c = [[FGChecklistViewController alloc] initWithTitle:L(@"Position") options:[FGFiltersViewController lists].firstObject[2]
 			selected:f[@"positions"] ?: @[] onChange:^(NSArray *selected) {

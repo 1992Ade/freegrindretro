@@ -35,7 +35,7 @@ static NSString *const FGState = @"fgState";   // on messages being sent: "sendi
 		_photo.clipsToBounds = YES;
 		[_bubble addSubview:_photo];
 		_body = [UILabel new];
-		_body.numberOfLines = 0;
+		[_body fg_justify];
 		_body.font = [UIFont systemFontOfSize:16];
 		[_bubble addSubview:_body];
 		_time = [UILabel new];

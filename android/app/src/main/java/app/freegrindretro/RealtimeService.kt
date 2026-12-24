@@ -56,7 +56,7 @@ class RealtimeService : Service() {
 				nm.createNotificationChannel(c)
 			}
 		}
-		val open = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+		val open = Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
 		val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
 		val tap = PendingIntent.getActivity(this, 0, open, flags)
 		@Suppress("DEPRECATION")

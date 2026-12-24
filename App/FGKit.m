@@ -104,7 +104,7 @@ NSString *FGLocalized(NSString *key) {
 		_detail = [UILabel new];
 		_detail.textColor = [FGTheme muted];
 		_detail.font = [FGRowCell detailFont];
-		_detail.numberOfLines = 0;
+		[_detail fg_justify];
 		[self.contentView addSubview:_detail];
 		_badge = [UILabel new];
 		_badge.textAlignment = NSTextAlignmentCenter;
@@ -886,7 +886,7 @@ static NSTimeInterval FGTapTime(id v) {
 @property (nonatomic, strong) UIView *dim;
 @property (nonatomic, strong) UIView *card;
 @property (nonatomic, strong) UITableView *table;
-@property (nonatomic, strong) UISegmentedControl *order;
+@property (nonatomic, strong) FGPills *order;
 @property (nonatomic, strong) NSLayoutConstraint *tableHeight;
 @property (nonatomic, strong) NSLayoutConstraint *cardBottom;
 @property (nonatomic, strong) NSArray<NSString *> *phrases;
@@ -939,13 +939,12 @@ static NSTimeInterval FGTapTime(id v) {
 	manage.tintColor = [FGTheme accent];
 	[manage addTarget:self action:@selector(manage) forControlEvents:UIControlEventTouchUpInside];
 	UILabel *help = [FGTheme label:13 weight:UIFontWeightRegular color:[FGTheme muted]];
-	help.numberOfLines = 0;
+	[help fg_justify];
 	help.text = [FGPhrases all].count ? L(@"Tap a phrase to put it in your message. They stay on this iPhone, as many as you like.")
 		: L(@"No saved phrases. Add one with +, or press and hold a message in a chat.");
-	self.order = [[UISegmentedControl alloc] initWithItems:@[L(@"My order"), L(@"Most used"), L(@"A → Z")]];
+	self.order = [[FGPills alloc] initWithItems:@[L(@"My order"), L(@"Most used"), L(@"A → Z")]];
 	self.order.translatesAutoresizingMaskIntoConstraints = NO;
 	self.order.selectedSegmentIndex = MIN(2, MAX(0, [[NSUserDefaults standardUserDefaults] integerForKey:@"fg.phrases.order"]));
-	self.order.tintColor = [FGTheme accent];
 	[self.order addTarget:self action:@selector(reorder) forControlEvents:UIControlEventValueChanged];
 	self.order.hidden = [FGPhrases all].count < 2;
 
@@ -977,7 +976,7 @@ static NSTimeInterval FGTapTime(id v) {
 		[help.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:6], [help.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
 		[help.trailingAnchor constraintEqualToAnchor:manage.trailingAnchor],
 		[self.order.topAnchor constraintEqualToAnchor:help.bottomAnchor constant:10], [self.order.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
-		[self.order.trailingAnchor constraintEqualToAnchor:manage.trailingAnchor],
+		[self.order.trailingAnchor constraintLessThanOrEqualToAnchor:manage.trailingAnchor], [self.order.heightAnchor constraintEqualToConstant:32],
 		[self.table.topAnchor constraintEqualToAnchor:orderOrHelp.bottomAnchor constant:8],
 		[self.table.leadingAnchor constraintEqualToAnchor:self.card.leadingAnchor], [self.table.trailingAnchor constraintEqualToAnchor:self.card.trailingAnchor],
 		[self.table.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],

@@ -68,9 +68,9 @@ val fgStrings by tasks.registering(Copy::class) {
 	into(fgGenerated.resolve("assets/lproj"))
 }
 val fgIcons by tasks.registering(Copy::class) {
-	from(rootProject.file("../Resources")) { include("ic-*@3x.png") }
+	from(rootProject.file("../Resources")) { include("ic-*@3x.png", "disguise-*@3x.png", "Discreet60x60@3x.png") }
 	into(fgGenerated.resolve("res/drawable-xxhdpi"))
-	rename { name -> name.removeSuffix("@3x.png").replace('-', '_') + ".png" }
+	rename { name -> name.replace("Discreet60x60", "disguise-discreet").removeSuffix("@3x.png").replace('-', '_') + ".png" }
 }
 tasks.named("preBuild") { dependsOn(fgStrings, fgIcons) }
 

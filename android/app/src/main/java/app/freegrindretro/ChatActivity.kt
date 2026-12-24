@@ -5,36 +5,40 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.net.Uri
 import android.os.Bundle
+import android.view.GestureDetector
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.util.UUID
 
-/** A conversation: messages, live updates, text and photos, replies (FGChatViewController on iOS). */
+/** A conversation: messages by day, older ones on the way up, read state, replies,
+ *  everything that can be sent (FGChatViewController on iOS). */
 class ChatActivity : Screen() {
 	private var conversation = ""
 	private var profile = ""
 	private var name = ""
+	/** Oldest first. A message on its way carries "fgState" (sending, failed). */
 	private val messages = ArrayList<JSONObject>()
 	private lateinit var list: RecyclerView
 	private lateinit var input: EditText
+	private lateinit var sendButton: ImageView
 	private lateinit var replyBar: LinearLayout
 	private lateinit var replyLabel: TextView
 	private lateinit var star: ImageView
@@ -43,13 +47,37 @@ class ChatActivity : Screen() {
 	private val me = App.me
 	// messageId → translated text, shown under the original (like iOS).
 	private val translations = HashMap<String, String>()
+	// The bar: picture, name, state.
+	private lateinit var headPicture: ImageView
+	private lateinit var headDot: View
+	private lateinit var headPlane: ImageView
+	private lateinit var headTitle: TextView
+	private lateinit var headState: TextView
+	private var person: JSONObject? = null     // profile summary sent with the messages
+	private var busy: String? = null
+	// Older messages.
+	private var pageKey = ""
+	private var loadingOlder = false
+	private var noMore = false
+	private var lastRead = 0.0                 // the other person read up to here (ms)
 	// Typing indicator, both directions (like iOS).
-	private var title: TextView? = null
 	private var theyType = false
 	private var typingSentAt = 0L
 	private val clearTheirTyping = Runnable { setTheyTyping(false) }
 	private val clearMyTyping = Runnable { sendTyping(false) }
 	private val live: (String, JSONObject) -> Unit = { type, payload -> event(type, payload) }
+	// Grindr announces "read" only to its subscribers; asked again, the conversation always says it.
+	private val askRead = object : Runnable {
+		override fun run() {
+			val last = newestStored()
+			if (last != null && last.str("senderId") == me && last.num("timestamp") > lastRead)
+				Net.req("GET", "/v5/chat/conversation/$conversation/message?profile=true") { r ->
+					val read = r.json.num("lastReadTimestamp")
+					if (r.error == null && read > lastRead) { lastRead = read; list.adapter?.notifyDataSetChanged() }
+				}
+			Net.main.postDelayed(this, 8000)
+		}
+	}
 
 	companion object {
 		/** The conversation on screen: no notification for it. */
@@ -70,99 +98,155 @@ class ChatActivity : Screen() {
 			else ""
 		}
 		if (profile.isEmpty()) profile = conversation.split(":").firstOrNull { it != me }.orEmpty()
-		val bar = bar(name.ifEmpty { L("Chat") })
-		title = bar.getChildAt(1) as? TextView
-		// The name opens the profile; favourite (filled when on), photos of the conversation, menu.
-		bar.getChildAt(1).setOnClickListener { startActivity(Intent(this, ProfileActivity::class.java).putExtra("id", profile)) }
-		favorite = People.favorite(profile) ?: false
-		star = barButton(bar, if (favorite) "star-on" else "star", if (favorite) T.star else T.text) { toggleFavorite() }
-		barButton(bar, "images") { openPhotos(null) }
-		barButton(bar, "call") { Calls.call(this, profile, name) }
-		barButton(bar, "more") { Actions.menu(this, profile, name, true) { finish() } }
+		head()
 
 		list = RecyclerView(this)
 		list.layoutManager = LinearLayoutManager(this).apply { stackFromEnd = true }
 		list.adapter = Adapter()
+		list.itemAnimator = null
+		list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+			override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+				if ((rv.layoutManager as LinearLayoutManager).findFirstVisibleItemPosition() in 0..2) loadOlder()
+			}
+		})
+		// The keyboard opens: the last message stays in sight.
+		list.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom -> if (oldBottom > oldTop && bottom < oldBottom && messages.isNotEmpty()) list.post { list.scrollToPosition(messages.size - 1) } }
 		ItemTouchHelper(SwipeToReply()).attachToRecyclerView(list)
 		root.addView(list, LinearLayout.LayoutParams(MATCH, 0, 1f))
+		composer()
+		Events.add(live)
+		load()
+	}
 
+	/** Right against the back arrow: picture, name and state; a tap opens the profile.
+	 *  Then favourite, photos and albums, call, menu. */
+	private fun head() {
+		val bar = NavBar(this)
+		nav = bar
+		bar.left.addView(backArrow { finish() }.apply { setPadding(dp(12), 0, dp(10), dp(5)) })
+		val picture = FrameLayout(this)
+		headPicture = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipRounded(dp(6).toFloat(), T.surface2) }
+		picture.addView(headPicture, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER_VERTICAL))
+		headDot = View(this).apply { background = rounded(T.online, dp(5).toFloat()) }
+		picture.addView(headDot, FrameLayout.LayoutParams(dp(10), dp(10), Gravity.CENTER_VERTICAL).apply { leftMargin = dp(25); topMargin = dp(12) })
+		headPlane = ImageView(this)
+		picture.addView(headPlane, FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER_VERTICAL).apply { leftMargin = dp(22); topMargin = dp(12) })
+		bar.left.addView(picture, LinearLayout.LayoutParams(dp(42), MATCH))
+		val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
+		headTitle = label("", 16f, T.text).apply { typeface = RowCell.MEDIUM; setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END; includeFontPadding = false }
+		headState = label("", 12f, T.muted).apply { setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END; includeFontPadding = false; setPadding(0, dp(2), 0, 0) }
+		texts.addView(headTitle); texts.addView(headState)
+		bar.left.addView(texts, LinearLayout.LayoutParams(resources.displayMetrics.widthPixels - dp(42 + 40 + 4 * 36), MATCH))
+		for (v in listOf(picture, texts)) v.setOnClickListener { openProfile(profile) }
+		favorite = People.favorite(profile) ?: false
+		fun put(name: String, label: String, color: Int = T.accent, run: () -> Unit) = barIcon(name, color, label, run).also {
+			it.setPadding(dp(6), dp(12), dp(6), dp(12)); bar.right.addView(it, LinearLayout.LayoutParams(dp(36), MATCH))
+		}
+		star = put("star", L("Favorite")) { toggleFavorite() }
+		put("images", L("Photos and albums")) { startActivity(Intent(this, ReceivedPhotosActivity::class.java).putExtra("conversation", conversation).putExtra("profile", profile).putExtra("name", name)) }
+		put("call", L("Video call")) { Calls.call(this, profile, name) }
+		put("more", L("More")) { menu() }
+		root.addView(bar, LinearLayout.LayoutParams(MATCH, dp(NavBar.HEIGHT)))
+		root.addView(View(this).apply { setBackgroundColor(T.border) }, LinearLayout.LayoutParams(MATCH, 1))
+		paintStar()
+		paintHead()
+	}
+
+	private fun idle() = name.ifEmpty { L("Chat") }
+	private fun paintStar() = star.setImageDrawable(icon(if (favorite) "star-on" else "star", if (favorite) T.star else T.accent))
+
+	private fun paintHead() {
+		val online = People.isOnline(person)
+		val hash = person?.str("mediaHash").orEmpty()
+		Img.load(headPicture, if (hash.isEmpty()) null else Img.thumb(hash), Img.noPhoto(this), dp(40))
+		val visiting = People.visiting(profile)
+		headDot.visibility = if (online && !visiting) View.VISIBLE else View.GONE
+		headPlane.visibility = if (visiting) View.VISIBLE else View.GONE
+		if (visiting) headPlane.setImageDrawable(icon("plane", if (online) T.online else T.offline))
+		headTitle.text = idle()
+		val state = busy ?: if (theyType) L("typing…") else
+			listOf(if (online) L("Online") else "", if (person.has("distance")) People.distance(person.num("distance")) else "").filter { it.isNotEmpty() }.joinToString(" · ")
+		headState.text = state
+		headState.visibility = if (state.isEmpty()) View.GONE else View.VISIBLE
+		headState.setTextColor(if (busy != null || theyType) T.accent else T.muted)
+	}
+
+	private fun busy(what: String?) { busy = what; paintHead() }
+
+	private fun menu() {
+		dialog().setItems(arrayOf(L("Hide from my grid"), L("Block"), L("Report"))) { _, i ->
+			when (i) { 0 -> Actions.hide(this, profile, name); 1 -> Actions.block(this, profile, name) { finish() }; else -> Actions.report(this, profile, name, true) }
+		}.show()
+	}
+
+	private fun composer() {
 		// The message being answered, above the field.
 		replyBar = LinearLayout(this).apply {
 			gravity = Gravity.CENTER_VERTICAL
 			setBackgroundColor(T.surface)
-			setPadding(dp(14), dp(6), dp(4), 0)
+			setPadding(dp(16), 0, dp(4), 0)
 			visibility = View.GONE
 		}
-		replyLabel = label("", 13f, T.muted).apply { maxLines = 2 }
+		replyLabel = label("", 13f, T.muted).apply { setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END }
 		replyBar.addView(replyLabel, LinearLayout.LayoutParams(0, WRAP, 1f))
-		replyBar.addView(label("✕", 18f, T.muted).apply {
-			setPadding(dp(12), dp(4), dp(12), dp(4))
-			setOnClickListener { cancelReply() }
-		})
-		root.addView(replyBar, LinearLayout.LayoutParams(MATCH, WRAP))
+		replyBar.addView(label("✕", 17f, T.accent).apply { gravity = Gravity.CENTER; contentDescription = L("Cancel"); setOnClickListener { cancelReply() } }, LinearLayout.LayoutParams(dp(40), dp(34)))
+		root.addView(View(this).apply { setBackgroundColor(T.border) }, LinearLayout.LayoutParams(MATCH, 1))
+		root.addView(replyBar, LinearLayout.LayoutParams(MATCH, dp(34)))
 
 		// Everything that can be sent, in one row above the text (as on the iPhone).
-		val tools = LinearLayout(this).apply { setBackgroundColor(T.surface); setPadding(dp(4), dp(4), dp(4), 0) }
-		val toolList = mutableListOf<Triple<String, String, () -> Unit>>(
+		val tools = LinearLayout(this).apply { setBackgroundColor(T.surface); setPadding(dp(4), dp(2), dp(4), 0) }
+		val all = listOfNotNull<Triple<String, String, () -> Unit>>(
 			Triple("image", L("Photo"), { pickPhotos() }),
 			Triple("album", L("Share an album"), { shareAlbum() }),
+			if (Prefs.p.getBoolean("fg.giphy.off", false)) null else Triple("gif", L("GIF"), { gif() }),
+			Triple("sticker", L("Gaymoji"), { gaymoji() }),
 			Triple("phrases", L("Saved phrases"), { phrases() }),
 			Triple("here", L("My location"), { sendLocation() }),
 			Triple("mic-line", L("Voice message"), { record() }))
-		if (!Prefs.p.getBoolean("fg.giphy.off", false)) toolList.add(2, Triple("gif", L("GIF"), { gif() }))
-		toolList.add(if (toolList.size > 3) 3 else toolList.size, Triple("sticker", L("Gaymoji"), { gaymoji() }))
-		for ((ic, what, run) in toolList) {
-			tools.addView(ImageView(this).apply {
-				setImageDrawable(this@ChatActivity.icon(ic, T.muted))
-				scaleType = ImageView.ScaleType.CENTER_INSIDE
-				contentDescription = what
-				setOnClickListener { run() }
-			}, LinearLayout.LayoutParams(0, dp(36), 1f))
-		}
+		for ((ic, what, run) in all) tools.addView(barIcon(ic, T.muted, what, run).apply { setPadding(0, dp(8), 0, dp(8)) }, LinearLayout.LayoutParams(0, dp(40), 1f))
 		root.addView(tools, LinearLayout.LayoutParams(MATCH, WRAP))
 		val row = LinearLayout(this).apply {
-			gravity = Gravity.CENTER_VERTICAL
+			gravity = Gravity.BOTTOM
 			setBackgroundColor(T.surface)
-			setPadding(dp(8), dp(6), dp(8), dp(6))
+			setPadding(dp(10), dp(2), dp(10), dp(8))
 		}
-		input = EditText(this).apply {
-			hint = L("Message")
-			setTextColor(T.text)
-			setHintTextColor(T.muted)
-			maxLines = 10
-			background = rounded(T.surface2, dp(18).toFloat())
+		input = field(L("Message")).apply {
+			inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or android.text.InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+			setSingleLine(false)
+			maxLines = 8
+			minimumHeight = dp(38)
+			background = rounded(T.field, dp(18).toFloat(), dp(1), T.border)
 			setPadding(dp(14), dp(8), dp(14), dp(8))
 			// Announce typing to the other person (throttled), unless turned off.
-			addTextChangedListener(object : android.text.TextWatcher {
-				override fun afterTextChanged(s: android.text.Editable?) {
-					if (Prefs.p.getBoolean("fg.typing.off", false)) return
-					if ((s?.length ?: 0) > 0) sendTyping(true)
-				}
-				override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-				override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-			})
+			addTextChangedListener(typed { t -> sendButton.alpha = if (t.isEmpty()) 0.45f else 1f; sendTyping(t.isNotEmpty()) })
 		}
 		row.addView(input, LinearLayout.LayoutParams(0, WRAP, 1f))
-		val send = ImageView(this).apply {
+		sendButton = ImageView(this).apply {
 			setImageDrawable(icon("send", T.accentText))
-			background = rounded(T.accent, dp(20).toFloat())
-			setPadding(dp(10), dp(10), dp(10), dp(10))
+			background = rounded(T.accent, dp(19).toFloat())
+			setPadding(dp(9), dp(9), dp(9), dp(9))
+			alpha = 0.45f
+			contentDescription = L("Send")
 			setOnClickListener { sendText() }
 		}
-		row.addView(send, LinearLayout.LayoutParams(dp(40), dp(40)).apply { leftMargin = dp(8) })
+		row.addView(sendButton, LinearLayout.LayoutParams(dp(38), dp(38)).apply { leftMargin = dp(8) })
 		root.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
-		Events.add(live)
-		load()
 	}
 
 	override fun onResume() {
 		super.onResume()
 		open = conversation
 		Notify.clear(this, conversation)
+		// Changed on the profile meanwhile: the star follows.
+		People.favorite(profile)?.let { if (it != favorite) { favorite = it; paintStar() } }
+		Net.main.removeCallbacks(askRead)
+		Net.main.postDelayed(askRead, 8000)
 	}
 
 	override fun onPause() {
 		super.onPause()
+		sendTyping(false)
+		Net.main.removeCallbacks(askRead)
 		if (open == conversation) open = ""
 	}
 
@@ -171,22 +255,67 @@ class ChatActivity : Screen() {
 		super.onDestroy()
 	}
 
-	private fun load() {
+	// MARK: Data
+
+	/** One per messageId, oldest first. A new message of mine takes the place of the
+	 *  oldest one of its type still being sent. */
+	private fun ingest(new: List<JSONObject>, settle: Boolean = true) {
+		val byId = LinkedHashMap<String, JSONObject>()
+		for (m in messages) byId[m.str("messageId")] = m
+		for (m in new.asReversed()) {
+			val mid = m.str("messageId")
+			if (mid.isEmpty()) continue
+			if (settle && !byId.containsKey(mid) && m.str("senderId") == me)
+				messages.firstOrNull { state(it) != null && byId.containsKey(it.str("messageId")) && it.str("type") == m.str("type") && m.num("timestamp") >= it.num("timestamp") - 60000 }?.let { byId.remove(it.str("messageId")) }
+			byId[mid] = m
+		}
+		messages.clear()
+		messages.addAll(byId.values.sortedBy { it.num("timestamp") })
+	}
+
+	private fun state(m: JSONObject): String? = m.optString("fgState").ifEmpty { null }
+	private fun newestStored() = messages.lastOrNull { state(it) == null }
+	private fun oldestKey() = messages.firstOrNull { state(it) == null }?.str("messageId").orEmpty()
+	private fun atBottom() { if (messages.isNotEmpty()) list.scrollToPosition(messages.size - 1) }
+
+	private fun load(stay: Boolean = false) {
 		if (conversation.isEmpty()) return
 		Net.req("GET", "/v5/chat/conversation/$conversation/message?profile=true") { r ->
 			// Like iOS: a fresh conversation can answer 404/400 with nothing — just
 			// show it empty. Only a 403 is worth telling the user about.
 			if (r.error != null && r.status != 404) {
-				if (r.status == 403) toast(L("Conversation unavailable"))
+				if (r.status == 403) alert(L("Conversation unavailable"))
 				return@req
 			}
-			messages.clear()
-			messages.addAll(r.json.objects("messages").sortedBy { it.num("timestamp") })
+			val got = r.json.objects("messages")
+			ingest(got)
+			if (pageKey.isEmpty()) { pageKey = oldestKey(); noMore = got.isEmpty() }
+			lastRead = maxOf(lastRead, r.json.num("lastReadTimestamp"))
+			(r.json.at("profile") as? JSONObject)?.let { p -> person = p; if (name.isEmpty()) name = p.str("name"); paintHead() }
 			list.adapter?.notifyDataSetChanged()
-			if (messages.isNotEmpty()) {
-				list.scrollToPosition(messages.size - 1)
-				markRead(messages.last().str("messageId"))
-			}
+			if (!stay) atBottom()
+			newestStored()?.let { markRead(it.str("messageId")) }
+		}
+	}
+
+	private fun loadOlder(done: (() -> Unit)? = null) {
+		if (loadingOlder || noMore || pageKey.isEmpty()) return
+		loadingOlder = true
+		Net.req("GET", "/v5/chat/conversation/$conversation/message?profile=true&pageKey=" + Uri.encode(pageKey)) { r ->
+			loadingOlder = false
+			val older = r.json.objects("messages")
+			val before = messages.size
+			if (r.error != null) return@req   // tried again at the next scroll
+			ingest(older)
+			if (older.isEmpty() || messages.size == before) { noMore = true; return@req }
+			pageKey = oldestKey()
+			// The rows added above do not move those on screen.
+			val lm = list.layoutManager as LinearLayoutManager
+			val first = lm.findFirstVisibleItemPosition().coerceAtLeast(0)
+			val top = lm.findViewByPosition(first)?.top ?: 0
+			list.adapter?.notifyDataSetChanged()
+			lm.scrollToPositionWithOffset(first + messages.size - before, top)
+			done?.invoke()
 		}
 	}
 
@@ -201,14 +330,14 @@ class ChatActivity : Screen() {
 		theyType = typing
 		Net.main.removeCallbacks(clearTheirTyping)
 		if (typing) Net.main.postDelayed(clearTheirTyping, 10_000L)
-		title?.text = if (theyType) "${name.ifEmpty { L("Chat") }} · ${L("typing…")}" else name.ifEmpty { L("Chat") }
-		title?.setTextColor(if (theyType) T.accent else T.text)
+		paintHead()
 	}
 
 	/** Announce my own typing to Grindr, at most one request every 5 seconds. */
 	private fun sendTyping(typing: Boolean) {
 		Net.main.removeCallbacks(clearMyTyping)
 		if (typing) {
+			if (Prefs.p.getBoolean("fg.typing.off", false) || messages.isEmpty()) return
 			Net.main.postDelayed(clearMyTyping, 6_000L)
 			val now = System.currentTimeMillis()
 			if (now - typingSentAt < 5_000L) return
@@ -221,40 +350,40 @@ class ChatActivity : Screen() {
 	}
 
 	private fun event(type: String, payload: JSONObject) {
-		// Typing status from the other person: show "typing…" in the bar for a few seconds.
-		if (type == "chat.v1.typing_status") {
-			val msg = Events.message(payload)
-			if (msg.str("conversationId") != conversation) return
-			if (msg.str("profileId") != me) setTheyTyping(msg.str("status") == "Typing")
-			return
-		}
-		if (!type.startsWith("chat.v1.message") || type == "chat.v1.message.send.response") return
+		if (type == "chat.v1.message.send.response") { answered(payload); return }
 		val m = Events.message(payload)
 		if (m.str("conversationId") != conversation) return
-		val id = m.str("messageId")
-		if (id.isEmpty()) return
-		// Our own message, shown while it was on its way: replaced by the real one.
-		val ref = m.str("ref").ifEmpty { payload.str("ref") }
-		val pending = messages.indexOfFirst { it.optBoolean("fgSending") && (it.str("messageId") == ref) }
-		if (pending >= 0) {
-			messages[pending] = m
-			list.adapter?.notifyItemChanged(pending)
-			return
+		val fromMe = m.str("profileId") == me
+		when {
+			type == "chat.v1.typing_status" -> if (!fromMe) setTheyTyping(m.str("status") == "Typing")
+			type == "chat.v1.conversation_read" -> if (!fromMe) { lastRead = maxOf(lastRead, m.num("timestamp")); list.adapter?.notifyDataSetChanged() }
+			type == "chat.v1.message_deleted" -> {
+				messages.removeAll { it.str("messageId") == m.str("messageId") }
+				list.adapter?.notifyDataSetChanged()
+				load(true)
+			}
+			type.startsWith("chat.v1.message") -> {
+				if (m.str("messageId").isEmpty()) return
+				ingest(listOf(m))
+				list.adapter?.notifyDataSetChanged()
+				atBottom()
+				if (m.str("senderId") != me) {
+					setTheyTyping(false)
+					if (open == conversation) { markRead(m.str("messageId")); Sounds.arrived(this) }
+				}
+			}
 		}
-		if (messages.any { it.str("messageId") == id }) return
-		messages.add(m)
-		list.adapter?.notifyItemInserted(messages.size - 1)
-		list.scrollToPosition(messages.size - 1)
-		if (m.str("senderId") != me) { markRead(id); Sounds.play(this, "received") }
 	}
 
 	private fun toggleFavorite() {
 		val on = !favorite
+		star.isEnabled = false
 		Net.req(if (on) "POST" else "DELETE", "/v3/me/favorites/$profile") { r ->
-			if (r.error != null) { toast(L("Could not update favorites")); return@req }
+			star.isEnabled = true
+			if (r.error != null) { alert(L("Could not update favorites"), r.error); return@req }
 			favorite = on
 			People.setFavorite(profile, on)
-			star.setImageDrawable(icon(if (on) "star-on" else "star", if (on) T.star else T.text))
+			paintStar()
 		}
 	}
 
@@ -265,22 +394,23 @@ class ChatActivity : Screen() {
 		if (text.isEmpty() || profile.isEmpty()) return
 		input.setText("")
 		sendTyping(false)   // the message is on its way: stop announcing typing
-		send("Text", mapOf("text" to text), restore = text)
+		send("Text", mapOf("text" to text))
 	}
 
-	/** Shown at once, then sent: over the real-time connection when there is a
-	 *  quote (only it takes one), otherwise as a normal request. */
-	private fun send(type: String, body: Map<String, Any>, restore: String? = null, preview: JSONObject? = null) {
+	/** Shown at once as "Sending…"; the stored one takes its place. Over the real-time
+	 *  connection when there is a quote (only it takes one), otherwise as a normal request. */
+	private fun send(type: String, body: Map<String, Any>, preview: JSONObject? = null) {
 		val ref = UUID.randomUUID().toString()
 		val quoted = replyingTo
 		cancelReply()
 		Sounds.play(this, "sent")
-		val shown = JSONObject().put("messageId", ref).put("senderId", me).put("type", type)
-			.put("body", preview ?: JSONObject(body)).put("timestamp", System.currentTimeMillis()).put("fgSending", true)
+		val shown = JSONObject().put("messageId", ref).put("senderId", me).put("type", type).put("body", preview ?: JSONObject(body))
+			.put("timestamp", System.currentTimeMillis()).put("fgState", "sending").put("fgBody", JSONObject(body))
+		if (preview != null) shown.put("fgPreview", preview)
 		if (quoted != null) shown.put("replyToMessage", quoted)
 		messages.add(shown)
-		list.adapter?.notifyItemInserted(messages.size - 1)
-		list.scrollToPosition(messages.size - 1)
+		list.adapter?.notifyDataSetChanged()
+		atBottom()
 		val outbound = HashMap<String, Any>(mapOf(
 			"type" to type,
 			"target" to mapOf("type" to "Direct", "targetId" to (profile.toLongOrNull() ?: 0L)),
@@ -292,62 +422,81 @@ class ChatActivity : Screen() {
 			Net.bg {
 				val ok = try { Core.wsSend("chat.v1.message.send", ref, Json.write(outbound)) } catch (e: Throwable) { false }
 				Net.ui {
-					if (!ok) failed(ref, L("Answering a message needs the real-time connection. Try again in a moment."), restore)
-					else Net.main.postDelayed({ if (messages.any { it.str("messageId") == ref }) load() }, 15_000)
+					if (!ok) failed(ref, L("Answering a message needs the real-time connection. Try again in a moment."))
+					// No answer after 15 seconds: look at the conversation before calling it lost.
+					else Net.main.postDelayed({ if (row(ref) >= 0) Net.req("GET", "/v5/chat/conversation/$conversation/message?profile=true") { r -> if (r.error == null) ingest(r.json.objects("messages")); failed(ref, null); list.adapter?.notifyDataSetChanged() } }, 15_000)
 				}
 			}
 			return
 		}
-		sendOutbound(ref, type, body, outbound, restore)
-	}
-
-	private fun sendOutbound(ref: String, type: String, body: Map<String, Any>, outbound: HashMap<String, Any>, restore: String?) {
 		Net.req("POST", "/v4/chat/message/send", outbound) { r ->
-			if (r.error != null) {
-				// 402 on a view-once: Grindr limits them on free accounts since Sep 2026.
-				// Offer the Honduras bypass for this send only (mirrors iOS).
-				if (r.status == 402 && type == "ExpiringImage") { offerHondurasForViewOnce(ref, type, body, outbound, restore); return@req }
-				failed(ref, r.error, restore); return@req
-			}
-			val sent = r.json as? JSONObject
-			val i = messages.indexOfFirst { it.str("messageId") == ref }
-			if (sent != null && sent.str("messageId").isNotEmpty() && i >= 0) {
-				messages[i] = sent
-				list.adapter?.notifyItemChanged(i)
-			} else load()
+			// 402 on a view-once: Grindr limits them on free accounts since Sep 2026.
+			// Offer the Honduras bypass for this send only (mirrors iOS).
+			if (r.status == 402 && type == "ExpiringImage") offerHondurasForViewOnce(ref, outbound) else sent(ref, r)
 		}
 	}
 
-	private fun offerHondurasForViewOnce(ref: String, type: String, body: Map<String, Any>, outbound: HashMap<String, Any>, restore: String?) {
+	private fun row(messageId: String) = messages.indexOfFirst { it.str("messageId") == messageId }
+
+	private fun sent(ref: String, r: Net.Res) {
+		if (r.error != null) { failed(ref, r.error); return }
+		val stored = r.json as? JSONObject
+		if (stored == null || stored.str("messageId").isEmpty()) { load(); return }
+		val i = row(ref); if (i >= 0) messages.removeAt(i)
+		ingest(listOf(stored), false)
+		list.adapter?.notifyDataSetChanged()
+		atBottom()
+	}
+
+	/** Answer to a message sent over the real-time connection. */
+	private fun answered(answer: JSONObject) {
+		val ref = answer.str("ref")
+		val i = row(ref)
+		val status = answer.num("status").toInt()
+		if (status >= 400) { failed(ref, answer.str("payload.message").ifEmpty { "HTTP $status" }); return }
+		val stored = answer.optJSONObject("payload") ?: return
+		if (stored.str("conversationId") != conversation) return
+		if (i >= 0) messages.removeAt(i)
+		ingest(listOf(stored), i < 0)
+		list.adapter?.notifyDataSetChanged()
+		atBottom()
+	}
+
+	private fun offerHondurasForViewOnce(ref: String, outbound: HashMap<String, Any>) {
 		val alreadyOn = Honduras.enabled
 		dialog()
 			.setTitle(L("View-once limited"))
 			.setMessage(if (alreadyOn) L("Grindr returned 402 even with Honduras on. Retry?")
 				else L("Grindr limits view-once photos on free accounts. Turn on \"Unsend for everyone (Honduras)\" for this send and retry? It violates Grindr's Terms of Service; the switch warns about it in Me → Privacy."))
-			.setNegativeButton(L("Cancel")) { _, _ -> failed(ref, L("View-once refused by Grindr (free limit)."), restore) }
+			.setNegativeButton(L("Cancel")) { _, _ -> failed(ref, L("View-once refused by Grindr (free limit).")) }
+			.setOnCancelListener { failed(ref, L("View-once refused by Grindr (free limit).")) }
 			.setPositiveButton(if (alreadyOn) L("Retry") else L("Turn on and retry")) { _, _ ->
 				if (!alreadyOn) Honduras.enabled = true
 				// Re-send wrapped: refresh(Honduras) → send → refresh(nil). Reuse the same ref/row.
-				Honduras.wrap({ done ->
-					Net.req("POST", "/v4/chat/message/send", outbound) { r ->
-						if (r.error != null) failed(ref, r.error, restore)
-						else {
-							val sent = r.json as? JSONObject
-							val i = messages.indexOfFirst { it.str("messageId") == ref }
-							if (sent != null && sent.str("messageId").isNotEmpty() && i >= 0) { messages[i] = sent; list.adapter?.notifyItemChanged(i) } else load()
-						}
-						done()
-					}
-				}, then = {})
+				Honduras.wrap({ done -> Net.req("POST", "/v4/chat/message/send", outbound) { r -> sent(ref, r); done() } }, then = {})
 			}
 			.show()
 	}
 
-	private fun failed(ref: String, why: String, restore: String?) {
-		val i = messages.indexOfFirst { it.str("messageId") == ref }
-		if (i >= 0) { messages.removeAt(i); list.adapter?.notifyItemRemoved(i) }
-		toast(why)
-		if (restore != null && input.text.isEmpty()) input.setText(restore)
+	/** Not sent: the message stays, with the way to send it again. */
+	private fun failed(ref: String, why: String?) {
+		val m = messages.getOrNull(row(ref)) ?: return
+		m.put("fgState", "failed")
+		if (!why.isNullOrEmpty()) m.put("fgWhy", why)
+		list.adapter?.notifyDataSetChanged()
+	}
+
+	private fun retry(m: JSONObject) {
+		fun drop() { messages.remove(m); list.adapter?.notifyDataSetChanged() }
+		dialog().setTitle(L("Not sent")).setMessage(m.optString("fgWhy").ifEmpty { null })
+			.setPositiveButton(L("Send again")) { _, _ ->
+				drop()
+				replyingTo = m.optJSONObject("replyToMessage")
+				val body = m.optJSONObject("fgBody") ?: JSONObject()
+				send(m.str("type"), body.keys().asSequence().associateWith { body.get(it) }, m.optJSONObject("fgPreview"))
+			}
+			.setNeutralButton(L("Delete")) { _, _ -> drop() }
+			.setNegativeButton(L("Cancel"), null).show()
 	}
 
 	// MARK: Photos
@@ -394,17 +543,17 @@ class ChatActivity : Screen() {
 
 	/** One after the other: a JPEG at most 1600 px, uploaded, then sent (normal or view-once). */
 	private fun uploadNext(uris: List<Uri>, i: Int, viewOnce: Boolean) {
-		if (i >= uris.size) return
-		toast(if (uris.size > 1) "${i + 1} / ${uris.size}" else L("Sending…"))
+		if (i >= uris.size) { busy(null); return }
+		busy(if (uris.size > 1) L("Sending…") + " ${i + 1} / ${uris.size}" else L("Sending…"))
 		Net.bg {
-			val jpeg = try { jpegOf(uris[i]) } catch (e: Throwable) { null }
+			val jpeg = try { jpegBytes(uris[i]) } catch (e: Throwable) { null }
 			val raw = if (jpeg == null) "" else try {
 				Core.upload("POST", "/v5/chat/media/upload?takenOnGrindr=false", "image/jpeg", jpeg, true)
 			} catch (e: Throwable) { "" }
 			val r = Net.finish(raw)
 			val mediaId = r.json.num("mediaId").toLong()
 			Net.ui {
-				if (r.error != null || mediaId == 0L) toast(L("Upload failed") + (r.error?.let { " ($it)" } ?: ""))
+				if (r.error != null || mediaId == 0L) { busy(null); alert(L("Upload failed"), r.error); return@ui }
 				else if (viewOnce) send("ExpiringImage", mapOf("mediaId" to mediaId, "expiring" to true))
 				else send("Image", mapOf("mediaId" to mediaId), preview = JSONObject().put("mediaId", mediaId).put("url", r.json.str("url")))
 				uploadNext(uris, i + 1, viewOnce)
@@ -412,56 +561,86 @@ class ChatActivity : Screen() {
 		}
 	}
 
-	private fun jpegOf(uri: Uri): ByteArray? {
-		val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-		contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-		var sample = 1
-		while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 1600) sample *= 2
-		val bmp = contentResolver.openInputStream(uri)?.use {
-			BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-		} ?: return null
-		val scale = minOf(1f, 1600f / maxOf(bmp.width, bmp.height))
-		val sized = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp
-		val out = ByteArrayOutputStream()
-		sized.compress(Bitmap.CompressFormat.JPEG, 85, out)
-		return out.toByteArray()
+	// MARK: What a message says
+
+	private fun isAlbum(type: String) = (type.startsWith("Album") || type.startsWith("ExpiringAlbum")) && !type.startsWith("AlbumContent")
+	private fun unsent(m: JSONObject) = m.flag("unsent") || m.str("type") == "Retract"
+
+	/** Lists never carry the address of a view-once photo; "viewed" and "viewsRemaining"
+	 *  say whether it can still be asked for. */
+	private fun canOpen(m: JSONObject) = !m.flag("body.viewed") && (m.at("body.viewsRemaining") !is Number || m.num("body.viewsRemaining") > 0)
+
+	private fun summary(m: JSONObject): String {
+		val type = m.str("type")
+		return when {
+			unsent(m) -> L("Message unsent")
+			type == "Text" -> m.str("body.text")
+			type == "ExpiringImage" -> when {
+				openedOnce.containsKey(m.str("messageId")) -> L("📷 View-once photo — tap to view again")
+				m.str("senderId") == me || canOpen(m) -> L("📷 View-once photo — tap to view")
+				else -> L("📷 View-once photo (opened)")
+			}
+			type == "AlbumContentReply" -> "🗂 " + m.str("body.albumContentReply")
+			type == "AlbumContentReaction" -> L("🔥 Reacted to an album photo")
+			isAlbum(type) -> if (m.has("body.isViewable") && !m.flag("body.isViewable")) L("🗂 Album (no longer shared)") else L("🗂 Album — tap to open")
+			type == "Location" -> L("📍 Location — tap to open in Maps")
+			type == "Audio" -> L("🎤 Voice message — tap to play")
+			type == "Video" || type == "NonExpiringVideo" -> L("🎬 Video — tap to play")
+			type == "Giphy" -> "GIF"
+			type == "Image" -> L("📷 Photo")
+			type == "ProfilePhotoReply" -> m.str("body.photoContentReply")
+			type == "RightNowRequest" -> L("💦 Right Now request")
+			type == "VideoCall" -> { val s = m.num("body.videoCallDuration").toInt(); L("📹 Video call") + if (s > 0) " · %d:%02d".format(s / 60, s % 60) else "" }
+			type == "StoryReply" -> L("Replied to a story:") + " " + m.str("body.text")
+			else -> MessagesTab.typeLabel(type)
+		}
 	}
 
-	// MARK: Replies
+	private fun textOf(m: JSONObject) = translations[m.str("messageId")]?.let { "${summary(m)}\n\n🌐 $it" } ?: summary(m)
 
-	/** Picture URL for a bubble, matching the iPhone app's mediaURLForMessage. */
+	/** Picture URL for a bubble (imageFor: on the iPhone). */
 	private fun mediaUrl(m: JSONObject): String {
-		if (m.optBoolean("unsent")) return ""
-		return when (m.str("type")) {
-			"Image" -> m.str("body.url")
-			"Giphy" -> m.str("body.stillPath").ifEmpty { m.str("body.urlPath") }
-			"Gaymoji" -> {
-				val hash = m.str("body.imageHash")
-				val gid = if (hash.startsWith("gaymoji/")) hash.substring(8) else hash
-				if (gid.isEmpty()) "" else "https://cdns.grindr.com/grindr/chat/gaymoji/$gid"
-			}
+		if (unsent(m)) return ""
+		val type = m.str("type")
+		return when {
+			type == "Image" -> m.str("body.url")
+			type == "Giphy" -> m.str("body.stillPath").ifEmpty { m.str("body.urlPath") }
+			type == "Gaymoji" -> m.str("body.imageHash").removePrefix("gaymoji/").let { if (it.isEmpty()) "" else "https://cdns.grindr.com/grindr/chat/gaymoji/" + Uri.encode(it, "/") }
+			type == "ProfilePhotoReply" -> m.str("body.imageHash").let { if (it.isEmpty()) "" else Img.thumb(it) }
+			isAlbum(type) -> m.str("body.coverUrl")
 			else -> ""
 		}
 	}
 
-	private fun summary(m: JSONObject): String = when (m.str("type")) {
-		"Text" -> m.str("body.text")
-		"ProfilePhotoReply" -> m.str("body.photoContentReply")
-		"AlbumContentReply" -> "🗂 " + m.str("body.albumContentReply")
-		else -> MessagesTab.typeLabel(m.str("type"))
+	private val dayFormat = java.text.SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(java.util.Locale.forLanguageTag(Strings.code), "dMMMyyyy"), java.util.Locale.forLanguageTag(Strings.code))
+
+	/** The date above the first message of a day: today, yesterday, or the day itself. */
+	private fun dayAt(i: Int): String? {
+		val t = messages[i].num("timestamp").toLong()
+		fun key(ms: Long) = java.util.Calendar.getInstance().apply { timeInMillis = ms }.let { it.get(java.util.Calendar.YEAR) * 1000 + it.get(java.util.Calendar.DAY_OF_YEAR) }
+		if (i > 0 && key(messages[i - 1].num("timestamp").toLong()) == key(t)) return null
+		val now = System.currentTimeMillis()
+		return when (key(t)) { key(now) -> L("Today"); key(now - 86400000L) -> L("Yesterday"); else -> dayFormat.format(java.util.Date(t)) }
 	}
 
 	private fun quoteOf(m: JSONObject): String? {
 		val q = m.optJSONObject("replyToMessage") ?: return null
-		val who = if (q.str("senderId") == me) L("You") else name.ifEmpty { L("Chat") }
-		return "$who : ${summary(q)}"
+		if (unsent(m)) return null
+		return (if (q.str("senderId") == me) L("You") else idle()) + " : " + summary(q)
 	}
 
+	/** "Read" goes under my newest message only. */
+	private fun showsRead(i: Int): Boolean {
+		val m = messages[i]
+		return i == messages.size - 1 && lastRead > 0 && m.str("senderId") == me && !unsent(m) && state(m) == null && m.num("timestamp") <= lastRead
+	}
+
+	// MARK: Replies and menu
+
 	private fun reply(m: JSONObject) {
-		if (m.optBoolean("fgSending") || m.str("type") == "Retract") return
+		if (state(m) != null || unsent(m)) return
 		replyingTo = m
-		val who = if (m.str("senderId") == me) L("You") else name.ifEmpty { L("Chat") }
-		replyLabel.text = "↩︎ $who : ${summary(m)}"
+		replyLabel.text = "↩︎ " + (if (m.str("senderId") == me) L("You") else idle()) + " : " + summary(m).replace('\n', ' ')
 		replyBar.visibility = View.VISIBLE
 		input.requestFocus()
 		(getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showSoftInput(input, 0)
@@ -484,87 +663,62 @@ class ChatActivity : Screen() {
 		}, 450)
 	}
 
+	/** 🔥 on a received message that has no reaction yet (also with two quick taps). */
+	private fun react(m: JSONObject) {
+		if (state(m) != null || unsent(m) || m.str("senderId") == me || m.values("reactions").isNotEmpty()) return
+		Net.req("POST", "/v4/chat/message/reaction", mapOf("conversationId" to conversation, "messageId" to m.str("messageId"), "reactionType" to 1)) { load(true) }
+	}
+
 	private fun menu(m: JSONObject) {
+		if (state(m) == "failed") { retry(m); return }
+		if (state(m) != null) return
 		val items = ArrayList<Pair<String, () -> Unit>>()
-		if (!m.optBoolean("fgSending") && m.str("type") != "Retract") items.add(L("Reply") to { reply(m) })
-		// React (🔥) on a received message that has no reaction yet — same as iOS.
-		val hasReaction = (m.opt("reactions") as? JSONArray)?.length() ?: 0 > 0
-		if (m.str("senderId") != me && !m.optBoolean("fgSending") && m.str("type") != "Retract" && !hasReaction) items.add(L("🔥 React") to {
-			val mid0 = m.str("messageId")
-			if (mid0.isNotEmpty()) Net.req("POST", "/v4/chat/message/reaction",
-				mapOf("conversationId" to conversation, "messageId" to mid0, "reactionType" to 1)) { r ->
-				if (r.error != null) toast(L("Failed") + " (${r.error})") else load()
-			}
-		})
-		if (m.str("type") == "Text") {
-			items.add(L("Copy") to {
-				(getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("", m.str("body.text")))
-			})
-			items.add(L("Save as a phrase") to { Phrases.add(m.str("body.text")); toast(L("Saved")) })
-			val mid1 = m.str("messageId")
-			if (mid1.isNotEmpty() && !m.optBoolean("fgSending")) items.add(L("Translate") to {
-				val lang = Strings.code.substringBefore("-")
-				Net.req("POST", "/v5/chat/translate", mapOf("conversationId" to conversation, "messageId" to mid1, "targetLanguageCode" to lang)) { r ->
-					val text = (r.json as? JSONObject)?.optString("translatedText").orEmpty()
-					if (text.isEmpty()) {
-						dialog().setTitle(L("Translation unavailable")).setMessage(
-							if (r.status == 402 || r.status == 403) L("Grindr keeps translation for its subscribers.") else (r.error ?: "")
-						).setPositiveButton(L("OK"), null).show()
-					} else {
-						translations[mid1] = text
-						list.adapter?.notifyDataSetChanged()
-					}
+		val mid = m.str("messageId")
+		val mine = m.str("senderId") == me
+		val body = mapOf("conversationId" to conversation, "messageId" to mid)
+		if (!unsent(m)) items.add(L("Reply") to { reply(m) })
+		if (m.str("type") == "Text" && !unsent(m)) {
+			items.add(L("Copy") to { (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("", m.str("body.text"))) })
+			items.add(L("Add to saved phrases") to { Phrases.add(m.str("body.text")) })
+			if (!mine && !translations.containsKey(mid)) items.add(L("Translate") to {
+				Net.req("POST", "/v5/chat/translate", body + ("targetLanguageCode" to Strings.code.substringBefore("-"))) { r ->
+					val text = r.json.str("translatedText")
+					if (r.error != null || text.isEmpty()) alert(L("Translation unavailable"), if (r.status == 402 || r.status == 403) L("Grindr keeps translation for its subscribers.") else r.error)
+					else { translations[mid] = text; list.adapter?.notifyDataSetChanged() }
 				}
 			})
 		}
-		if (m.str("type") == "Image" && m.str("body.url").isNotEmpty()) items.add(L("Save the photo") to {
+		if (m.str("type") == "Image" && m.str("body.url").isNotEmpty() && !unsent(m)) items.add(L("Save the photo") to {
 			if (Media.canSave(this)) Net.bg { val ok = Media.bytes(m.str("body.url"))?.let { Media.save(this, it, false) } == true; Net.ui { toast(if (ok) L("Saved to Photos") else L("Could not save")) } }
 		})
-		if (m.str("type") == "Audio" && !m.optBoolean("unsent") && m.str("body.url").isNotEmpty()) items.add(L("Save the voice message") to {
-			if (Media.canSave(this)) {
-				val who = if (m.str("senderId") == me) L("Me") else name.ifEmpty { L("Someone") }
+		if (m.str("type") == "Audio" && !unsent(m)) items.add(L("Save the voice message") to {
+			if (Media.canSave(this)) voiceOf(m) { f ->
+				val who = if (mine) L("Me") else name.ifEmpty { L("Someone") }
 				val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH.mm", java.util.Locale.US).format(java.util.Date(m.num("timestamp").toLong()))
-				val labelName = L("Voice message") + " " + who + " " + stamp
-				Net.bg {
-					val ok = Media.bytes(m.str("body.url"), true)?.let { Media.saveAudio(this, it, labelName) } == true
-					Net.ui { toast(if (ok) L("Saved") else L("Not saved")) }
-				}
+				Net.bg { val ok = Media.saveAudio(this, f.readBytes(), L("Voice message") + " " + who + " " + stamp); Net.ui { toast(if (ok) L("Saved") else L("Not saved")) } }
 			}
 		})
-		val mid = m.str("messageId")
-		if (mid.isNotEmpty() && !m.optBoolean("fgSending")) {
-			val body = mapOf("conversationId" to conversation, "messageId" to mid)
-			if (m.str("senderId") == me && !m.optBoolean("unsent") && m.str("type") != "Retract") items.add(L("Unsend for everyone") to {
-				// Confirmation (mirrors Open Grind), sent once the user confirms.
-				dialog()
-					.setTitle(L("Unsend for everyone?"))
-					.setMessage(L("The message is removed from the other person's conversation too. This can't be undone."))
-					.setNegativeButton(L("Cancel"), null)
-					.setPositiveButton(L("Unsend")) { _, _ ->
-						// With Honduras on: refresh(Honduras) → unsend → refresh(nil).
-						// With it off: unsend straight, and 402 falls back as before.
-						Honduras.wrap({ done ->
-							Net.req("POST", "/v4/chat/message/unsend", body) { r ->
-								when {
-									r.status == 402 -> dialog().setTitle(L("Unsend for everyone")).setMessage(L("Grindr keeps this for its subscribers. You can still delete the message for yourself, or turn on \"Unsend for everyone (Honduras)\" in Me → Privacy.")).setPositiveButton(L("OK"), null).show()
-									r.error != null -> toast(L("Failed") + " (${r.error})")
-								}
-								done()
-							}
-						}, then = { load() })
+		if (!mine && !unsent(m) && m.values("reactions").isEmpty()) items.add(L("🔥 React") to { react(m) })
+		if (mine && !unsent(m)) items.add(L("Unsend for everyone") to {
+			// Confirmation (mirrors Open Grind), sent once the user confirms. With Honduras on:
+			// refresh(Honduras) → unsend → refresh(nil). With it off: unsend straight, 402 falls back.
+			confirm(L("Unsend for everyone?"), L("Unsend"), L("The message is removed from the other person's conversation too. This can't be undone.")) {
+				Honduras.wrap({ done ->
+					Net.req("POST", "/v4/chat/message/unsend", body) { r ->
+						if (r.status == 402) alert(L("Unsend for everyone"), L("Grindr keeps this for its subscribers. You can still delete the message for yourself, or turn on \"Unsend for everyone (Honduras)\" in Me → Privacy."))
+						else if (r.error != null) alert(L("Failed"), r.error)
+						done()
 					}
-					.show()
-			})
-			items.add(L("Delete for me") to {
-				Net.req("POST", "/v4/chat/message/delete", body) { r ->
-					if (r.error != null) { toast(L("Failed") + " (${r.error})"); return@req }
-					val i = messages.indexOfFirst { it.str("messageId") == mid }
-					if (i >= 0) { messages.removeAt(i); list.adapter?.notifyDataSetChanged() }
-				}
-			})
-		}
-		if (profile.isNotEmpty()) items.add(L("Report") to { Actions.report(this, profile, name, true) })
-		if (items.isEmpty()) return
+				}, then = { load(true) })
+			}
+		})
+		items.add(L("Delete for me") to {
+			Net.req("POST", "/v4/chat/message/delete", body) { r ->
+				if (r.error != null) { alert(L("Failed"), r.error); return@req }
+				messages.removeAll { it.str("messageId") == mid }
+				list.adapter?.notifyDataSetChanged()
+			}
+		})
 		dialog().setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
 	}
 
@@ -578,7 +732,7 @@ class ChatActivity : Screen() {
 		override fun getSwipeEscapeVelocity(defaultValue: Float) = Float.MAX_VALUE
 		override fun getSwipeDirs(rv: RecyclerView, h: RecyclerView.ViewHolder): Int {
 			val m = messages.getOrNull(h.adapterPosition) ?: return 0
-			return if (m.optBoolean("fgSending") || m.str("type") == "Retract") 0 else ItemTouchHelper.RIGHT
+			return if (state(m) != null || unsent(m)) 0 else ItemTouchHelper.RIGHT
 		}
 
 		override fun onChildDraw(c: Canvas, rv: RecyclerView, h: RecyclerView.ViewHolder, dX: Float, dY: Float, state: Int, active: Boolean) {
@@ -606,161 +760,261 @@ class ChatActivity : Screen() {
 
 	// MARK: List
 
-	private class Bubble(ctx: Context) : RecyclerView.ViewHolder(FrameLayout(ctx)) {
+	/** Date, bubble (quote, picture, text, voice), then time and state under it. */
+	private class Bubble(ctx: Context) : RecyclerView.ViewHolder(LinearLayout(ctx)) {
+		val row = itemView as LinearLayout
+		val day = ctx.label("", 12f, T.muted).apply { gravity = Gravity.CENTER; typeface = RowCell.MEDIUM; setPadding(0, ctx.dp(8), 0, ctx.dp(4)) }
 		val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-		val quote = ctx.label("", 13f, T.muted).apply { maxLines = 2 }
+		val quoteRow = LinearLayout(ctx).apply { setPadding(ctx.dp(12), ctx.dp(10), ctx.dp(12), 0) }
+		val quoteBar = View(ctx)
+		val quote = ctx.label("", 13f, T.muted).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(ctx.dp(7), 0, 0, 0) }
 		val photo = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-		val text = ctx.label("", 16f, T.text)
-		val time = ctx.label("", 11f, T.muted)
+		val text = ctx.label("", 16f, T.text).justified().apply { setPadding(ctx.dp(12), ctx.dp(9), ctx.dp(12), ctx.dp(10)) }
+		val voice = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(ctx.dp(8), 0, ctx.dp(10), 0) }
+		val play = ImageView(ctx).apply { setPadding(ctx.dp(5), ctx.dp(5), ctx.dp(5), ctx.dp(5)) }
+		val bar = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply { max = 1000 }
+		val length = ctx.label("", 12f, T.text).apply { gravity = Gravity.END }
+		val time = ctx.label("", 10f, T.muted)
 
 		init {
-			val frame = itemView as FrameLayout
-			frame.layoutParams = RecyclerView.LayoutParams(MATCH, WRAP)
-			frame.setPadding(ctx.dp(10), ctx.dp(3), ctx.dp(10), ctx.dp(3))
-			box.setPadding(ctx.dp(12), ctx.dp(8), ctx.dp(12), ctx.dp(6))
-			quote.setPadding(ctx.dp(8), 0, 0, ctx.dp(4))
-			box.addView(quote)
-			box.addView(photo, LinearLayout.LayoutParams(ctx.dp(200), ctx.dp(200)).apply { bottomMargin = ctx.dp(4) })
+			row.orientation = LinearLayout.VERTICAL
+			row.layoutParams = RecyclerView.LayoutParams(MATCH, WRAP)
+			row.setPadding(ctx.dp(10), ctx.dp(4), ctx.dp(10), 0)
+			row.addView(day, LinearLayout.LayoutParams(MATCH, WRAP))
+			quoteRow.addView(quoteBar, LinearLayout.LayoutParams(ctx.dp(3), MATCH))
+			quoteRow.addView(quote)
+			box.addView(quoteRow)
+			box.addView(photo, LinearLayout.LayoutParams(ctx.dp(200), ctx.dp(200)))
 			box.addView(text)
-			box.addView(time)
-			frame.addView(box, FrameLayout.LayoutParams(WRAP, WRAP))
+			voice.addView(play, LinearLayout.LayoutParams(ctx.dp(30), ctx.dp(30)))
+			voice.addView(bar, LinearLayout.LayoutParams(0, ctx.dp(16), 1f).apply { leftMargin = ctx.dp(8); rightMargin = ctx.dp(6) })
+			voice.addView(length, LinearLayout.LayoutParams(ctx.dp(42), WRAP))
+			box.addView(voice, LinearLayout.LayoutParams(ctx.dp(220), ctx.dp(46)))
+			row.addView(box, LinearLayout.LayoutParams(WRAP, WRAP))
+			row.addView(time, LinearLayout.LayoutParams(WRAP, WRAP).apply { setMargins(ctx.dp(4), ctx.dp(4), ctx.dp(4), ctx.dp(4)) })
 		}
 	}
 
 	private inner class Adapter : RecyclerView.Adapter<Bubble>() {
 		override fun getItemCount() = messages.size
-		override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Bubble(parent.context)
+		override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Bubble {
+			val b = Bubble(parent.context)
+			// One tap opens, two quick taps react, a long press shows the menu.
+			val taps = GestureDetector(this@ChatActivity, object : GestureDetector.SimpleOnGestureListener() {
+				private fun m() = messages.getOrNull(b.adapterPosition)
+				override fun onDown(e: MotionEvent) = true
+				override fun onSingleTapConfirmed(e: MotionEvent): Boolean { m()?.let { tapped(it) }; return true }
+				override fun onDoubleTap(e: MotionEvent): Boolean { m()?.let { react(it) }; return true }
+				override fun onLongPress(e: MotionEvent) { b.box.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); m()?.let { menu(it) } }
+			})
+			@Suppress("ClickableViewAccessibility")
+			b.box.setOnTouchListener { _, e -> taps.onTouchEvent(e) }
+			b.box.clipToOutline = true
+			return b
+		}
+
 		override fun onBindViewHolder(b: Bubble, position: Int) {
 			val m = messages[position]
 			val mine = m.str("senderId") == me
 			val type = m.str("type")
-			val lp = b.box.layoutParams as FrameLayout.LayoutParams
-			lp.gravity = if (mine) Gravity.END else Gravity.START
-			b.box.layoutParams = lp
-			b.box.background = rounded(if (mine) T.accent else T.received, dp(16).toFloat())
-			b.box.alpha = if (m.optBoolean("fgSending")) 0.6f else 1f
-			val textColor = if (mine) T.accentText else T.receivedText
-			b.text.setTextColor(textColor)
-			b.time.setTextColor(if (mine) (T.accentText and 0x00FFFFFF) or 0xAA000000.toInt() else T.muted)
-			b.text.maxWidth = (resources.displayMetrics.widthPixels * 0.72).toInt()
+			val gone = unsent(m)
+			val state = state(m)
+			val day = dayAt(position)
+			b.day.text = day.orEmpty()
+			b.day.visibility = if (day == null) View.GONE else View.VISIBLE
+			val side = if (mine) Gravity.END else Gravity.START
+			(b.box.layoutParams as LinearLayout.LayoutParams).gravity = side
+			(b.time.layoutParams as LinearLayout.LayoutParams).gravity = side
+			val fill = if (mine) T.accent else T.received
+			val ink = if (mine) T.accentText else T.receivedText
+			fun faded(alpha: Int) = (ink and 0x00FFFFFF) or (alpha shl 24)
+			b.box.background = rounded(fill, dp(16).toFloat())
+			b.box.alpha = if (state != null) 0.6f else 1f
+			val inner = (resources.displayMetrics.widthPixels * 0.72).toInt()
+
 			val quote = quoteOf(m)
-			b.quote.visibility = if (quote == null) View.GONE else View.VISIBLE
+			b.quoteRow.visibility = if (quote == null) View.GONE else View.VISIBLE
 			if (quote != null) {
-				b.quote.text = "▍$quote"
-				b.quote.setTextColor((textColor and 0x00FFFFFF) or 0xB3000000.toInt())
-				b.quote.maxWidth = b.text.maxWidth
+				b.quote.text = quote
+				b.quote.setTextColor(faded(0xB3))
+				b.quote.maxWidth = inner - dp(27)
+				b.quoteBar.background = rounded(faded(0x80), dp(2).toFloat())
 				val qid = m.optJSONObject("replyToMessage")?.str("messageId").orEmpty()
-				b.quote.setOnClickListener { jumpTo(qid) }
+				b.quoteRow.setOnClickListener { jumpTo(qid) }
 			}
 			val url = mediaUrl(m)
-			val isPhoto = url.isNotEmpty() && (type == "Image" || type == "Giphy" || type == "Gaymoji")
-			b.photo.visibility = if (isPhoto) View.VISIBLE else View.GONE
-			if (isPhoto) {
-				b.photo.clipRounded(dp(10).toFloat(), T.surface)
+			b.photo.visibility = if (url.isEmpty()) View.GONE else View.VISIBLE
+			if (url.isNotEmpty()) {
+				b.photo.setBackgroundColor(if (type == "Gaymoji") 0 else T.surface2)
 				Img.load(b.photo, url, null, dp(240))
 			}
-			val translated = translations[m.str("messageId")]
-			b.text.text = when {
-				type == "Text" && translated != null -> m.str("body.text") + "\n\n" + translated + "  🌐"
-				type == "Text" -> m.str("body.text")
-				isPhoto -> ""
-				else -> summary(m)
+			val audio = type == "Audio" && !gone
+			b.voice.visibility = if (audio) View.VISIBLE else View.GONE
+			if (audio) {
+				val tint = android.content.res.ColorStateList.valueOf(ink)
+				b.bar.progressTintList = tint
+				b.bar.progressBackgroundTintList = android.content.res.ColorStateList.valueOf(faded(0xA0))
+				b.length.setTextColor(ink)
+				showVoice(m, b, ink)
 			}
-			b.text.visibility = if (b.text.text.isEmpty()) View.GONE else View.VISIBLE
-			val reacted = ((m.opt("reactions") as? JSONArray)?.length() ?: 0) > 0
-			b.time.text = (if (m.optBoolean("fgSending")) L("Sending…") else People.ago(m.num("timestamp"))) + (if (reacted) "  🔥" else "")
-			b.box.setOnLongClickListener { menu(m); true }
-			b.box.setOnClickListener { tapped(m) }
-			if (type == "Audio") b.text.text = (if (playing == m.str("messageId")) "⏸ " else "▶ ") + L("Voice message")
+			// A picture speaks for itself, except an album and an answer to a profile photo.
+			val withText = !audio && (url.isEmpty() || type == "ProfilePhotoReply" || isAlbum(type))
+			b.text.visibility = if (withText) View.VISIBLE else View.GONE
+			if (withText) {
+				b.text.maxWidth = if (url.isEmpty()) inner else dp(200)
+				b.text.text = textOf(m)
+				b.text.setTextColor(if (gone) (if (mine) faded(0x99) else T.muted) else ink)
+			}
+
+			val line = Rich(this@ChatActivity)
+			line.text(when (state) { "sending" -> L("Sending…"); "failed" -> "⚠️ " + L("Not sent, tap to try again"); else -> People.ago(m.num("timestamp")) })
+			if (m.values("reactions").isNotEmpty()) line.text("  🔥")
+			if (showsRead(position)) line.text("  ").icon("checks", T.read).text(" " + L("Read"), T.read)
+			b.time.text = line.done()
 		}
 	}
 
 	// MARK: Opening what was sent
 
-	private var player: android.media.MediaPlayer? = null
-	private var playing = ""
-
-	override fun onStop() {
-		super.onStop()
-		player?.release(); player = null; playing = ""
-		recorder?.let { try { it.stop() } catch (e: Exception) {}; it.release() }; recorder = null
-	}
-
 	private fun tapped(m: JSONObject) {
-		if (m.optBoolean("fgSending")) return
+		if (state(m) == "failed") { retry(m); return }
+		if (state(m) != null || unsent(m)) return
 		val mine = m.str("senderId") == me
-		when (val type = m.str("type")) {
-			"Image" -> openPhotos(m.str("messageId"))
-			"ExpiringImage" -> openOnce(m)   // own view-once photos reopen too, like Grindr's own app
-			"Location" -> {
-				val lat = m.num("body.lat"); val lon = m.num("body.lon")
-				if (lat != 0.0 || lon != 0.0) Maps.open(this, lat, lon, name)
-			}
-			"Audio" -> toggleVoice(m)
-			"Video", "NonExpiringVideo" -> m.str("body.url").takeIf { it.isNotEmpty() }?.let {
-				startActivity(Intent(this, VideoActivity::class.java).putExtra("url", it).putExtra("save", true))
-			}
-			else -> if ((type.startsWith("Album") || type.startsWith("ExpiringAlbum")) && !type.startsWith("AlbumContent")) {
-				val albumId = m.str("body.albumId")
-				if (albumId.isNotEmpty()) startActivity(Intent(this, AlbumActivity::class.java).putExtra("id", albumId).putExtra("mine", mine)
-					.putExtra("title", if (mine) L("Album") else name).putExtra("owner", if (mine) "" else profile))
+		val type = m.str("type")
+		when {
+			type == "Image" -> openPhoto(m)
+			type == "ExpiringImage" -> openOnce(m)
+			type == "Location" -> if (m.has("body.lat") && m.has("body.lon")) Maps.open(this, m.num("body.lat"), m.num("body.lon"), name)
+			type == "Audio" -> toggleVoice(m)
+			type == "Video" || type == "NonExpiringVideo" -> openVideo(m)
+			isAlbum(type) -> m.str("body.albumId").takeIf { it.isNotEmpty() }?.let {
+				startActivity(Intent(this, AlbumActivity::class.java).putExtra("id", it).putExtra("mine", mine).putExtra("title", if (mine) L("Album") else idle()).putExtra("owner", if (mine) "" else profile))
 			}
 		}
 	}
 
-	/** Every ordinary photo of the conversation, swiped from one to the next; saving allowed. */
-	private fun openPhotos(from: String?) {
-		val photos = messages.filter { it.str("type") == "Image" && it.str("body.url").isNotEmpty() }
-		if (photos.isEmpty()) { toast(L("No photos in this conversation yet.")); return }
-		val index = if (from == null) photos.size - 1 else photos.indexOfFirst { it.str("messageId") == from }.coerceAtLeast(0)
+	/** The ordinary photos sent by the same person, swiped from one to the next; saving allowed. */
+	private fun openPhoto(m: JSONObject) {
+		val sender = m.str("senderId")
+		val photos = messages.filter { state(it) == null && !unsent(it) && it.str("type") == "Image" && it.str("senderId") == sender && it.str("body.url").isNotEmpty() }
+		if (photos.isEmpty()) return
 		startActivity(Intent(this, PhotoViewerActivity::class.java).putStringArrayListExtra("urls", ArrayList(photos.map { it.str("body.url") }))
-			.putExtra("index", index).putExtra("save", true))
+			.putExtra("index", photos.indexOf(m).coerceAtLeast(0)).putExtra("save", true))
 	}
 
-	// Own view-once photos stay re-viewable (no server-side view count for the
-	// sender), same as Grindr's official app and the iOS client. The address is
-	// kept so re-tapping shows it again — Img caches the bytes by URL, so no
-	// re-fetch is needed even if the one-shot address has since expired.
+	// The address is asked once, at the first opening; the picture (kept by Img) can then be
+	// seen again until this conversation is closed. My own always open.
 	private val openedOnce = HashMap<String, String>()
 
 	private fun showOnce(url: String) {
 		startActivity(Intent(this, PhotoViewerActivity::class.java).putStringArrayListExtra("urls", arrayListOf(url)).putExtra("save", false).putExtra("secure", true))
 	}
 
-	/** A view-once photo: its single-use address asked for, shown once, never saved. */
 	private fun openOnce(m: JSONObject) {
 		val mid = m.str("messageId")
 		openedOnce[mid]?.let { showOnce(it); return }
-		toast(L("Loading…"))
+		if (busy != null || (m.str("senderId") != me && !canOpen(m))) return
+		busy(L("Loading…"))
 		Net.req("GET", "/v4/chat/conversation/$conversation/message/$mid") { r ->
 			val url = r.json.str("message.body.url").ifEmpty { r.json.str("body.url") }
-			if (r.error != null || url.isEmpty()) { toast(r.error ?: L("It was already opened.")); return@req }
-			if (m.str("senderId") == me) openedOnce[mid] = url
-			showOnce(url)
+			if (r.error != null || url.isEmpty()) { busy(null); alert(L("Could not load the photo"), r.error ?: L("It was already opened.")); return@req }
+			Net.bg {
+				val got = Img.fetch(url)
+				Net.ui {
+					busy(null)
+					if (got == null) { alert(L("Could not load the photo")); return@ui }
+					openedOnce[mid] = url
+					list.adapter?.notifyDataSetChanged()
+					showOnce(url)
+				}
+			}
 		}
+	}
+
+	/** Received videos can have no address in the list; one with a number of views is never saved. */
+	private fun openVideo(m: JSONObject) {
+		fun play(url: String, save: Boolean) = startActivity(Intent(this, VideoActivity::class.java).putExtra("url", url).putExtra("save", save))
+		m.str("body.url").takeIf { it.isNotEmpty() }?.let { play(it, true); return }
+		if (m.str("senderId") == me) return
+		if (m.at("body.viewsRemaining") is Number && m.num("body.viewsRemaining") <= 0) { alert(L("No views left for this video")); return }
+		busy(L("Loading…"))
+		Net.req("GET", "/v4/chat/conversation/$conversation/message/${m.str("messageId")}") { r ->
+			busy(null)
+			val url = r.json.str("message.body.url")
+			if (url.isEmpty()) alert(L("Could not load the video"), r.error) else play(url, m.at("body.maxViews") !is Number)
+		}
+	}
+
+	// MARK: Voice messages
+
+	private var player: android.media.MediaPlayer? = null
+	private var playing = ""
+	private val voices = HashMap<String, java.io.File>()
+	private val tick = object : Runnable {
+		override fun run() { val i = row(playing); if (i < 0 || player == null) return; refreshVoice(i); Net.main.postDelayed(this, 200) }
+	}
+
+	private fun refreshVoice(i: Int) { (list.findViewHolderForAdapterPosition(i) as? Bubble)?.let { showVoice(messages[i], it, if (messages[i].str("senderId") == me) T.accentText else T.receivedText) } }
+
+	private fun showVoice(m: JSONObject, b: Bubble, ink: Int) {
+		val p = if (playing == m.str("messageId")) player else null
+		val total = p?.duration?.takeIf { it > 0 }?.toDouble() ?: m.num("body.length")
+		val at = p?.currentPosition?.toDouble() ?: 0.0
+		b.play.setImageDrawable(icon(if (p?.isPlaying == true) "pause" else "play", ink))
+		b.bar.progress = if (total > 0) (at / total * 1000).toInt() else 0
+		val s = Math.round((if (at > 0) at else total) / 1000).toInt()
+		b.length.text = if (s > 0 || p != null) "%d:%02d".format(s / 60, s % 60) else ""
+	}
+
+	private fun stopVoice() {
+		val i = row(playing)
+		Net.main.removeCallbacks(tick)
+		try { player?.release() } catch (e: Exception) {}
+		player = null; playing = ""
+		if (i >= 0) refreshVoice(i)
+	}
+
+	override fun onStop() {
+		super.onStop()
+		stopVoice()
+		recorder?.let { try { it.stop() } catch (e: Exception) {}; it.release() }; recorder = null
 	}
 
 	private fun toggleVoice(m: JSONObject) {
 		val id = m.str("messageId")
-		player?.release(); player = null
-		if (playing == id) { playing = ""; list.adapter?.notifyDataSetChanged(); return }
-		val url = m.str("body.url")
-		if (url.isEmpty()) return
-		playing = id
-		list.adapter?.notifyDataSetChanged()
-		Net.bg {
-			val data = Media.bytes(url, true)
-			val f = data?.let { java.io.File(cacheDir, "voice-$id.aac").apply { writeBytes(it) } }
-			Net.ui {
-				if (f == null || playing != id) { if (f == null) toast(L("Could not load the voice message")); playing = ""; list.adapter?.notifyDataSetChanged(); return@ui }
-				try {
-					player = android.media.MediaPlayer().apply {
-						setDataSource(f.absolutePath)
-						setOnCompletionListener { playing = ""; list.adapter?.notifyDataSetChanged() }
-						prepare(); start()
-					}
-				} catch (e: Exception) { toast(L("Could not play the voice message")); playing = "" }
+		player?.let { if (playing == id) { if (it.isPlaying) it.pause() else it.start(); refreshVoice(row(id)); return } }
+		stopVoice()
+		voiceOf(m) { f ->
+			try {
+				player = android.media.MediaPlayer().apply {
+					setDataSource(f.absolutePath)
+					setOnCompletionListener { stopVoice() }
+					prepare(); start()
+				}
+				playing = id
+				tick.run()
+			} catch (e: Exception) {
+				Journal.record("voice.play", mapOf("error" to e.toString(), "bytes" to f.length()))
+				stopVoice(); alert(L("This voice message can't be played"), e.message)
 			}
+		}
+	}
+
+	/** The sound of a voice message: kept once loaded; its address lasts 15 minutes. */
+	private fun voiceOf(m: JSONObject, done: (java.io.File) -> Unit) {
+		val id = m.str("messageId")
+		voices[id]?.takeIf { it.exists() }?.let { done(it); return }
+		busy(L("Loading…"))
+		fun fetch(url: String) = Net.bg {
+			val f = Media.bytes(url)?.takeIf { it.isNotEmpty() }?.let { java.io.File(cacheDir, "voice-${id.hashCode()}.aac").apply { writeBytes(it) } }
+			Net.ui { busy(null); if (f == null) alert(L("Could not load the media")) else { voices[id] = f; done(f) } }
+		}
+		val url = m.str("body.url")
+		val end = m.num("body.expiresAt")
+		if (url.isNotEmpty() && (end <= 0 || end > System.currentTimeMillis() + 10000)) { fetch(url); return }
+		Net.req("GET", "/v4/chat/conversation/$conversation/message/$id") { r ->
+			val fresh = r.json.str("message.body.url")
+			if (fresh.isNotEmpty()) fetch(fresh) else { busy(null); alert(L("Could not load the media"), r.error) }
 		}
 	}
 
@@ -769,7 +1023,7 @@ class ChatActivity : Screen() {
 	private fun sendLocation() {
 		confirm(L("Send your exact location?"), L("Send")) {
 			Geo.locate(this) { hash ->
-				if (hash == null) { toast(L("Location unavailable. Allow location or set one in Me → Location.")); return@locate }
+				if (hash == null) { alert(L("Location unavailable. Allow it, or choose a place with the pin at the top left of Explorer.")); return@locate }
 				val (lat, lon) = Geo.decode(hash)
 				send("Location", mapOf("lat" to lat, "lon" to lon))
 			}
@@ -780,12 +1034,13 @@ class ChatActivity : Screen() {
 
 	private fun shareAlbumPicked(albumId: String) {
 		if (albumId.isEmpty()) return
+		val profiles = { extra: Map<String, Any> -> mapOf("profiles" to listOf(mapOf<String, Any>("profileId" to (profile.toLongOrNull() ?: 0L)) + extra)) }
+		val done: (Net.Res) -> Unit = { r -> if (r.error != null) alert(L("Not shared"), r.error) else Net.main.postDelayed({ load() }, 1500) }
 		val durations = listOf("INDEFINITE" to L("Until I stop sharing"), "ONCE" to L("One view"), "TEN_MINUTES" to L("10 minutes"), "ONE_HOUR" to L("1 hour"), "ONE_DAY" to L("24 hours"))
-		dialog().setTitle(L("Share for how long?")).setItems(durations.map { it.second }.toTypedArray()) { _, i ->
-			Net.req("POST", "/v4/albums/$albumId/shares", mapOf("profiles" to listOf(mapOf("profileId" to (profile.toLongOrNull() ?: 0L), "expirationType" to durations[i].first)))) { r ->
-				if (r.error != null) toast(L("Not shared") + " (${r.error})") else { toast(L("Shared")); Net.main.postDelayed({ load() }, 1500) }
-			}
-		}.show()
+		dialog().setTitle(L("Share for how long?")).setItems((durations.map { it.second } + L("Stop sharing with this person")).toTypedArray()) { _, i ->
+			if (i < durations.size) Net.req("POST", "/v4/albums/$albumId/shares", profiles(mapOf("expirationType" to durations[i].first)), done = done)
+			else Net.req("PUT", "/v1/albums/$albumId/unshares", profiles(emptyMap()), done = done)
+		}.setNegativeButton(L("Cancel"), null).show()
 	}
 
 	/** Saved phrases in a sheet from the bottom; the phrase goes where the cursor is, never in place of the text. */
@@ -871,14 +1126,15 @@ class ChatActivity : Screen() {
 		r.release()
 		val f = recordFile ?: return
 		if (!sendIt || length < 700) { f.delete(); return }
-		toast(L("Uploading…"))
+		busy(L("Sending…"))
 		Net.bg {
 			val raw = try { Core.upload("POST", "/v5/chat/media/upload?length=$length&takenOnGrindr=false", "audio/aac", f.readBytes(), false) } catch (e: Throwable) { "" }
 			f.delete()
 			val res = Net.finish(raw)
 			val mediaId = res.json.num("mediaId").toLong()
 			Net.ui {
-				if (res.error != null || mediaId == 0L) toast(L("Upload failed") + (res.error?.let { " ($it)" } ?: ""))
+				busy(null)
+				if (res.error != null || mediaId == 0L) alert(L("Upload failed"), res.error)
 				else send("Audio", mapOf("mediaId" to mediaId), preview = JSONObject().put("mediaId", mediaId).put("length", length))
 			}
 		}
@@ -887,5 +1143,101 @@ class ChatActivity : Screen() {
 	override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
 		super.onRequestPermissionsResult(requestCode, permissions, grantResults)
 		if (requestCode == 12 && grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) record()
+	}
+}
+
+/** The albums this person shared with me and the photos received in the conversation (FGReceivedPhotosViewController). */
+class ReceivedPhotosActivity : Screen() {
+	private var albums: List<JSONObject> = emptyList()
+	private var urls: List<String> = emptyList()
+	private var left = 2
+	private var saving = false
+	private lateinit var grid: RecyclerView
+	private lateinit var note: TextView
+	private lateinit var save: TextView
+	private val profile get() = intent.getStringExtra("profile").orEmpty()
+	private val name get() = intent.getStringExtra("name").orEmpty()
+
+	/** "#…": a heading; an album; or the address of a photo. */
+	private val rows = ArrayList<Any>()
+
+	override fun onCreate(savedInstanceState: Bundle?) {
+		super.onCreate(savedInstanceState)
+		save = barText(bar(L("Photos and albums")), L("Save all")) { saveAll() }.apply { visibility = View.GONE }
+		val frame = FrameLayout(this)
+		grid = RecyclerView(this)
+		grid.setPadding(dp(2), dp(2), dp(2), dp(2)); grid.clipToPadding = false
+		grid.layoutManager = GridLayoutManager(this, 3).apply { spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() { override fun getSpanSize(p: Int) = if (rows[p] is String && (rows[p] as String).startsWith("#")) 3 else 1 } }
+		grid.adapter = Cells()
+		note = label(L("Loading…"), 15f, T.muted).apply { gravity = Gravity.CENTER; setPadding(dp(24), 0, dp(24), 0) }
+		frame.addView(grid, FrameLayout.LayoutParams(MATCH, MATCH))
+		frame.addView(note, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER))
+		root.addView(frame, LinearLayout.LayoutParams(MATCH, 0, 1f))
+		Net.req("GET", "/v2/albums/shares/$profile") { r -> albums = r.json.objects("albums"); loaded(r.error) }
+		Net.req("GET", "/v5/chat/media/shared/images/with-me/${intent.getStringExtra("conversation")}") { r ->
+			urls = r.json.objects("images").map { it.str("url") }.filter { it.isNotEmpty() }
+			save.visibility = if (urls.isEmpty()) View.GONE else View.VISIBLE
+			loaded(r.error)
+		}
+	}
+
+	private fun loaded(error: String?) {
+		left--
+		rows.clear()
+		if (albums.isNotEmpty()) { rows.add("#" + L("Albums shared with you")); rows.addAll(albums) }
+		if (urls.isNotEmpty()) { rows.add("#" + L("Photos received here")); rows.addAll(urls) }
+		note.text = if (rows.isNotEmpty()) "" else if (left > 0) L("Loading…") else error ?: L("No photo nor album received here.")
+		grid.adapter?.notifyDataSetChanged()
+	}
+
+	/** The photos received here, one after the other. Albums stay in the app. */
+	private fun saveAll() {
+		if (saving || !Media.canSave(this)) return
+		confirm(Lf("Save %lu photo(s) to Photos?", urls.size), L("Save"), L("Albums are not saved.")) {
+			saving = true
+			val list = urls
+			Net.bg {
+				var ok = 0
+				for ((i, u) in list.withIndex()) {
+					Net.ui { nav?.title?.text = "${i + 1} / ${list.size}" }
+					if (Media.bytes(u)?.let { Media.save(this, it, false) } == true) ok++
+				}
+				Net.ui { saving = false; nav?.title?.text = L("Photos and albums"); alert(Lf("%lu of %lu photo(s) saved", ok, list.size)) }
+			}
+		}
+	}
+
+	private inner class Cells : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+		override fun getItemCount() = rows.size
+		override fun getItemViewType(p: Int) = if (rows[p] is String && (rows[p] as String).startsWith("#")) 0 else 1
+		override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+			if (viewType == 0) return object : RecyclerView.ViewHolder(label("", 15f, T.text).apply { typeface = RowCell.MEDIUM; setPadding(dp(8), dp(10), dp(8), dp(6)); layoutParams = RecyclerView.LayoutParams(MATCH, WRAP) }) {}
+			val box = Square(parent.context).apply { layoutParams = RecyclerView.LayoutParams(MATCH, WRAP).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }; clipRounded(dp(6).toFloat(), T.surface2) }
+			box.addView(ImageView(parent.context), FrameLayout.LayoutParams(MATCH, MATCH))
+			box.addView(label("", 11f, 0xFFFFFFFF.toInt()).apply { gravity = Gravity.CENTER; setSingleLine(); setBackgroundColor(0x8C000000.toInt()) }, FrameLayout.LayoutParams(MATCH, dp(22), Gravity.BOTTOM))
+			return object : RecyclerView.ViewHolder(box) {}
+		}
+
+		override fun onBindViewHolder(h: RecyclerView.ViewHolder, position: Int) {
+			val x = rows[position]
+			if (getItemViewType(position) == 0) { (h.itemView as TextView).text = (x as String).drop(1); return }
+			val box = h.itemView as Square
+			val iv = box.getChildAt(0) as ImageView
+			val tag = box.getChildAt(1) as TextView
+			tag.visibility = if (x is JSONObject) View.VISIBLE else View.GONE
+			if (x is JSONObject) {
+				val first = x.objects("content").firstOrNull() ?: x.optJSONObject("coverContent")
+				val cover = listOf("thumbUrl", "coverUrl", "location").map { first.str(it) }.firstOrNull { it.isNotEmpty() }
+				iv.scaleType = if (cover == null) ImageView.ScaleType.CENTER_INSIDE else ImageView.ScaleType.CENTER_CROP
+				Img.load(iv, cover, if (cover == null) icon("album", T.muted) else null, dp(160))
+				val n = (x.num("contentCount.imageCount") + x.num("contentCount.videoCount")).toInt()
+				tag.text = x.str("albumName").ifEmpty { L("Album") } + if (n > 0) " ($n)" else ""
+				box.setOnClickListener { startActivity(Intent(this@ReceivedPhotosActivity, AlbumActivity::class.java).putExtra("id", x.str("albumId")).putExtra("mine", false).putExtra("title", name).putExtra("owner", profile)) }
+				return
+			}
+			iv.scaleType = ImageView.ScaleType.CENTER_CROP
+			Img.load(iv, x as String, null, dp(160))
+			box.setOnClickListener { startActivity(Intent(this@ReceivedPhotosActivity, PhotoViewerActivity::class.java).putStringArrayListExtra("urls", ArrayList(urls)).putExtra("index", urls.indexOf(x)).putExtra("save", true)) }
+		}
 	}
 }

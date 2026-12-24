@@ -3,20 +3,17 @@ package app.freegrindretro
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
-import android.text.Editable
-import android.text.TextWatcher
 import android.view.Gravity
-import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
+import org.json.JSONObject
 
 /** Block, hide and report a profile, as FGActions does on the iPhone. */
 object Actions {
 	fun block(act: Activity, id: String, name: String, done: (() -> Unit)? = null) {
 		act.confirm(Lf("Block %@?", name.ifEmpty { L("this profile") }), L("Block")) {
 			Net.req("POST", "/v3/me/blocks/$id") { r ->
-				if (r.error != null) act.toast(L("Failed") + " (${r.error})") else { act.toast(L("Blocked")); done?.invoke() }
+				if (r.error != null) act.alert(L("Failed"), r.error) else { act.toast(L("Blocked")); done?.invoke() }
 			}
 		}
 	}
@@ -24,7 +21,7 @@ object Actions {
 	fun hide(act: Activity, id: String, name: String, done: (() -> Unit)? = null) {
 		act.confirm(Lf("Hide %@ from your grid?", name.ifEmpty { L("this profile") }), L("Hide")) {
 			Net.req("POST", "/v1/me/hides/$id") { r ->
-				if (r.error != null) act.toast(L("Failed") + " (${r.error})") else { act.toast(L("Hidden")); done?.invoke() }
+				if (r.error != null) act.alert(L("Failed"), r.error) else { act.toast(L("Hidden")); done?.invoke() }
 			}
 		}
 	}
@@ -33,22 +30,18 @@ object Actions {
 		act.startActivity(Intent(act, ReportActivity::class.java).putExtra("id", id).putExtra("name", name).putExtra("chat", inChat))
 	}
 
-	/** Profile menu "•••": copy ID, private note (only when onNote is supplied),
-	 *  hide, block, report. The note is only shown for favorite profiles (where
-	 *  Grindr keeps one): the caller decides whether to pass onNote. */
-	fun menu(act: Activity, id: String, name: String, inChat: Boolean, onNote: (() -> Unit)? = null, gone: () -> Unit) {
-		// A list of (label, action) pairs so the clicked index always maps to the
-		// right one, even when some entries are omitted.
-		val entries = ArrayList<Pair<String, () -> Unit>>()
-		entries.add(Lf("Copy ID %@", id) to {
+	/** Profile menu "•••": copy ID, hide, block, report. */
+	fun menu(act: Activity, id: String, name: String, inChat: Boolean, gone: () -> Unit) {
+		val entries = arrayListOf<Pair<String, () -> Unit>>(Lf("Copy ID %@", id) to {
 			val clip = act.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
 			clip.setPrimaryClip(android.content.ClipData.newPlainText("profileId", id))
-			if (act is Screen) act.toast(L("Copied"))
+			act.toast(L("Copied"))
 		})
-		if (onNote != null) entries.add(L("Private note") to onNote)
-		entries.add(L("Hide from my grid") to { hide(act, id, name) })
-		entries.add(L("Block") to { block(act, id, name) { gone() } })
-		entries.add(L("Report") to { report(act, id, name, inChat) })
+		if (id != App.me) {
+			entries.add(L("Hide from my grid") to { hide(act, id, name) })
+			entries.add(L("Block") to { block(act, id, name) { gone() } })
+			entries.add(L("Report") to { report(act, id, name, inChat) })
+		}
 		act.dialog().setItems(entries.map { it.first }.toTypedArray()) { _, i -> entries[i].second() }.show()
 	}
 }
@@ -62,7 +55,7 @@ class ReportActivity : Screen() {
 	private val where = LinkedHashSet<String>()
 	private var details = ""
 	private var sent = false
-	private lateinit var column: LinearLayout
+	private lateinit var form: Form
 	private lateinit var titleView: TextView
 	private lateinit var go: TextView
 
@@ -84,12 +77,9 @@ class ReportActivity : Screen() {
 		id = intent.getStringExtra("id").orEmpty()
 		name = intent.getStringExtra("name").orEmpty()
 		if (intent.getBooleanExtra("chat", false)) where.add("CHAT_MESSAGE")
-		val bar = bar("")
-		titleView = (bar.getChildAt(1) as TextView)
-		go = label("", 16f, T.accent, true).apply { setPadding(dp(12), 0, dp(12), 0); setOnClickListener { forward() } }
-		bar.addView(go)
-		column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(24)) }
-		root.addView(ScrollView(this).apply { addView(column) }, LinearLayout.LayoutParams(MATCH, MATCH))
+		go = barText(bar(""), "", true) { forward() }
+		titleView = nav!!.title
+		form = page()
 		show(1)
 	}
 
@@ -115,27 +105,16 @@ class ReportActivity : Screen() {
 		show(s[minOf(s.indexOf(step) + 1, s.size - 1)])
 	}
 
-	private fun header(t: String) = column.addView(label(t, 14f, T.muted).apply { setPadding(dp(16), dp(18), dp(16), dp(8)) })
-	private fun footer(t: String) = column.addView(label(t, 13f, T.muted).apply { setPadding(dp(16), dp(8), dp(16), dp(8)) })
+	private fun header(t: String) = form.title(t)
+	private fun footer(t: String) = form.footer(t)
 
 	private fun row(title: String, detail: String?, checked: Boolean, color: Int = T.text, click: (() -> Unit)?) {
-		val r = LinearLayout(this).apply {
-			gravity = Gravity.CENTER_VERTICAL
-			setBackgroundColor(T.surface)
-			setPadding(dp(16), dp(12), dp(16), dp(12))
-			if (click != null) setOnClickListener { click() }
-		}
-		val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-		texts.addView(label(title, 16f, color))
-		if (!detail.isNullOrEmpty()) texts.addView(label(detail, 13f, T.muted))
-		r.addView(texts, LinearLayout.LayoutParams(0, WRAP, 1f))
-		if (checked) r.addView(label("✓", 18f, T.accent, true))
-		column.addView(r, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = 1 })
+		form.row(title, detail.orEmpty(), color, false, true, if (checked) label("✓", 18f, T.accent, true) else null, onClick = click)
 	}
 
 	private fun show(s: Int) {
 		step = s
-		column.removeAllViews()
+		form.clear()
 		val list = steps()
 		titleView.text = if (sent) L("Report sent") else Lf("Step %ld of %ld", list.indexOf(s).coerceAtLeast(0) + 1, list.size)
 		go.text = if (sent) L("Done") else if (s == 4) L("Send") else L("Next")
@@ -154,20 +133,12 @@ class ReportActivity : Screen() {
 			}
 			3 -> {
 				header(L("What happened?"))
-				val field = EditText(this).apply {
-					setText(details)
-					setTextColor(T.text)
+				val field = field(text = details, lines = 5).apply {
+					inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
 					minLines = 5
-					gravity = Gravity.TOP
-					background = rounded(T.surface, 0f)
-					setPadding(dp(16), dp(12), dp(16), dp(12))
-					addTextChangedListener(object : TextWatcher {
-						override fun afterTextChanged(e: Editable) { details = e.toString() }
-						override fun beforeTextChanged(a: CharSequence, b: Int, c: Int, d: Int) {}
-						override fun onTextChanged(a: CharSequence, b: Int, c: Int, d: Int) {}
-					})
+					addTextChangedListener(typed { details = it })
 				}
-				column.addView(field, LinearLayout.LayoutParams(MATCH, WRAP))
+				form.free(field, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(dp(12), dp(4), dp(12), dp(4)) })
 				footer(if (reason == "SERIOUS_IN_PERSON_INCIDENT") L("If you were hurt or are in danger, call the emergency services first. Then describe what happened, when and where. Optional, but it helps Grindr's team.")
 					else L("Any detail that helps understand: what was said or shown, when. Optional."))
 			}
@@ -207,48 +178,66 @@ class ReportActivity : Screen() {
 	}
 }
 
-/** Me › Blocked or Hidden profiles ("hidden" extra), with unblock / unhide and "all". */
+/** Me › Privacy › Blocked or Hidden profiles ("hidden" extra): photo, name, number and
+ *  date, with "Unblock" / "Show" on each and "all" at the top (FGBlockedViewController). */
 class PeopleListActivity : Screen() {
 	private var hidden = false
-	private lateinit var list: LinearLayout
+	private lateinit var form: Form
+	private lateinit var all: TextView
+	private var count = 0
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		hidden = intent.getBooleanExtra("hidden", false)
-		val bar = bar(if (hidden) L("Hidden profiles") else L("Blocked profiles"))
-		bar.addView(label(if (hidden) L("Unhide all") else L("Unblock all"), 15f, T.accent).apply {
-			setPadding(dp(10), 0, dp(10), 0)
-			setOnClickListener {
-				confirm(if (hidden) L("Unhide all") else L("Unblock all"), L("OK")) {
-					Net.req("DELETE", if (hidden) "/v1/hides" else "/v3/me/blocks") { load() }
-				}
+		all = barText(bar(if (hidden) L("Hidden profiles") else L("Blocked profiles")), if (hidden) L("Unhide all") else L("Unblock all")) {
+			confirm(if (hidden) L("Unhide all") else Lf("Unblock %lu profile(s)?", count), if (hidden) L("Unhide all") else L("Unblock all"), if (hidden) null else L("They can see you and write to you again.")) {
+				Net.req("DELETE", if (hidden) "/v1/hides" else "/v3/me/blocks") { r -> if (r.error != null) alert(L("Failed"), r.error); load() }
 			}
-		})
-		list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-		root.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(MATCH, MATCH))
+		}.apply { visibility = android.view.View.GONE }
+		form = page()
+		form.header(L("Loading…"))
 		load()
 	}
 
 	private fun load() {
-		Net.req("GET", if (hidden) "/v1/hides" else "/v3.1/me/blocks") { r ->
-			list.removeAllViews()
-			val people = r.json.objects("profiles").ifEmpty { r.json.objects("blocking") }.ifEmpty { r.json.objects("hiddenProfiles") }
-			val ids = if (people.isEmpty()) r.json.values("profileIds").map { it.toString() } else people.map { it.str("profileId") }
-			if (ids.isEmpty()) list.addView(label(r.error ?: if (hidden) L("Nobody hidden.") else L("Nobody blocked."), 15f, T.muted).apply { setPadding(dp(16), dp(24), dp(16), dp(24)) })
-			for ((i, pid) in ids.withIndex()) {
-				val p = people.getOrNull(i)
-				val row = LinearLayout(this).apply {
-					gravity = Gravity.CENTER_VERTICAL
-					setBackgroundColor(T.surface)
-					setPadding(dp(16), dp(12), dp(12), dp(12))
-				}
-				row.addView(label(p?.str("displayName").orEmpty().ifEmpty { "#$pid" }, 16f, T.text), LinearLayout.LayoutParams(0, WRAP, 1f))
-				row.addView(label(if (hidden) L("Unhide") else L("Unblock"), 15f, T.accent).apply {
-					setPadding(dp(10), dp(4), dp(4), dp(4))
-					setOnClickListener { Net.req("DELETE", if (hidden) "/v1/hides/$pid" else "/v3/me/blocks/$pid") { load() } }
-				})
-				list.addView(row, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = 1 })
-			}
+		Net.bg {
+			fun call(method: String, path: String, body: Any? = null) = Net.finish(try { Core.request(method, path, body?.toString()) } catch (e: Throwable) { "" })
+			val r = call("GET", if (hidden) "/v1/hides" else "/v3.1/me/blocks")
+			// {"blocking": [{profileId, blockedTime}]}, {"hides": [{profileId}]}
+			val people = r.json.objects(if (hidden) "hides" else "blocking").filter { it.str("profileId").isNotEmpty() }.sortedByDescending { it.num("blockedTime") }
+			val known = HashMap<String, JSONObject>()
+			for (part in people.map { it.str("profileId") }.chunked(30))
+				for (p in call("POST", "/v3/profiles", JSONObject().put("targetProfileIds", org.json.JSONArray(part.mapNotNull { it.toLongOrNull() }))).json.objects("profiles")) known[p.str("profileId")] = p
+			Net.ui { if (!isFinishing) fill(r.error, people, known) }
+		}
+	}
+
+	private fun fill(error: String?, people: List<JSONObject>, known: Map<String, JSONObject>) {
+		form.clear()
+		count = people.size
+		all.visibility = if (people.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+		if (people.isEmpty()) { form.gap(); form.footer(error ?: if (hidden) L("Nobody hidden.") else L("Nobody blocked.")); return }
+		form.gap()
+		for (x in people) {
+			val pid = x.str("profileId")
+			val p = known[pid]
+			val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(T.surface); setPadding(dp(12), dp(7), dp(12), dp(7)) }
+			val face = android.widget.ImageView(this).apply { scaleType = android.widget.ImageView.ScaleType.CENTER_CROP; clipRounded(dp(6).toFloat(), T.surface2) }
+			val hash = p?.str("profileImageMediaHash").orEmpty().ifEmpty { p.objects("medias").firstOrNull().str("mediaHash") }
+			Img.load(face, if (hash.isEmpty()) "" else Img.thumb(hash), if (hash.isEmpty()) Img.noPhoto(this) else null, dp(RowCell.SIDE))
+			row.addView(face, LinearLayout.LayoutParams(dp(RowCell.SIDE), dp(RowCell.SIDE)).apply { rightMargin = dp(12) })
+			val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+			val name = p?.str("displayName").orEmpty()
+			texts.addView(label(if (name.isEmpty() || name == "4") L(if (hidden) "No name" else "Blocked profile") else name, 16f, T.text).apply { setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END })
+			val since = x.num("blockedTime")
+			texts.addView(label(if (since > 0) Lf("ID %@ · blocked %@ ago", pid, People.ago(since)) else "ID $pid", 13f, T.muted))
+			row.addView(texts, LinearLayout.LayoutParams(0, WRAP, 1f))
+			row.addView(label(if (hidden) L("Unhide") else L("Unblock"), 15f, T.accent).apply {
+				setPadding(dp(10), dp(10), dp(4), dp(10))
+				setOnClickListener { Net.req("DELETE", if (hidden) "/v1/hides/$pid" else "/v3/me/blocks/$pid") { r -> if (r.error != null) alert(L("Failed"), r.error); load() } }
+			})
+			if (hidden) row.setOnClickListener { openProfile(pid) }
+			form.view(row)
 		}
 	}
 }

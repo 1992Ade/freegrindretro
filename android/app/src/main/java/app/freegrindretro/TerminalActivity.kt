@@ -43,7 +43,7 @@ class TerminalActivity : Screen() {
 			setSingleLine()
 			inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
 			imeOptions = EditorInfo.IME_ACTION_GO
-			background = rounded(T.surface2, dp(10).toFloat(), dp(1), T.border)
+			background = rounded(T.field, dp(12).toFloat(), dp(1), T.border)
 			setPadding(dp(14), dp(10), dp(14), dp(10))
 			addTextChangedListener(object : TextWatcher {
 				override fun afterTextChanged(s: Editable?) = changed()

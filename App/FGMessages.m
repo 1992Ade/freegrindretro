@@ -5,7 +5,8 @@
 #pragma mark - Container
 
 @interface FGMessagesViewController ()
-@property (nonatomic, strong) UISegmentedControl *segment;
+@property (nonatomic, strong, nullable) UIView *actionBar;   // selection mode: in place of the tabs
+@property (nonatomic, strong) FGPills *segment;
 @property (nonatomic, strong) FGInboxViewController *inbox;
 @property (nonatomic, strong) FGSharedAlbumsViewController *albums;
 @property (nonatomic, strong) UILabel *countLabel;
@@ -28,7 +29,7 @@
 		[self.view addSubview:vc.view];
 		[vc didMoveToParentViewController:self];
 	}
-	self.segment = [[UISegmentedControl alloc] initWithItems:@[L(@"Messages"), L(@"Albums")]];
+	self.segment = [[FGPills alloc] initWithItems:@[L(@"Messages"), L(@"Albums")]];
 	self.segment.selectedSegmentIndex = 0;
 	[self.segment addTarget:self action:@selector(switched) forControlEvents:UIControlEventValueChanged];
 	self.navigationItem.titleView = self.segment;
@@ -111,13 +112,42 @@
 	button.title = on ? L(@"Done") : nil;
 	button.style = on ? UIBarButtonItemStyleDone : UIBarButtonItemStylePlain;
 	[self showPicked:0];
-	UIToolbar *bar = self.navigationController.toolbar;
+	[self showActionBar:on];
+}
+
+// The actions of the selection take the exact place of the tabs, down to the
+// bottom edge. (The navigation bar's own toolbar stays above the place of the
+// tabs even once these are hidden.)
+- (void)showActionBar:(BOOL)on {
+	[self.actionBar removeFromSuperview];
+	self.actionBar = nil;
+	UITabBarController *tabs = self.tabBarController;
+	if (!on || !tabs) return;
+	UIView *back = [UIView new];
+	back.translatesAutoresizingMaskIntoConstraints = NO;
+	back.backgroundColor = [FGTheme surface];
+	UIView *line = [UIView new];
+	line.translatesAutoresizingMaskIntoConstraints = NO;
+	line.backgroundColor = [FGTheme border];
+	UIToolbar *bar = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, tabs.view.bounds.size.width, 49)];
+	bar.translatesAutoresizingMaskIntoConstraints = NO;
 	bar.barStyle = [FGTheme barStyle];
-	bar.translucent = NO;
-	bar.barTintColor = [FGTheme surface];
+	[bar setBackgroundImage:[UIImage new] forToolbarPosition:UIBarPositionAny barMetrics:UIBarMetricsDefault];
+	[bar setShadowImage:[UIImage new] forToolbarPosition:UIBarPositionAny];
 	bar.tintColor = [FGTheme accent];
-	self.tabBarController.tabBar.hidden = on;
-	[self.navigationController setToolbarHidden:!on animated:YES];
+	bar.items = self.toolbarItems;
+	[back addSubview:bar];
+	[back addSubview:line];
+	[tabs.view addSubview:back];
+	[NSLayoutConstraint activateConstraints:@[
+		[back.topAnchor constraintEqualToAnchor:tabs.tabBar.topAnchor], [back.bottomAnchor constraintEqualToAnchor:tabs.view.bottomAnchor],
+		[back.leadingAnchor constraintEqualToAnchor:tabs.view.leadingAnchor], [back.trailingAnchor constraintEqualToAnchor:tabs.view.trailingAnchor],
+		[line.topAnchor constraintEqualToAnchor:back.topAnchor], [line.leadingAnchor constraintEqualToAnchor:back.leadingAnchor],
+		[line.trailingAnchor constraintEqualToAnchor:back.trailingAnchor], [line.heightAnchor constraintEqualToConstant:1 / [UIScreen mainScreen].scale],
+		[bar.leadingAnchor constraintEqualToAnchor:back.leadingAnchor], [bar.trailingAnchor constraintEqualToAnchor:back.trailingAnchor],
+		[bar.topAnchor constraintEqualToAnchor:back.topAnchor], [bar.bottomAnchor constraintEqualToAnchor:tabs.view.safeAreaLayoutGuide.bottomAnchor],
+	]];
+	self.actionBar = back;
 }
 
 - (void)viewWillDisappear:(BOOL)animated {
@@ -208,7 +238,7 @@
 
 @implementation FGProfileDetails
 
-+ (NSArray *)keys { return @[@"age", @"height", @"weight", @"genders", @"grindrTribes", @"bodyType", @"lookingFor", @"meetAt", @"nsfw", @"relationshipStatus", @"sexualHealth", @"sexualPosition"]; }
++ (NSArray *)keys { return @[@"age", @"height", @"weight", @"genders", @"profileTags", @"grindrTribes", @"bodyType", @"lookingFor", @"meetAt", @"nsfw", @"relationshipStatus", @"sexualHealth", @"sexualPosition"]; }
 
 + (NSString *)path {
 	return [NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject stringByAppendingPathComponent:@"fg-profiles.json"];
@@ -221,7 +251,7 @@
 		NSDictionary *saved = [FGUtil parseJSON:[NSString stringWithContentsOfFile:[FGProfileDetails path] encoding:NSUTF8StringEncoding error:nil] ?: @"{}"];
 		double limit = [[NSDate date] timeIntervalSince1970] - 86400;
 		if ([saved isKindOfClass:[NSDictionary class]]) [saved enumerateKeysAndObjectsUsingBlock:^(NSString *k, NSDictionary *v, BOOL *stop) {
-			if ([v isKindOfClass:[NSDictionary class]] && FGDbl(v[@"at"]) > limit) self->_known[k] = v;
+			if ([v isKindOfClass:[NSDictionary class]] && FGDbl(v[@"at"]) > limit && v[@"v2"]) self->_known[k] = v;   // v2: with the tags
 		}];
 	}
 	return self;
@@ -244,7 +274,7 @@
 			self.running--;
 			[self.waiting removeObject:pid];
 			NSDictionary *p = FGDicts([FGUtil value:json path:@"profiles"]).firstObject;
-			NSMutableDictionary *kept = [@{@"at": @([[NSDate date] timeIntervalSince1970])} mutableCopy];
+			NSMutableDictionary *kept = [@{@"at": @([[NSDate date] timeIntervalSince1970]), @"v2": @YES} mutableCopy];
 			for (NSString *k in [FGProfileDetails keys]) if (p[k] && p[k] != [NSNull null]) kept[k] = p[k];
 			// A profile that can't be read is not asked again and again.
 			self.known[pid] = kept;
@@ -481,7 +511,7 @@
 	NSUInteger roles = [f[@"sexualPositions"] isKindOfClass:[NSArray class]] ? [f[@"sexualPositions"] count] : 0;
 	self.bar.chips = @[
 		@{@"icon": [FGIcons envelope:on(@"unreadOnly") ? [FGTheme accent] : off], @"on": @(on(@"unreadOnly")), @"label": L(@"Unread")},
-		@{@"icon": [FGIcons star:on(@"favoritesOnly")], @"on": @(on(@"favoritesOnly")), @"label": L(@"★ Favorites")},
+		@{@"icon": [FGIcons star:on(@"favoritesOnly")], @"on": @(on(@"favoritesOnly")), @"label": L(@"Favorites")},
 		@{@"icon": [FGIcons dot:on(@"onlineNowOnly") ? [FGTheme online] : off], @"on": @(on(@"onlineNowOnly")), @"label": L(@"Online")},
 		@{@"icon": [FGIcons jet:on(@"rightNowOnly") ? [FGIcons rightNowColor] : off], @"on": @(on(@"rightNowOnly")), @"label": L(@"Right Now")},
 		@{@"icon": [FGIcons checks:on(@"readByThem") ? [FGIcons readColor] : off], @"on": @(on(@"readByThem")), @"label": L(@"Read by the other person")},
@@ -524,7 +554,8 @@ static BOOL FGMatches(id value, NSArray *chosen) {
 	if (![chosen isKindOfClass:[NSArray class]] || !chosen.count) return YES;
 	BOOL empty = !value || [value isKindOfClass:[NSNull class]] || ([value isKindOfClass:[NSArray class]] && ![value count]);
 	if (empty) return [chosen containsObject:@(-1)];   // "not specified"
-	for (id v in [value isKindOfClass:[NSArray class]] ? value : value ? @[value] : @[]) if ([chosen containsObject:@(FGInt(v))]) return YES;
+	// Tags are texts, everything else numbers.
+	for (id v in [value isKindOfClass:[NSArray class]] ? value : value ? @[value] : @[]) if ([chosen containsObject:[v isKindOfClass:[NSString class]] ? v : @(FGInt(v))]) return YES;
 	return NO;
 }
 
@@ -545,7 +576,7 @@ static BOOL FGWithin(id value, id low, id high) {
 	}
 	if (!FGMatches(other[@"position"], f[@"sexualPositions"])) return NO;
 	// Details last: they cost a request.
-	NSDictionary *lists = @{@"genders": @"genders", @"tribes": @"grindrTribes", @"bodyTypes": @"bodyType", @"lookingFor": @"lookingFor", @"meetAt": @"meetAt",
+	NSDictionary *lists = @{@"genders": @"genders", @"tags": @"profileTags", @"tribes": @"grindrTribes", @"bodyTypes": @"bodyType", @"lookingFor": @"lookingFor", @"meetAt": @"meetAt",
 		@"nsfwPics": @"nsfw", @"relationshipStatuses": @"relationshipStatus", @"sexualHealth": @"sexualHealth"};
 	BOOL needed = NO;
 	for (NSString *k in lists) if ([f[k] isKindOfClass:[NSArray class]] && [f[k] count]) needed = YES;
@@ -1100,6 +1131,7 @@ static BOOL FGWithin(id value, id low, id high) {
 @property (nonatomic, strong) CAGradientLayer *shade;
 @property (nonatomic, strong) UILabel *name;
 @property (nonatomic, strong) UILabel *info;
+@property (nonatomic, strong) UILabel *count;
 @property (nonatomic, strong) UILabel *flag;
 @property (nonatomic, strong) UILabel *check;
 @property (nonatomic, copy) void (^onOwner)(void);
@@ -1139,6 +1171,12 @@ static BOOL FGWithin(id value, id low, id high) {
 		[self.contentView addSubview:_owner];
 		_name = [self label:12 weight:UIFontWeightSemibold];
 		_info = [self label:10 weight:UIFontWeightRegular];
+		// Photos and videos, at the top left.
+		_count = [self label:10 weight:UIFontWeightBold];
+		_count.textAlignment = NSTextAlignmentCenter;
+		_count.layer.cornerRadius = 8;
+		_count.clipsToBounds = YES;
+		_count.backgroundColor = [UIColor colorWithWhite:0 alpha:0.6];
 		_flag = [self label:10 weight:UIFontWeightBold];
 		_flag.textAlignment = NSTextAlignmentCenter;
 		_flag.layer.cornerRadius = 8;
@@ -1165,8 +1203,11 @@ static BOOL FGWithin(id value, id low, id high) {
 	[CATransaction commit];
 	CGFloat os = 60;   // owner badge, +75% vs the old 34×34
 	self.owner.frame = CGRectMake((w - os) / 2, (h - os) / 2, os, os);   // centred on the tile, not pinned to the top-left corner
+	BOOL left = self.info.text.length > 0;
 	self.info.frame = CGRectMake(6, h - 18, w - 12, 14);
-	self.name.frame = CGRectMake(6, h - 34, w - 12, 16);
+	self.name.frame = CGRectMake(6, left ? h - 34 : h - 22, w - 12, 16);
+	self.count.hidden = !self.count.text.length;
+	self.count.frame = CGRectMake(6, 6, [self.count sizeThatFits:CGSizeMake(200, 16)].width + 12, 16);
 	CGFloat fw = MIN(w - 50, [self.flag sizeThatFits:CGSizeMake(200, 16)].width + 12);
 	self.flag.frame = CGRectMake(w - fw - 6, 6, fw, 16);
 	self.check.frame = CGRectMake(w - 30, 6, 24, 24);
@@ -1275,11 +1316,12 @@ static BOOL FGWithin(id value, id low, id high) {
 	NSString *owner = [FGUtil str:[FGUtil value:a path:@"profile.name"]];
 	t.name.text = owner.length ? owner : L(@"Someone");
 	NSInteger photos = (NSInteger)FGInt(a[@"imageCount"]), videos = (NSInteger)FGInt(a[@"videoCount"]);
-	NSMutableArray *info = [NSMutableArray array];
-	if (photos) [info addObject:[NSString stringWithFormat:@"📷 %ld", (long)photos]];
-	if (videos) [info addObject:[NSString stringWithFormat:@"🎬 %ld", (long)videos]];
+	NSMutableArray *info = [NSMutableArray array], *count = [NSMutableArray array];
+	if (photos) [count addObject:[NSString stringWithFormat:@"📷 %ld", (long)photos]];
+	if (videos) [count addObject:[NSString stringWithFormat:@"🎬 %ld", (long)videos]];
 	double left = ([FGSharedAlbumsViewController expiry:a] - [[NSDate date] timeIntervalSince1970] * 1000) / 1000;
 	if (left > 0) [info addObject:[@"⏳ " stringByAppendingString:left < 3600 ? [NSString stringWithFormat:L(@"%.0f min"), ceil(left / 60)] : left < 86400 ? [NSString stringWithFormat:L(@"%.0f h"), left / 3600] : [NSString stringWithFormat:L(@"%.0f d"), left / 86400]]];
+	t.count.text = [count componentsJoinedByString:@"  "];
 	t.info.text = [info componentsJoinedByString:@"  "];
 	BOOL locked = a[@"albumViewable"] && !FGFlag(a[@"albumViewable"]);
 	t.cover.alpha = locked ? 0.35 : 1;

@@ -558,7 +558,7 @@ static UIView *FGLockCover;
 	((UICollectionViewFlowLayout *)self.collectionViewLayout).itemSize = CGSizeMake(side, side);
 	self.picked = [NSMutableArray array];
 	if (self.onPick) {
-		UISegmentedControl *mode = [[UISegmentedControl alloc] initWithItems:@[L(@"Photo"), L(@"View once")]];
+		FGPills *mode = [[FGPills alloc] initWithItems:@[L(@"Photo"), L(@"View once")]];
 		mode.selectedSegmentIndex = 0;
 		[mode addTarget:self action:@selector(modeChanged:) forControlEvents:UIControlEventValueChanged];
 		self.navigationItem.titleView = mode;
@@ -566,7 +566,7 @@ static UIView *FGLockCover;
 	[self load];
 }
 
-- (void)modeChanged:(UISegmentedControl *)s { self.viewOnce = s.selectedSegmentIndex == 1; }
+- (void)modeChanged:(FGPills *)s { self.viewOnce = s.selectedSegmentIndex == 1; }
 
 - (void)refreshPicked {
 	self.navigationItem.rightBarButtonItem = self.picked.count
@@ -751,7 +751,7 @@ static UIView *FGLockCover;
 	[super viewDidLoad];
 	self.title = L(@"Hidden");
 	self.tableView.backgroundColor = [FGTheme background];
-	self.tableView.rowHeight = 60;
+	self.tableView.rowHeight = 96;
 	self.profiles = [NSMutableDictionary dictionary];
 	[FGAPI hidden:^(id json, NSInteger s, NSError *e) {
 		self.ids = [NSMutableArray array];
@@ -774,15 +774,14 @@ static UIView *FGLockCover;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-	UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
-	cell.backgroundColor = [FGTheme surface];
-	cell.textLabel.textColor = [FGTheme text];
-	cell.detailTextLabel.textColor = [FGTheme muted];
+	FGRowCell *cell = [FGRowCell dequeue:tableView];
 	NSString *pid = self.ids[indexPath.row];
 	NSDictionary *p = self.profiles[pid];
 	NSString *name = [FGUtil str:p[@"displayName"]];
-	cell.textLabel.text = name.length ? name : L(@"Profile");
-	cell.detailTextLabel.text = [@"ID " stringByAppendingString:pid];
+	cell.title.text = name.length ? name : L(@"Profile");
+	NSString *hash = [FGUtil str:FGDicts(p[@"medias"]).firstObject[@"mediaHash"]];
+	[cell.picture fg_setURL:hash.length ? [FGUtil thumbURL:hash] : nil placeholder:hash.length ? nil : [FGIcons noPhoto]];
+	cell.detail.text = [@"ID " stringByAppendingString:pid];
 	cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
 	return cell;
 }
@@ -1125,7 +1124,7 @@ static UIView *FGLockCover;
 	hexGroup.spacing = 6;
 	[self.stack addArrangedSubview:hexGroup];
 	UILabel *help = [FGTheme label:13 weight:UIFontWeightRegular color:[FGTheme muted]];
-	help.numberOfLines = 0;
+	[help fg_justify];
 	help.text = L(@"Intensity goes from black to the full colour. Opacity is how much the colour covers what is behind it: for a background, black; lower, it gets darker.");
 	[self.stack addArrangedSubview:help];
 	// iOS 14 and later: Apple's picker too (grid, spectrum, eyedropper).

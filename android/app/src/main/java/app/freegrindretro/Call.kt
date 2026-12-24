@@ -7,8 +7,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.media.AudioManager
-import android.media.Ringtone
-import android.media.RingtoneManager
 import android.os.Build
 import android.os.Bundle
 import android.util.Base64
@@ -113,7 +111,6 @@ class CallActivity : Activity() {
 	private var started = 0L
 	private var over = false
 	private val uids = ArrayList<Long>()
-	private var ringtone: Ringtone? = null
 	private lateinit var status: TextView
 	private lateinit var remoteBox: FrameLayout
 	private lateinit var localBox: FrameLayout
@@ -171,7 +168,7 @@ class CallActivity : Activity() {
 		addButton(round("call", 0xFFDC2626.toInt(), L("Decline")) { decline() })
 		addButton(round("call", 0xFF16A34A.toInt(), L("Answer")) { withPermissions { answer() } })
 		try {
-			ringtone = RingtoneManager.getRingtone(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))?.apply { play() }
+			Sounds.ring(this)
 		} catch (e: Exception) {}
 		// Unanswered after 45 s: missed.
 		Net.main.postDelayed({ if (!over && engine == null) end(L("Missed call")) }, 45_000)
@@ -232,7 +229,7 @@ class CallActivity : Activity() {
 	}
 
 	private fun answer() {
-		ringtone?.stop()
+		Sounds.stop()
 		callingButtons()
 		status.text = L("Connecting…")
 		Net.req("PATCH", "/v1/video-call/join", mapOf("channelId" to channel)) { r -> received(r) }
@@ -344,7 +341,7 @@ class CallActivity : Activity() {
 	private fun end(why: String?) {
 		if (over) return
 		over = true
-		ringtone?.stop()
+		Sounds.stop()
 		if (channel.isNotEmpty() && engine != null) leave(channel)
 		engine?.let { it.leaveChannel(); it.stopPreview() }
 		Net.bg { try { RtcEngine.destroy() } catch (e: Throwable) {} }
@@ -361,7 +358,7 @@ class CallActivity : Activity() {
 	override fun onBackPressed() { end(L("Call ended")) }
 
 	override fun onDestroy() {
-		if (!over) { over = true; ringtone?.stop(); if (channel.isNotEmpty()) leave(channel); engine?.leaveChannel(); try { RtcEngine.destroy() } catch (e: Throwable) {}; Calls.current = null }
+		if (!over) { over = true; Sounds.stop(); if (channel.isNotEmpty()) leave(channel); engine?.leaveChannel(); try { RtcEngine.destroy() } catch (e: Throwable) {}; Calls.current = null }
 		super.onDestroy()
 	}
 }

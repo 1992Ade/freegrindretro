@@ -39,7 +39,7 @@ class GifPickerActivity : Screen() {
 			setHintTextColor(T.muted); setTextColor(T.text)
 			setSingleLine()
 			imeOptions = EditorInfo.IME_ACTION_SEARCH
-			background = rounded(T.surface2, dp(10).toFloat(), dp(1), T.border)
+			background = rounded(T.field, dp(12).toFloat(), dp(1), T.border)
 			setPadding(dp(14), dp(10), dp(14), dp(10))
 			setOnEditorActionListener { _, _, _ -> load(text?.toString().orEmpty().trim()); true }
 		}

@@ -18,6 +18,8 @@ object People {
 	fun setFavorite(id: String, on: Boolean) {
 		known.getOrPut(id) { HashMap() }["isFavorite"] = on
 	}
+	fun rightNow(id: String) = known[id]?.get("rightNow") == true
+	fun forget() = known.clear()
 	fun visiting(id: String) = known[id]?.get("isVisiting") == true
 
 	/** "rightNow" (NOT_ACTIVE, HOSTING, NOT_HOSTING) or "rightNowStatus" (NONE, HIDDEN, ACTIVE, ACTIVE_WITH_BOOST). */
@@ -69,50 +71,6 @@ object People {
 			s < 86400 -> Lf("%.0f h", s / 3600)
 			else -> Lf("%.0f d", s / 86400)
 		}
-	}
-}
-
-/** Names of the profile choices (same lists as the iPhone app). */
-object Fields {
-	val lists: Map<String, List<Pair<Int, String>>> = mapOf(
-		"sexualPosition" to listOf(1 to "Top", 5 to "Vers top", 3 to "Versatile", 4 to "Vers bottom", 2 to "Bottom", 6 to "Side"),
-		"grindrTribes" to listOf(1 to "Bear", 2 to "Clean-cut", 3 to "Daddy", 4 to "Discreet", 5 to "Geek", 6 to "Jock", 7 to "Leather",
-			8 to "Otter", 9 to "Poz", 10 to "Rugged", 11 to "Trans", 12 to "Twink", 13 to "Sober"),
-		"bodyType" to listOf(1 to "Toned", 2 to "Average", 3 to "Large", 4 to "Muscular", 5 to "Slim", 6 to "Stocky"),
-		"lookingFor" to listOf(2 to "Chat", 3 to "Dates", 4 to "Friends", 5 to "Networking", 6 to "Relationship", 7 to "Hookups"),
-		"meetAt" to listOf(1 to "My place", 2 to "Your place", 3 to "Bar", 4 to "Coffee shop", 5 to "Restaurant"),
-		"nsfw" to listOf(1 to "Never", 2 to "Not at first", 3 to "Yes please"),
-		"relationshipStatus" to listOf(1 to "Single", 2 to "Dating", 3 to "Exclusive", 4 to "Committed", 5 to "Partnered", 6 to "Engaged",
-			7 to "Married", 8 to "Open relationship"),
-		"ethnicity" to listOf(1 to "Asian", 2 to "Black", 3 to "Latino", 4 to "Middle Eastern", 5 to "Mixed", 6 to "Native American",
-			9 to "South Asian", 7 to "White", 8 to "Other"),
-	)
-
-	fun text(p: JSONObject, key: String): String {
-		val raw = p.at(key) ?: return ""
-		val values = if (raw is org.json.JSONArray) p.values(key) else listOf(raw)
-		val options = lists[key] ?: return ""
-		return values.mapNotNull { v -> options.firstOrNull { it.first == (v as? Number)?.toInt() }?.let { L(it.second) } }.joinToString(", ")
-	}
-
-	/** Name, then text: what a profile shows under its photos. */
-	fun lines(p: JSONObject): List<Pair<String, String>> {
-		val out = ArrayList<Pair<String, String>>()
-		fun add(name: String, text: String) { if (text.isNotEmpty()) out.add(L(name) to text) }
-		val imperial = Prefs.p.getBoolean("fg.imperial", false)
-		val cm = p.num("height")
-		val kg = p.num("weight") / 1000
-		if (cm > 0) add("Height", if (imperial) { val inches = Math.round(cm / 2.54).toInt(); "${inches / 12}'${inches % 12}\"" } else "%.0f cm".format(cm))
-		if (kg > 0) add("Weight", if (imperial) "%.0f lb".format(kg * 2.20462) else "%.0f kg".format(kg))
-		add("Body type", text(p, "bodyType"))
-		add("Position", text(p, "sexualPosition"))
-		add("Ethnicity", text(p, "ethnicity"))
-		add("Relationship status", text(p, "relationshipStatus"))
-		add("Tribes", text(p, "grindrTribes"))
-		add("Looking for", text(p, "lookingFor"))
-		add("Meet at", text(p, "meetAt"))
-		add("Accepts NSFW pics", text(p, "nsfw"))
-		return out
 	}
 }
 

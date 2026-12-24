@@ -5,8 +5,6 @@ import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
-import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONObject
 import java.io.File
@@ -86,19 +84,14 @@ object Journal {
 
 /** Me › Journal: shows what the journal holds, newest first, with Copy and Clear. */
 class JournalActivity : Screen() {
-	private lateinit var list: LinearLayout
+	private lateinit var list: Form
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		val bar = bar(L("Journal"))
-		bar.addView(label(L("Copy"), 16f, T.accent).apply {
-			setPadding(dp(12), dp(10), dp(12), dp(10)); setOnClickListener { copyAll() }
-		})
-		bar.addView(label(L("Clear"), 16f, T.muted).apply {
-			setPadding(dp(12), dp(10), dp(14), dp(10)); setOnClickListener { Journal.clear(); fill() }
-		})
-		list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-		root.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(MATCH, MATCH))
+		barText(bar, L("Copy")) { copyAll() }
+		barText(bar, L("Clear")) { Journal.clear(); fill() }
+		list = page()
 		fill()
 	}
 
@@ -109,25 +102,19 @@ class JournalActivity : Screen() {
 	}
 
 	private fun fill() {
-		list.removeAllViews()
-		list.addView(label(L("What Grindr refused, crashes and pages that failed. It stays on this phone until you copy it."), 13f, T.muted).apply {
-			setPadding(dp(16), dp(16), dp(16), dp(12))
-		})
+		list.clear()
+		list.footer(L("What Grindr refused, crashes and pages that failed. It stays on this phone until you copy it."))
 		val lines = Journal.lines()
-		if (lines.isEmpty()) {
-			list.addView(label(L("Nothing to report."), 15f, T.muted).apply { setPadding(dp(16), dp(24), dp(16), dp(24)) })
-			return
-		}
-		for (line in lines.asReversed()) {
-			list.addView(TextView(this).apply {
-				text = line
-				typeface = Typeface.MONOSPACE
-				textSize = 11f
-				setTextColor(T.text)
-				setBackgroundColor(T.surface)
-				setPadding(dp(16), dp(10), dp(16), dp(10))
-				setTextIsSelectable(true)
-			}, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = 1 })
-		}
+		if (lines.isEmpty()) { list.footer(L("Nothing to report.")); return }
+		list.gap()
+		for (line in lines.asReversed()) list.view(TextView(this).apply {
+			text = line
+			typeface = Typeface.MONOSPACE
+			textSize = 11f
+			setTextColor(T.text)
+			setBackgroundColor(T.surface)
+			setPadding(dp(16), dp(10), dp(16), dp(10))
+			setTextIsSelectable(true)
+		})
 	}
 }

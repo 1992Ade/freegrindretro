@@ -37,14 +37,17 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 	private val pickedLabel = act.label("", 15f, T.accent, true)
 	private val selectButton = ImageView(act)
 	private val doneLabel = act.label(L("Done"), 16f, T.accent, true)
-	private val tabMessages = act.label(L("Messages"), 14f, T.text, true)
-	private val tabAlbums = act.label(L("Albums"), 14f, T.text, true)
-	private val chips = LinearLayout(act)
+	private val segment = Segment(act, listOf(L("Messages"), L("Albums"))) { switchTo(it == 1) }
+	private val chips = ChipBar(act)
 	private val actionBar = LinearLayout(act)
-	private val empty = act.label("", 15f, T.muted).apply { gravity = Gravity.CENTER; visibility = View.GONE }
+	private val empty = act.label("", 15f, T.muted).apply { gravity = Gravity.CENTER; visibility = View.GONE; setPadding(act.dp(24), 0, act.dp(24), 0) }
 	private val noPhoto = Img.noPhoto(act)
-	private val details = HashMap<String, JSONObject>()   // profiles, for online and position
-	private val readByThem = HashMap<String, Boolean>()
+	private val details = ProfileDetails(act.cacheDir) { later() }
+	private val reads = ReadStates { later() }
+	private val reFilter = Runnable { refilter() }
+	private fun later() { Net.main.removeCallbacks(reFilter); Net.main.postDelayed(reFilter, 300) }
+	private var pages = 0
+	private var again = false
 	// Declared with the other fields (before init) so paintChips, reached from init, never sees it null.
 	private val quick = listOf("unreadOnly", "favoritesOnly", "onlineNowOnly", "rightNowOnly", "readByThem", "sexualPositions", "oldestFirst")
 	// While the list is frozen (scrolled down, a filter, the oldest first or a selection), what came in waits here.
@@ -64,8 +67,13 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 	private var filtersShown = ""                             // the filters the rows were chosen with
 	private val justMoved = HashSet<String>()                 // went up in this update: never the anchor
 	override val view: View
-	private val live: (String, JSONObject) -> Unit = { type, _ ->
-		if (type.startsWith("chat.v1.message") || type.startsWith("chat.v1.conversation")) {
+	private val live: (String, JSONObject) -> Unit = { type, payload ->
+		if (type == "chat.v1.conversation_read") {
+			// The other person has read up to there: the ticks turn blue at once.
+			val p = payload.optJSONObject("payload") ?: payload
+			if (p.str("profileId") != App.me) reads.markRead(p.str("conversationId"), p.num("timestamp"))
+		} else if (type == "chat.v1.refresh_dynamic") { if (showAlbums) loadAlbums() }
+		else if (type.startsWith("chat.v1.message") || type.startsWith("chat.v1.conversation")) {
 			Net.main.removeCallbacks(soft)
 			Net.main.postDelayed(soft, 600)
 		}
@@ -84,38 +92,24 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 		selectButton.scaleType = ImageView.ScaleType.CENTER_INSIDE
 		selectButton.contentDescription = L("Select")
 		selectButton.setOnClickListener { toggleSelect() }
-		bar.addView(selectButton, LinearLayout.LayoutParams(act.dp(40), act.dp(44)))
+		bar.addView(selectButton, LinearLayout.LayoutParams(act.dp(40), MATCH))
 		doneLabel.setPadding(act.dp(8), 0, act.dp(4), 0)
 		doneLabel.visibility = View.GONE
 		doneLabel.setOnClickListener { toggleSelect() }
 		bar.addView(doneLabel)
 		bar.addView(pickedLabel.apply { setPadding(act.dp(4), 0, 0, 0) })
-		val seg = LinearLayout(act).apply { gravity = Gravity.CENTER }
-		for ((i, t) in listOf(tabMessages, tabAlbums).withIndex()) {
-			t.gravity = Gravity.CENTER
-			t.setPadding(act.dp(12), 0, act.dp(12), 0)
-			t.setOnClickListener { switchTo(i == 1) }
-			seg.addView(t, LinearLayout.LayoutParams(WRAP, act.dp(30)))
-		}
-		bar.addView(seg, LinearLayout.LayoutParams(0, WRAP, 1f))
+		val seg = FrameLayout(act)
+		seg.addView(segment, FrameLayout.LayoutParams(WRAP, act.dp(34), Gravity.CENTER))
+		bar.addView(seg, LinearLayout.LayoutParams(0, MATCH, 1f))
 		val arrows = LinearLayout(act)
-		arrows.addView(ImageView(act).apply {
-			setImageDrawable(act.icon("up", T.text)); scaleType = ImageView.ScaleType.CENTER_INSIDE
-			contentDescription = L("Back to top")
-			setOnClickListener { current().smoothScrollToPosition(0) }
-		}, LinearLayout.LayoutParams(act.dp(28), act.dp(40)))
-		arrows.addView(ImageView(act).apply {
-			setImageDrawable(act.icon("down", T.text)); scaleType = ImageView.ScaleType.CENTER_INSIDE
-			contentDescription = L("To the oldest")
-			setOnClickListener { val n = current().adapter?.itemCount ?: 0; if (n > 0) current().smoothScrollToPosition(n - 1) }
-		}, LinearLayout.LayoutParams(act.dp(28), act.dp(40)))
-		bar.addView(arrows)
+		arrows.addView(act.barIcon("up", T.accent, L("Back to top")) { current().smoothScrollToPosition(0) }.apply { setPadding(act.dp(2), act.dp(13), act.dp(2), act.dp(13)) }, LinearLayout.LayoutParams(act.dp(28), MATCH))
+		arrows.addView(act.barIcon("down", T.accent, L("To the oldest")) { val n = current().adapter?.itemCount ?: 0; if (n > 0) current().smoothScrollToPosition(n - 1) }.apply { setPadding(act.dp(2), act.dp(13), act.dp(2), act.dp(13)) },
+			LinearLayout.LayoutParams(act.dp(28), MATCH).apply { leftMargin = act.dp(2) })
+		bar.addView(arrows, LinearLayout.LayoutParams(WRAP, MATCH))
 		bar.addView(count.apply { setPadding(act.dp(6), 0, 0, 0) })
-		box.addView(bar, LinearLayout.LayoutParams(MATCH, act.dp(52)))
+		box.addView(bar, LinearLayout.LayoutParams(MATCH, act.dp(NavBar.HEIGHT)))
+		box.addView(View(act).apply { setBackgroundColor(T.border) }, LinearLayout.LayoutParams(MATCH, 1))
 
-		chips.gravity = Gravity.CENTER_VERTICAL
-		chips.setBackgroundColor(T.surface)
-		chips.setPadding(act.dp(6), 0, act.dp(6), act.dp(6))
 		box.addView(chips, LinearLayout.LayoutParams(MATCH, WRAP))
 
 		val frame = FrameLayout(act)
@@ -169,10 +163,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 	private fun switchTo(albumsTab: Boolean) {
 		if (selecting) toggleSelect()
 		showAlbums = albumsTab
-		for ((t, on) in listOf(tabMessages to !albumsTab, tabAlbums to albumsTab)) {
-			t.background = rounded(if (on) T.accent else T.surface2, act.dp(15).toFloat())
-			t.setTextColor(if (on) T.accentText else T.text)
-		}
+		segment.selected = if (albumsTab) 1 else 0
 		list.visibility = if (albumsTab) View.GONE else View.VISIBLE
 		albumGrid.visibility = if (albumsTab) View.VISIBLE else View.GONE
 		chips.visibility = if (albumsTab) View.GONE else View.VISIBLE
@@ -182,39 +173,24 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 	// MARK: Filters (Unread, favourites, Right Now asked to Grindr; online, read, position and the rest applied here)
 
 	private fun paintChips() {
-		chips.removeAllViews()
 		val f = Filters.get(true)
-		val off = T.muted
-		fun chip(icon: String, color: Int, on: Boolean, label: String, n: Int, click: () -> Unit) {
-			val c = LinearLayout(act).apply {
-				gravity = Gravity.CENTER
-				background = rounded(T.surface2, act.dp(16).toFloat(), act.dp(1), if (on) T.accent else T.border)
-				contentDescription = label
-				setOnClickListener { click() }
-			}
-			if (icon == "dot") c.addView(View(act).apply { background = rounded(color, act.dp(5).toFloat()) }, LinearLayout.LayoutParams(act.dp(10), act.dp(10)))
-			else c.addView(ImageView(act).apply { setImageDrawable(act.icon(icon, color)) }, LinearLayout.LayoutParams(act.dp(18), act.dp(18)))
-			if (n > 0) c.addView(act.label(n.toString(), 12f, T.accent, true).apply { setPadding(act.dp(3), 0, 0, 0) })
-			chips.addView(c, LinearLayout.LayoutParams(0, act.dp(32), 1f).apply { setMargins(act.dp(2), 0, act.dp(2), 0) })
-		}
+		fun on(k: String) = f.optBoolean(k)
 		fun toggle(k: String) { Filters.put(true, k, if (Filters.get(true).optBoolean(k)) null else true); paintChips(); reload() }
-		chip("envelope", if (f.optBoolean("unreadOnly")) T.accent else off, f.optBoolean("unreadOnly"), L("Unread"), 0) { toggle("unreadOnly") }
-		chip(if (f.optBoolean("favoritesOnly")) "star-on" else "star", if (f.optBoolean("favoritesOnly")) T.star else off, f.optBoolean("favoritesOnly"), L("★ Favorites"), 0) { toggle("favoritesOnly") }
-		chip("dot", if (f.optBoolean("onlineNowOnly")) T.online else off, f.optBoolean("onlineNowOnly"), L("Online"), 0) { toggle("onlineNowOnly") }
-		chip("splash", if (f.optBoolean("rightNowOnly")) T.rightNow else off, f.optBoolean("rightNowOnly"), L("Right Now"), 0) { toggle("rightNowOnly") }
-		chip("checks", if (f.optBoolean("readByThem")) T.read else off, f.optBoolean("readByThem"), L("Read by the other person"), 0) { toggle("readByThem") }
-		val roles = Filters.ints(f, "sexualPositions").size
-		chip("roles", if (roles > 0) T.accent else off, roles > 0, L("Position"), roles) {
-			val (_, title, options) = Filters.lists.first()
-			Filters.checklist(act, title, options, Filters.ints(Filters.get(true), "sexualPositions")) { p ->
-				Filters.put(true, "sexualPositions", if (p.isEmpty()) null else JSONArray(p)); paintChips(); refilter()
-			}
-		}
-		chip("sort", if (f.optBoolean("oldestFirst")) T.accent else off, f.optBoolean("oldestFirst"), L("Oldest first"), 0) { toggle("oldestFirst") }
+		val roles = Filters.ints(f, "sexualPositions")
 		val more = Filters.others(true, quick)
-		chip("sliders", if (more > 0) T.accent else off, more > 0, L("Filters"), more) {
-			act.startActivity(Intent(act, FiltersActivity::class.java).putExtra("inbox", true))
-		}
+		chips.show(listOf(
+			Chip("envelope", if (on("unreadOnly")) T.accent else T.muted, "", on("unreadOnly"), L("Unread")) { toggle("unreadOnly") },
+			Chip(if (on("favoritesOnly")) "star-on" else "star", if (on("favoritesOnly")) T.star else T.muted, "", on("favoritesOnly"), L("Favorites")) { toggle("favoritesOnly") },
+			Chip("dot", if (on("onlineNowOnly")) T.online else T.muted, "", on("onlineNowOnly"), L("Online")) { toggle("onlineNowOnly") },
+			Chip("splash", if (on("rightNowOnly")) T.rightNow else T.muted, "", on("rightNowOnly"), L("Right Now")) { toggle("rightNowOnly") },
+			Chip("checks", if (on("readByThem")) T.read else T.muted, "", on("readByThem"), L("Read by the other person")) { toggle("readByThem") },
+			Chip("roles", if (roles.isNotEmpty()) T.accent else T.muted, if (roles.isNotEmpty()) "${roles.size}" else "", roles.isNotEmpty(), L("Position")) {
+				Filters.positions(act, roles) { p -> Filters.put(true, "sexualPositions", if (p.isEmpty()) null else JSONArray(p)) }
+			},
+			Chip("sort", if (on("oldestFirst")) T.accent else T.muted, "", on("oldestFirst"), L("Oldest first")) { toggle("oldestFirst") },
+			Chip("sliders", if (more > 0) T.accent else T.muted, if (more > 0) "$more" else "", more > 0, L("Filters")) {
+				act.startActivity(Intent(act, FiltersActivity::class.java).putExtra("inbox", true))
+			}))
 	}
 
 	private fun askedBody(): Map<String, Any>? {
@@ -226,31 +202,48 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 
 	private fun other(d: JSONObject) = d.objects("participants").firstOrNull().str("profileId")
 
+	/** Same rules as on the iPhone: online, photo, distance and position come with the inbox;
+	 *  the rest is read once a day on each profile, and "read" in each conversation. */
 	private fun keeps(d: JSONObject, f: JSONObject): Boolean {
-		val pid = other(d)
-		val p = details[pid] ?: d.objects("participants").firstOrNull()
-		if (f.optBoolean("onlineNowOnly") && !People.isOnline(p)) return false
-		if (f.optBoolean("photoOnly") && d.objects("participants").firstOrNull().str("primaryMediaHash").isEmpty()) return false
-		if (f.optBoolean("readByThem") && readByThem[d.str("conversationId")] != true) return false
-		val roles = Filters.ints(f, "sexualPositions")
-		if (roles.isNotEmpty()) {
-			val pos = p?.let { if (it.has("sexualPosition")) it.num("sexualPosition").toInt() else -1 } ?: -1
-			if (pos !in roles && !(pos <= 0 && -1 in roles)) return false
+		val o = d.objects("participants").firstOrNull()
+		if (f.optBoolean("onlineNowOnly") && !People.isOnline(o)) return false
+		if (f.optBoolean("photoOnly") && o.str("primaryMediaHash").isEmpty()) return false
+		val max = f.optDouble("distance", 0.0)
+		if (max > 0) { val m = metres(o); if (m == null || m > max) return false }
+		if (!matches(o.at("position"), Filters.strings(f, "sexualPositions"))) return false
+		// Details last: they cost a request.
+		if (needsDetails(f)) {
+			val p = details.of(other(d)) ?: return false   // being read; the list is filtered again afterwards
+			for ((k, field) in detailLists) if (!matches(p.at(field), Filters.strings(f, k))) return false
+			if (!within(p.num("age"), f, "ageMin", "ageMax") || !within(p.num("height"), f, "heightCmMin", "heightCmMax") || !within(p.num("weight"), f, "weightGramsMin", "weightGramsMax")) return false
 		}
-		val maxDistance = f.optDouble("distance", 0.0)
-		if (maxDistance > 0 && (p == null || !p.has("distance") || p.num("distance") > maxDistance)) return false
-		for ((k, base) in listOf("ageMin" to "age", "ageMax" to "age", "heightCmMin" to "height", "heightCmMax" to "height", "weightGramsMin" to "weight", "weightGramsMax" to "weight")) {
-			val limit = f.optDouble(k, 0.0)
-			if (limit <= 0 || p == null || !p.has(base)) continue
-			val v = p.num(base)
-			if (k.endsWith("Min") && v < limit) return false
-			if (k.endsWith("Max") && v > limit) return false
-		}
+		if (f.optBoolean("readByThem") && reads.read(d) != true) return false
 		return true
 	}
 
-	private fun needsDetails(f: JSONObject) = f.optBoolean("onlineNowOnly") || Filters.ints(f, "sexualPositions").isNotEmpty() ||
-		f.optDouble("distance", 0.0) > 0 || Filters.ranges.any { f.optDouble(it.first, 0.0) > 0 }
+	private val detailLists = mapOf("genders" to "genders", "tags" to "profileTags", "tribes" to "grindrTribes", "bodyTypes" to "bodyType", "lookingFor" to "lookingFor", "meetAt" to "meetAt",
+		"nsfwPics" to "nsfw", "relationshipStatuses" to "relationshipStatus", "sexualHealth" to "sexualHealth")
+
+	private fun metres(o: JSONObject?): Double? = listOf("distanceMetres", "distanceMeters").firstOrNull { o.has(it) }?.let { o.num(it) }
+
+	/** value: a number, a text or a list of them; an empty choice keeps everyone. */
+	private fun matches(value: Any?, chosen: List<String>): Boolean {
+		if (chosen.isEmpty()) return true
+		val values = if (value is JSONArray) value.values() else listOfNotNull(value)
+		if (values.isEmpty()) return "-1" in chosen   // "not specified"
+		return values.any { it.str() in chosen }
+	}
+
+	private fun within(v: Double, f: JSONObject, lo: String, hi: String): Boolean {
+		val a = f.optDouble(lo, 0.0); val b = f.optDouble(hi, 0.0)
+		if (a <= 0 && b <= 0) return true
+		return v > 0 && v >= a && (b <= 0 || v <= b)
+	}
+
+	private fun needsDetails(f: JSONObject) = detailLists.keys.any { Filters.strings(f, it).isNotEmpty() } ||
+		Filters.ranges.any { f.optDouble(it.lo, 0.0) > 0 || f.optDouble(it.hi, 0.0) > 0 }
+
+	private fun filtersHere(f: JSONObject) = f.optBoolean("onlineNowOnly") || f.optBoolean("readByThem") || Filters.others(true, quick) > 0 || Filters.ints(f, "sexualPositions").isNotEmpty()
 
 	// MARK: Frozen list
 	// Scrolled down, with a filter, the oldest first or a selection: rows keep their
@@ -317,8 +310,6 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 			entries.clear(); entries.addAll(rows)
 			list.adapter?.notifyDataSetChanged()
 			showCount(); showEmpty(); updateBanner()
-			if (needsDetails(f)) fetchDetails()
-			if (f.optBoolean("readByThem")) fetchReads()
 			return
 		}
 		if (selecting) return   // rows must not move under the selection
@@ -340,46 +331,19 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 		}
 		showCount()
 		showEmpty()
-		if (needsDetails(f)) fetchDetails()
-		if (f.optBoolean("readByThem")) fetchReads()
 	}
-
-	private fun fetchDetails() {
-		val missing = all.map { other(it) }.filter { it.isNotEmpty() && !details.containsKey(it) }.take(30)
-		if (missing.isEmpty()) return
-		for (id in missing) details[id] = JSONObject()   // asked once
-		Net.req("POST", "/v3/profiles", mapOf("targetProfileIds" to missing.map { it.toLongOrNull() ?: 0L })) { r ->
-			for (p in r.json.objects("profiles")) { details[p.str("profileId")] = p; People.learn(p) }
-			refilter()
-		}
-	}
-
-	/** Whether the other person read my last message, asked to each conversation. */
-	private fun fetchReads() {
-		for (d in all.take(40)) {
-			val cid = d.str("conversationId")
-			if (readByThem.containsKey(cid)) continue
-			readByThem[cid] = false
-			if (d.str("preview.senderId") != App.me) continue
-			Net.req("GET", "/v5/chat/conversation/$cid/message?profile=false") { r ->
-				val read = r.json.num("lastReadTimestamp")
-				val last = r.json.objects("messages").maxOfOrNull { it.num("timestamp") } ?: 0.0
-				readByThem[cid] = read > 0 && read >= last
-				Net.main.removeCallbacks(reFilter)
-				Net.main.postDelayed(reFilter, 300)
-			}
-		}
-	}
-	private val reFilter = Runnable { refilter() }
 
 	// MARK: Loading
 
 	private fun reload() {
 		if (selecting) { refresh.isRefreshing = false; return }
+		if (loading) { again = true; return }
 		// Everything again, in order: nothing waits any more.
 		pendingNew.clear(); pendingMoved.clear(); untickedByArrival = 0
 		updateBanner()
+		if (Filters.others(true, quick) == 0) details.forgetWaiting()
 		nextPage = 1
+		pages = 0
 		loadPage(true)
 	}
 
@@ -389,8 +353,10 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 		Net.req("POST", "/v4/inbox?page=$nextPage", askedBody()) { r ->
 			loading = false
 			refresh.isRefreshing = false
-			if (r.error != null) return@req
+			if (again) { again = false; reload(); return@req }
+			if (r.error != null) { if (all.isEmpty()) { empty.text = r.error; empty.visibility = View.VISIBLE }; return@req }
 			if (reset) all.clear()
+			pages++
 			val seen = all.map { it.str("conversationId") }.toHashSet()
 			for (e in r.json.objects("entries")) {
 				val d = e.optJSONObject("data") ?: continue
@@ -400,7 +366,9 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 			nextPage = (r.json.at("nextPage") as? Number)?.toInt() ?: 0
 			refilter(reset)
 			// Oldest first needs the whole inbox, the oldest being on the last page.
-			if (oldestFirst() && nextPage in 1..60) loadPage(false)
+			if (oldestFirst() && nextPage > 0 && pages < 60) { loadPage(false); return@req }
+			// A filter applied here can empty a page: look further, within reason.
+			if (filtersHere(Filters.get(true)) && entries.size < 12 && nextPage > 0 && pages < 10) loadPage(false)
 		}
 	}
 
@@ -428,7 +396,6 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 				val newer = d.num("lastActivityTimestamp") > all[i].num("lastActivityTimestamp")
 				// My own answer is not news: the row is brought up to date where it is.
 				val fromThem = newer && d.str("preview.senderId") != App.me
-				if (newer) readByThem.remove(cid)
 				val ticked = tickedAt[cid]
 				if (fromThem && ticked != null && d.num("lastActivityTimestamp") > ticked) {
 					// Ticked, then a message came: unticked, so that it cannot be deleted unseen.
@@ -471,8 +438,13 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 
 	private fun showEmpty() {
 		val n = if (showAlbums) albums.size else entries.size
-		empty.text = if (showAlbums) L("Nobody has shared an album with you.") else L("No conversations.")
-		empty.visibility = if (n == 0 && (showAlbums || !loading)) View.VISIBLE else View.GONE
+		empty.text = when {
+			showAlbums -> L("Nobody has shared an album with you.")
+			loading || reads.busy || details.busy -> L("Loading…")
+			all.isNotEmpty() || Filters.active(Filters.get(true)).length() > 0 -> L("No conversation matches these filters.")
+			else -> L("No conversations.")
+		}
+		empty.visibility = if (n == 0) View.VISIBLE else View.GONE
 	}
 
 	/** Swipe left: Delete at once (a full swipe already says it, no question).
@@ -491,14 +463,14 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 				val cid = d.str("conversationId")
 				if (dir == androidx.recyclerview.widget.ItemTouchHelper.LEFT) {
 					Net.req("DELETE", "/v4/chat/conversation/$cid") { r ->
-						if (r.error != null) { act.toast(L("Failed") + " (${r.error})"); list.adapter?.notifyItemChanged(pos) } else removeRow(cid)
+						if (r.error != null) { act.alert(L("Failed"), r.error); list.adapter?.notifyItemChanged(pos) } else removeRow(cid)
 					}
 				} else {
 					list.adapter?.notifyItemChanged(pos)   // the row comes back while Grindr answers
 					val pinned = d.flag("pinned")
 					Net.req("POST", "/v4/chat/conversation/$cid/" + if (pinned) "unpin" else "pin") { r ->
 						// Pinned ones go to the top in Grindr's order: reload, like Grindr's app.
-						if (r.error != null) act.toast(L("Failed") + " (${r.error})") else reload()
+						if (r.error != null) act.alert(L("Failed"), r.error) else reload()
 					}
 				}
 			}
@@ -599,7 +571,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 				deleteProgressively(list)
 			}
 			if (fresh.isEmpty()) { remove(ids); return@req }
-			android.app.AlertDialog.Builder(act).setTitle(Lf("%ld conversation(s) received a message since your selection", fresh.size))
+			act.dialog().setTitle(Lf("%ld conversation(s) received a message since your selection", fresh.size))
 				.setPositiveButton(L("Keep them")) { _, _ -> remove(ids - fresh.toSet()) }
 				.setNeutralButton(L("Delete anyway")) { _, _ -> remove(ids) }
 				.setNegativeButton(L("Cancel"), null).show()
@@ -661,26 +633,44 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 		}
 	}
 
-	private class AlbumTile(ctx: Context) : RecyclerView.ViewHolder(Square(ctx)) {
-		val box = itemView as Square
+	/** Cover, the owner's face in the middle, name and time left at the bottom, photos and
+	 *  videos at the top left, NEW or a lock at the top right (FGAlbumTile). */
+	private class AlbumTile(ctx: Context) : RecyclerView.ViewHolder(Ratio(ctx, 1.25f)) {
+		val box = itemView as Ratio
 		val cover = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
 		val owner = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-		val name = ctx.label("", 12f, 0xFFFFFFFF.toInt(), true).apply { setSingleLine(); setShadowLayer(4f, 0f, 1f, 0xFF000000.toInt()) }
-		val check = ctx.label("✓", 14f, T.accentText, true).apply { gravity = Gravity.CENTER }
+		val name = ctx.label("", 12f, 0xFFFFFFFF.toInt()).apply { setSingleLine(); typeface = RowCell.MEDIUM; includeFontPadding = false; ellipsize = android.text.TextUtils.TruncateAt.END }
+		val left = ctx.label("", 11f, 0xD9FFFFFF.toInt()).apply { setSingleLine(); includeFontPadding = false }
+		val count = pill(ctx)
+		val flag = pill(ctx)
+		val check = ctx.label("✓", 15f, T.accentText, true).apply { gravity = Gravity.CENTER; includeFontPadding = false }
+
+		private fun pill(ctx: Context) = ctx.label("", 11f, 0xFFFFFFFF.toInt(), true).apply {
+			gravity = Gravity.CENTER; includeFontPadding = false; setSingleLine()
+			background = rounded(0x99000000.toInt(), ctx.dp(9).toFloat())
+			setPadding(ctx.dp(6), 0, ctx.dp(6), 0)
+		}
 
 		init {
 			box.clipRounded(ctx.dp(8).toFloat(), T.surface2)
 			box.layoutParams = RecyclerView.LayoutParams(MATCH, WRAP).apply { setMargins(ctx.dp(2), ctx.dp(2), ctx.dp(2), ctx.dp(2)) }
 			box.addView(cover, FrameLayout.LayoutParams(MATCH, MATCH))
-			// Owner's profile photo, centred on the tile (not pinned to a corner), like the iPhone app.
-			owner.clipRounded(ctx.dp(10).toFloat(), T.border)
-			if (android.os.Build.VERSION.SDK_INT >= 23) owner.foreground = rounded(0, ctx.dp(10).toFloat(), ctx.dp(2), 0xFFFFFFFF.toInt())
-			box.addView(owner, FrameLayout.LayoutParams(ctx.dp(60), ctx.dp(60), Gravity.CENTER))
-			box.addView(name, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply { setMargins(ctx.dp(6), 0, ctx.dp(6), ctx.dp(5)) })
-			check.background = rounded(T.accent, ctx.dp(11).toFloat())
-			box.addView(check, FrameLayout.LayoutParams(ctx.dp(22), ctx.dp(22), Gravity.TOP or Gravity.END).apply { setMargins(0, ctx.dp(5), ctx.dp(5), 0) })
+			box.addView(HalfShade(ctx), FrameLayout.LayoutParams(MATCH, MATCH))
+			val ring = FrameLayout(ctx).apply { background = rounded(0xFFFFFFFF.toInt(), ctx.dp(10).toFloat()); setPadding(ctx.dp(2), ctx.dp(2), ctx.dp(2), ctx.dp(2)) }
+			owner.clipRounded(ctx.dp(8).toFloat(), T.surface2)
+			ring.addView(owner, FrameLayout.LayoutParams(MATCH, MATCH))
+			box.addView(ring, FrameLayout.LayoutParams(ctx.dp(60), ctx.dp(60), Gravity.CENTER))
+			val bottom = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(ctx.dp(6), 0, ctx.dp(6), ctx.dp(5)) }
+			bottom.addView(name)
+			bottom.addView(left, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(2) })
+			box.addView(bottom, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
+			box.addView(count, FrameLayout.LayoutParams(WRAP, ctx.dp(18), Gravity.TOP or Gravity.START).apply { setMargins(ctx.dp(5), ctx.dp(5), 0, 0) })
+			box.addView(flag, FrameLayout.LayoutParams(WRAP, ctx.dp(18), Gravity.TOP or Gravity.END).apply { setMargins(0, ctx.dp(5), ctx.dp(5), 0) })
+			box.addView(check, FrameLayout.LayoutParams(ctx.dp(24), ctx.dp(24), Gravity.TOP or Gravity.END).apply { setMargins(0, ctx.dp(5), ctx.dp(5), 0) })
 		}
 	}
+
+	private fun ownerOf(a: JSONObject) = a.str("ownerProfileId").ifEmpty { a.str("profile.profileId") }
 
 	private inner class AlbumAdapter : RecyclerView.Adapter<AlbumTile>() {
 		override fun getItemCount() = albums.size
@@ -688,18 +678,35 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 		override fun onBindViewHolder(t: AlbumTile, position: Int) {
 			val a = albums[position]
 			val id = a.str("albumId")
-			val cover = a.str("coverUrl").ifEmpty { a.str("previewUrl") }.ifEmpty { a.objects("content").firstOrNull().str("thumbUrl") }
-			Img.load(t.cover, cover.ifEmpty { null }, null, act.dp(160))
 			val face = a.str("profile.profileUrl")
+			val name = a.str("profile.name").ifEmpty { a.str("name") }
+			Img.load(t.cover, listOf(a.str("coverContent.location"), a.str("coverContent.thumbUrl"), a.str("coverUrl"), face).firstOrNull { it.isNotEmpty() }, null, act.dp(180))
 			Img.load(t.owner, face.ifEmpty { null }, noPhoto, act.dp(80))
-			t.name.text = a.str("profile.name").ifEmpty { a.str("name") }
+			t.name.text = name.ifEmpty { L("Someone") }
+			val end = a.num("expiresAt").let { if (it > 0) it else a.num("expiresat") }
+			val rest = end - System.currentTimeMillis()
+			t.left.text = if (rest <= 0) "" else "⏳ " + if (rest < 3600e3) Lf("%.0f min", Math.ceil(rest / 60e3)) else if (rest < 86400e3) Lf("%.0f h", rest / 3600e3) else Lf("%.0f d", rest / 86400e3)
+			t.left.visibility = if (t.left.text.isEmpty()) View.GONE else View.VISIBLE
+			val photos = a.num("imageCount").toInt().let { if (it > 0) it else a.num("contentCount.imageCount").toInt() }
+			val videos = a.num("videoCount").toInt().let { if (it > 0) it else a.num("contentCount.videoCount").toInt() }
+			t.count.text = listOfNotNull(if (photos > 0) "📷 $photos" else null, if (videos > 0) "🎬 $videos" else null).joinToString("  ")
+			t.count.visibility = if (t.count.text.isEmpty()) View.GONE else View.VISIBLE
+			val locked = a.has("albumViewable") && !a.flag("albumViewable")
+			val fresh = a.flag("hasUnseenContent")
+			t.flag.text = if (locked) "🔒" else L("NEW")
+			t.flag.background = rounded(if (locked) 0x99000000.toInt() else T.accent, act.dp(9).toFloat())
+			t.flag.setTextColor(if (locked) 0xFFFFFFFF.toInt() else T.accentText)
+			t.flag.visibility = if (!selecting && (locked || fresh)) View.VISIBLE else View.GONE
 			val on = selecting && id in picked
-			t.check.visibility = if (on) View.VISIBLE else View.GONE
-			t.cover.alpha = if (selecting && !on) 0.5f else 1f
+			t.check.visibility = if (selecting) View.VISIBLE else View.GONE
+			t.check.text = if (on) "✓" else ""
+			t.check.background = if (on) rounded(T.accent, act.dp(12).toFloat()) else rounded(0x66000000, act.dp(12).toFloat(), act.dp(2), 0xFFFFFFFF.toInt())
+			t.cover.alpha = if (locked) 0.35f else 1f
+			t.itemView.contentDescription = "${t.name.text}, ${t.count.text}"
+			t.owner.setOnClickListener { if (selecting) pick(id, t.adapterPosition, albumGrid) else act.openProfile(ownerOf(a)) }
 			t.itemView.setOnClickListener {
 				if (selecting) { pick(id, t.adapterPosition, albumGrid); return@setOnClickListener }
-				act.startActivity(Intent(act, AlbumActivity::class.java).putExtra("id", id).putExtra("mine", false)
-					.putExtra("title", a.str("profile.name").ifEmpty { a.str("name") }).putExtra("owner", a.str("profile.profileId")))
+				act.startActivity(Intent(act, AlbumActivity::class.java).putExtra("id", id).putExtra("mine", false).putExtra("title", name).putExtra("owner", ownerOf(a)))
 			}
 			t.itemView.setOnLongClickListener { v -> longPress(id, t.adapterPosition, albumGrid, v); true }
 		}
@@ -707,85 +714,54 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 
 	// MARK: Conversations
 
-	private class Row(ctx: Context) : RecyclerView.ViewHolder(LinearLayout(ctx)) {
-		val check = ctx.label("", 16f, T.accentText, true).apply { gravity = Gravity.CENTER }
-		val photo = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-		val name = ctx.label("", 16f, T.text).apply { setSingleLine() }
-		val preview = ctx.label("", 13f, T.muted).apply { setSingleLine() }
-		val time = ctx.label("", 12f, T.muted)
-		val badge = ctx.label("", 11f, T.accentText, true).apply { gravity = Gravity.CENTER }
-		val star = ImageView(ctx)
-		val icons = ctx.label("", 12f, T.muted)
-
-		init {
-			val row = itemView as LinearLayout
-			row.gravity = Gravity.CENTER_VERTICAL
-			row.setPadding(ctx.dp(12), ctx.dp(8), ctx.dp(12), ctx.dp(8))
-			row.layoutParams = RecyclerView.LayoutParams(MATCH, WRAP)
-			row.addView(check, LinearLayout.LayoutParams(ctx.dp(24), ctx.dp(24)).apply { rightMargin = ctx.dp(10) })
-			val pic = FrameLayout(ctx)
-			photo.clipRounded(ctx.dp(6).toFloat(), T.surface2)
-			pic.addView(photo, FrameLayout.LayoutParams(ctx.dp(79), ctx.dp(79)))   // +13%, matches the iPhone
-			star.setImageDrawable(ctx.icon("star-on", T.star))
-			pic.addView(star, FrameLayout.LayoutParams(ctx.dp(15), ctx.dp(15)).apply { setMargins(ctx.dp(2), ctx.dp(2), 0, 0) })
-			row.addView(pic)
-			val texts = LinearLayout(ctx).apply {
-				orientation = LinearLayout.VERTICAL
-				setPadding(ctx.dp(12), 0, ctx.dp(8), 0)
-			}
-			texts.addView(name)
-			texts.addView(preview)
-			row.addView(texts, LinearLayout.LayoutParams(0, WRAP, 1f))
-			val right = LinearLayout(ctx).apply {
-				orientation = LinearLayout.VERTICAL
-				gravity = Gravity.END
-			}
-			right.addView(time)
-			val line = LinearLayout(ctx).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
-			line.addView(icons)
-			badge.background = rounded(T.accent, ctx.dp(9).toFloat())
-			badge.setPadding(ctx.dp(5), 0, ctx.dp(5), 0)
-			line.addView(badge, LinearLayout.LayoutParams(WRAP, ctx.dp(18)).apply { leftMargin = ctx.dp(4) })
-			right.addView(line, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = ctx.dp(4) })
-			row.addView(right)
-		}
-	}
+	private class Row(ctx: Context) : RecyclerView.ViewHolder(RowCell(ctx)) { val cell = itemView as RowCell }
 
 	private inner class Adapter : RecyclerView.Adapter<Row>() {
 		override fun getItemCount() = entries.size
 		override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Row(parent.context)
 		override fun onBindViewHolder(row: Row, position: Int) {
 			val d = entries[position]
+			val c = row.cell
 			val cid = d.str("conversationId")
-			val otherP = d.objects("participants").firstOrNull()
-			val hash = otherP.str("primaryMediaHash")
-			Img.load(row.photo, if (hash.isNotEmpty()) Img.thumb(hash) else null, noPhoto, act.dp(80))
+			val o = d.objects("participants").firstOrNull()
+			val pid = o.str("profileId")
+			val hash = o.str("primaryMediaHash")
+			Img.load(c.picture, if (hash.isNotEmpty()) Img.thumb(hash) else null, noPhoto, act.dp(RowCell.SIDE))
 			val unread = d.num("unreadCount").toInt()
-			row.name.text = d.str("name").ifEmpty { L("Someone") }
-			row.name.typeface = if (unread > 0) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-			row.preview.text = preview(d).replace('\n', ' ')
-			row.preview.setTextColor(if (unread > 0) T.text else T.muted)
-			row.time.text = People.ago(d.num("lastActivityTimestamp"))
-			row.badge.text = unread.toString()
-			row.badge.visibility = if (unread > 0) View.VISIBLE else View.GONE
-			row.icons.text = listOfNotNull(if (d.flag("pinned")) "📌" else null, if (d.flag("muted")) "🔕" else null).joinToString(" ")
-			val pid = otherP.str("profileId")
-			row.star.visibility = if (People.favorite(pid) ?: d.flag("favorite")) View.VISIBLE else View.GONE
+			val title = Rich(act)
+			if (d.flag("pinned")) title.icon("pushpin-on", T.accent).text(" ")
+			title.text(d.str("name").ifEmpty { L("Someone") })
+			if (d.flag("muted")) title.text(" ").icon("bell-off", T.muted)
+			c.title.text = title.done()
+			c.title.typeface = if (unread > 0) Typeface.DEFAULT_BOLD else RowCell.MEDIUM
+			c.showOnline(People.isOnline(o), People.visiting(pid))
+			c.favorite = People.favorite(pid) ?: d.flag("favorite")
+			c.rightNow = People.rightNowIn(d) ?: People.rightNow(pid)
+			val detail = Rich(act)
+			// My message was the last: one grey tick, two blue ones once read.
+			if (reads.lastIsMine(d)) {
+				val read = reads.read(d) == true
+				detail.icon(if (read) "checks" else "check", if (read) T.read else T.muted).text(" ")
+			}
+			var text = preview(d).replace('\n', ' ')
+			if (text.length > 70) text = text.substring(0, text.offsetByCodePoints(0, minOf(69, text.codePointCount(0, text.length)))) + "…"
+			detail.text(text, if (unread > 0) T.text else T.muted)
+			val meta = listOf(People.ago(d.num("lastActivityTimestamp")), People.distance(metres(o))).filter { it.isNotEmpty() }.joinToString(" · ")
+			detail.text("\n" + meta, T.muted, 12f)
+			c.detail.text = detail.done()
+			c.showBadge(unread)
 			val on = selecting && cid in picked
-			row.check.visibility = if (selecting) View.VISIBLE else View.GONE
-			row.check.text = if (on) "✓" else ""
-			row.check.background = if (on) rounded(T.accent, act.dp(12).toFloat()) else rounded(0, act.dp(12).toFloat(), act.dp(2), T.border)
-			row.itemView.setBackgroundColor(if (on) T.surface2 else 0)
-			row.photo.setOnClickListener {
-				if (selecting) pick(cid, row.adapterPosition, list)
-				else act.startActivity(Intent(act, ProfileActivity::class.java).putExtra("id", pid))
-			}
-			row.itemView.setOnClickListener {
+			c.check.visibility = if (selecting) View.VISIBLE else View.GONE
+			c.check.text = if (on) "✓" else ""
+			c.check.background = if (on) rounded(T.accent, act.dp(12).toFloat()) else rounded(0, act.dp(12).toFloat(), act.dp(2), T.border)
+			c.background = pressable(if (on) T.surface2 else T.surface)
+			c.picture.setOnClickListener { if (selecting) pick(cid, row.adapterPosition, list) else act.openProfile(pid) }
+			c.setOnClickListener {
 				if (selecting) { pick(cid, row.adapterPosition, list); return@setOnClickListener }
-				act.startActivity(Intent(act, ChatActivity::class.java)
-					.putExtra("conversation", cid).putExtra("profile", pid).putExtra("name", d.str("name")))
+				act.openChat(pid, d.str("name"), cid)
 			}
-			row.itemView.setOnLongClickListener { v -> longPress(cid, row.adapterPosition, list, v); true }
+			c.setOnLongClickListener { v -> longPress(cid, row.adapterPosition, list, v); true }
+			c.requestLayout()
 		}
 	}
 
@@ -808,10 +784,98 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 	}
 }
 
-fun Context.barIcon(name: String, onClick: () -> Unit) = ImageView(this).apply {
-	setImageDrawable(icon(name, T.text))
-	scaleType = ImageView.ScaleType.CENTER_INSIDE
-	setPadding(dp(10), dp(10), dp(10), dp(10))
-	layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
-	setOnClickListener { onClick() }
+/** Has the other person read my last message? The inbox does not say it, the conversation
+ *  does (lastReadTimestamp): asked once per conversation whose last message is mine, two at
+ *  a time, and kept until that conversation changes (FGReadStates). */
+class ReadStates(private val changed: () -> Unit) {
+	private class Known(val activity: Double, val read: Boolean, val at: Long)
+	private val known = HashMap<String, Known>()
+	private val queue = ArrayList<Pair<String, Double>>()
+	private val running = HashSet<String>()
+	val busy get() = queue.isNotEmpty() || running.isNotEmpty()
+
+	fun lastIsMine(d: JSONObject) = d.str("preview.senderId").let { it.isNotEmpty() && it == App.me }
+
+	/** true, false, or null when not known yet (a check is then queued). */
+	fun read(d: JSONObject): Boolean? {
+		if (!lastIsMine(d)) return false
+		val cid = d.str("conversationId")
+		val activity = d.num("lastActivityTimestamp")
+		val k = known[cid]
+		if (k != null && k.activity == activity && (k.read || System.currentTimeMillis() - k.at < 120000)) return k.read
+		if (cid !in running && queue.none { it.first == cid }) { queue.add(cid to activity); next() }
+		return if (k?.activity == activity) k.read else null
+	}
+
+	private fun next() {
+		while (running.size < 2 && queue.isNotEmpty()) {
+			val (cid, activity) = queue.removeAt(0)
+			running.add(cid)
+			Net.req("GET", "/v5/chat/conversation/$cid/message?profile=true") { r ->
+				running.remove(cid)
+				known[cid] = Known(activity, r.error == null && r.json.num("lastReadTimestamp") >= activity, System.currentTimeMillis())
+				changed()
+				next()
+			}
+		}
+	}
+
+	fun markRead(cid: String, upTo: Double) {
+		val k = known[cid] ?: return
+		if (k.activity > upTo) return
+		known[cid] = Known(k.activity, true, System.currentTimeMillis())
+		changed()
+	}
+}
+
+/** For the filters on age, body, tribes…: the inbox does not carry them. One request
+ *  per profile, three at a time, kept for a day (FGProfileDetails). */
+class ProfileDetails(cache: java.io.File, private val changed: () -> Unit) {
+	private val keys = listOf("age", "height", "weight", "genders", "profileTags", "grindrTribes", "bodyType", "lookingFor", "meetAt", "nsfw", "relationshipStatus", "sexualHealth", "sexualPosition")
+	private val file = java.io.File(cache, "fg-profiles.json")
+	private val known = HashMap<String, JSONObject>()
+	private val waiting = ArrayList<String>()
+	private val running = HashSet<String>()
+	val busy get() = waiting.isNotEmpty() || running.isNotEmpty()
+	private val save = Runnable {
+		val text = JSONObject(known as Map<*, *>).toString()
+		Net.bg { try { file.writeText(text) } catch (e: Exception) {} }
+	}
+
+	init {
+		val limit = System.currentTimeMillis() / 1000.0 - 86400
+		(try { Json.parse(file.readText()) } catch (e: Exception) { null } as? JSONObject)?.let { o ->
+			for (k in o.keys()) o.optJSONObject(k)?.takeIf { it.optDouble("at", 0.0) > limit && it.has("v2") }?.let { known[k] = it }
+		}
+	}
+
+	fun of(id: String): JSONObject? {
+		if (id.isEmpty()) return null
+		known[id]?.let { return it }
+		if (id !in waiting && id !in running) { waiting.add(id); next() }
+		return null
+	}
+
+	fun forgetWaiting() = waiting.clear()
+
+	private fun next() {
+		while (running.size < 3 && waiting.isNotEmpty()) {
+			val id = waiting.removeAt(0)
+			running.add(id)
+			Net.req("GET", "/v7/profiles/$id") { r ->
+				running.remove(id)
+				val p = r.json.objects("profiles").firstOrNull()
+				// A profile that can't be read is not asked again and again.
+				known[id] = JSONObject().put("at", System.currentTimeMillis() / 1000.0).put("v2", true).apply { for (k in keys) p.at(k)?.let { put(k, it) } }
+				changed()
+				Net.main.removeCallbacks(save); Net.main.postDelayed(save, 3000)
+				next()
+			}
+		}
+	}
+}
+
+/** As wide as its column, "ratio" times as high. */
+class Ratio(ctx: Context, private val ratio: Float) : FrameLayout(ctx) {
+	override fun onMeasure(w: Int, h: Int) = super.onMeasure(w, MeasureSpec.makeMeasureSpec((MeasureSpec.getSize(w) * ratio).toInt(), MeasureSpec.EXACTLY))
 }

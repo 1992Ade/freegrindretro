@@ -18,54 +18,49 @@ class RightNowTab(act: MainActivity) : Tab(act) {
 	private var posts: List<JSONObject> = emptyList()
 	private val refresh = SwipeRefreshLayout(act)
 	private val list = RecyclerView(act)
-	private val chips = LinearLayout(act)
+	private val chips = ChipBar(act)
+	private var asked = ""
 	private val empty = act.label("", 15f, T.muted).apply { gravity = Gravity.CENTER; setPadding(act.dp(24), 0, act.dp(24), 0) }
 	private val noPhoto = Img.noPhoto(act)
 	// My own post (if any) and how many free sessions Grindr grants.
 	private var mine: JSONObject? = null
 	private var freeLeft: String? = null
-	private val activeButton = act.label(L("Activate"), 14f, T.accent, true).apply {
+	private val activeButton = act.label(L("Activate"), 16f, T.accent).apply {
+		typeface = RowCell.MEDIUM
 		gravity = Gravity.CENTER
-		setPadding(act.dp(12), act.dp(6), act.dp(12), act.dp(6))
-		background = rounded(T.surface2, act.dp(14).toFloat(), act.dp(1), T.accent)
+		setPadding(act.dp(14), 0, act.dp(4), 0)
+		setOnClickListener { activateOrStop() }
 	}
-	private val activeInfo = act.label("", 12f, T.muted)
+	private val activeInfo = act.label("", 13f, T.muted).apply { gravity = Gravity.CENTER; setPadding(act.dp(4), 0, act.dp(8), 0) }
 	private val tick = Runnable { updateMine() }
 	override val view: View
 
 	init {
 		val box = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
-		// Top bar: Activate/Stop button + time left on the left, title and filter chips on the right.
-		val topBar = LinearLayout(act).apply {
-			orientation = LinearLayout.HORIZONTAL
-			gravity = Gravity.CENTER_VERTICAL
-			setBackgroundColor(T.surface)
-			setPadding(act.dp(10), act.dp(6), act.dp(10), act.dp(6))
-		}
-		activeButton.setOnClickListener { activateOrStop() }
-		topBar.addView(activeButton)
-		topBar.addView(activeInfo.apply { setPadding(act.dp(8), 0, act.dp(8), 0) })
-		topBar.addView(View(act), LinearLayout.LayoutParams(0, 1, 1f))   // spacer
-		topBar.addView(act.label(L("My post"), 14f, T.accent, true).apply {
-			setPadding(act.dp(8), act.dp(6), act.dp(8), act.dp(6))
+		// Left: the button, and beside it how many free posts Grindr leaves, or the time
+		// left in the session that is running. Middle: the Right Now splash. Right: my post.
+		val bar = NavBar(act)
+		bar.left.addView(activeButton, LinearLayout.LayoutParams(WRAP, MATCH))
+		bar.left.addView(activeInfo, LinearLayout.LayoutParams(WRAP, MATCH))
+		bar.middle = ImageView(act).apply { setImageDrawable(act.icon("splash", T.rightNow)); contentDescription = L("Right Now"); layoutParams = ViewGroup.LayoutParams(act.dp(26), act.dp(26)); minimumWidth = act.dp(26); minimumHeight = act.dp(26) }
+		bar.right.addView(act.label(L("My post"), 16f, T.accent).apply {
+			gravity = Gravity.CENTER
+			setPadding(act.dp(8), 0, act.dp(14), 0)
 			setOnClickListener { composeMyPost() }
-		})
-		box.addView(topBar, LinearLayout.LayoutParams(MATCH, WRAP))
-
-		chips.setBackgroundColor(T.surface)
-		chips.gravity = Gravity.CENTER_VERTICAL
-		chips.setPadding(act.dp(8), act.dp(6), act.dp(8), act.dp(6))
+		}, LinearLayout.LayoutParams(WRAP, MATCH))
+		box.addView(bar, LinearLayout.LayoutParams(MATCH, act.dp(NavBar.HEIGHT)))
+		box.addView(View(act).apply { setBackgroundColor(T.border) }, LinearLayout.LayoutParams(MATCH, 1))
 		box.addView(chips, LinearLayout.LayoutParams(MATCH, WRAP))
 		list.layoutManager = LinearLayoutManager(act)
 		list.adapter = Adapter()
 		val frame = FrameLayout(act)
-		frame.addView(list, FrameLayout.LayoutParams(MATCH, MATCH))
-		frame.addView(empty, FrameLayout.LayoutParams(MATCH, MATCH))
-		refresh.addView(frame)
+		refresh.addView(list)
+		frame.addView(refresh, FrameLayout.LayoutParams(MATCH, MATCH))
+		frame.addView(empty, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER))
 		refresh.setColorSchemeColors(T.accent)
 		refresh.setProgressBackgroundColorSchemeColor(T.surface)
 		refresh.setOnRefreshListener { load(); loadMine() }
-		box.addView(refresh, LinearLayout.LayoutParams(MATCH, 0, 1f))
+		box.addView(frame, LinearLayout.LayoutParams(MATCH, 0, 1f))
 		view = box
 	}
 
@@ -94,11 +89,15 @@ class RightNowTab(act: MainActivity) : Tab(act) {
 		val m = mine
 		if (m == null) {
 			activeButton.text = L("Activate")
+			activeButton.setTextColor(T.accent)
+			activeInfo.setTextColor(T.muted)
 			activeInfo.text = freeLeft?.let { Lf("%@ left", it) } ?: ""
 			return
 		}
 		val hidden = m.optString("postStatus") == "HIDDEN"
 		activeButton.text = L(if (hidden) "Resume" else "Stop")
+		activeButton.setTextColor(if (hidden) T.accent else T.rightNow)
+		activeInfo.setTextColor(if (hidden) T.muted else T.rightNow)
 		val end = m.optDouble("expiration", 0.0)
 		if (end > 0) {
 			val left = ((end - System.currentTimeMillis()) / 1000).toLong()
@@ -114,8 +113,11 @@ class RightNowTab(act: MainActivity) : Tab(act) {
 			// Already running: Stop hides, Resume shows it again — same endpoint, flipped flag.
 			val postId = m.optString("id").ifEmpty { m.optString("postId") }
 			val hidden = m.optString("postStatus") == "HIDDEN"
+			activeButton.isEnabled = false
 			Net.req("PATCH", "/v1/rightnow/posts/$postId/settings", mapOf("hidden" to !hidden)) { r ->
-				if (r.error != null) act.toast(L("Failed") + " (${r.error})") else loadMine()
+				activeButton.isEnabled = true
+				if (r.error != null) act.alert(L("Failed"), r.error)
+				loadMine(); load()
 			}
 			return
 		}
@@ -129,9 +131,9 @@ class RightNowTab(act: MainActivity) : Tab(act) {
 					"media" to emptyList<Any>(),
 				)) { r ->
 					if (r.error != null) {
-						act.toast(L("Failed") + " (${r.error})")
+						act.alert(L("Failed"), r.error)
 					} else if ((r.json as? JSONObject)?.optJSONObject("post")?.optString("postStatus") == "AWAITING_PAYMENT") {
-						act.dialog().setTitle(L("No free post left")).setMessage(L("Grindr limits free Right Now posts.")).setPositiveButton(L("OK"), null).show()
+						act.alert(L("No free post left"), L("Grindr limits free Right Now posts."))
 					}
 					loadMine(); load()
 				}
@@ -146,70 +148,71 @@ class RightNowTab(act: MainActivity) : Tab(act) {
 		act.startActivity(Intent(act, RightNowComposerActivity::class.java))
 	}
 
-	private fun filters(): JSONObject = Json.parse(Prefs.p.getString("fg.rightnow.filters", "")) as? JSONObject ?: JSONObject()
+	// MARK: Filters (sort, age, position, hosting, as in Open Grind)
+
+	private fun filters(): JSONObject = Json.parse(Prefs.p.getString("fg.rn.filters", "")) as? JSONObject ?: JSONObject()
+	private fun keep(change: JSONObject.() -> Unit) = Prefs.p.edit().putString("fg.rn.filters", filters().apply(change).toString()).apply()
+	private fun set(change: JSONObject.() -> Unit) { keep(change); paintChips(); load() }
 
 	private fun paintChips() {
-		chips.removeAllViews()
 		val f = filters()
-		val roles = Filters.ints(f, "sexualPositions")
-		chips.addView(act.label(L("Right Now"), 17f, T.text, true), LinearLayout.LayoutParams(0, WRAP, 1f))
-		val c = LinearLayout(act).apply {
-			gravity = Gravity.CENTER
-			background = rounded(if (roles.isNotEmpty()) T.surface2 else T.surface, act.dp(16).toFloat(), act.dp(1), if (roles.isNotEmpty()) T.accent else T.border)
-			setPadding(act.dp(12), 0, act.dp(12), 0)
-			setOnClickListener {
-				val (_, title, options) = Filters.lists.first()
-				Filters.checklist(act, title, options, roles) { p ->
-					Prefs.p.edit().putString("fg.rightnow.filters", JSONObject().apply { if (p.isNotEmpty()) put("sexualPositions", JSONArray(p)) }.toString()).apply()
-					paintChips(); load()
-				}
-			}
-		}
-		c.addView(ImageView(act).apply { setImageDrawable(act.icon("roles", if (roles.isNotEmpty()) T.accent else T.muted)) }, LinearLayout.LayoutParams(act.dp(18), act.dp(18)))
-		c.addView(act.label(if (roles.isEmpty()) L("Position") else roles.size.toString(), 13f, if (roles.isEmpty()) T.text else T.accent, true).apply { setPadding(act.dp(6), 0, 0, 0) })
-		chips.addView(c, LinearLayout.LayoutParams(WRAP, act.dp(32)))
+		val near = f.optString("sort") == "DISTANCE"
+		val lo = f.optInt("ageMin"); val hi = f.optInt("ageMax")
+		val roles = Filters.ints(f, "positions")
+		val hosting = f.opt("hosting") as? Boolean
+		chips.show(listOf(
+			Chip(null, 0, if (near) L("Nearest") else L("Newest"), true) { set { put("sort", if (near) "NEWEST" else "DISTANCE") } },
+			Chip(null, 0, if (lo > 0 || hi > 0) "${if (lo > 0) lo else 18}–${if (hi > 0) hi else 99}" else L("Age"), lo > 0 || hi > 0) { pickAge(lo, hi) },
+			Chip(null, 0, if (roles.isEmpty()) L("Position") else "${L("Position")} (${roles.size})", roles.isNotEmpty()) {
+				Filters.positions(act, roles) { p -> keep { if (p.isEmpty()) remove("positions") else put("positions", JSONArray(p)) } }
+			},
+			Chip("house", if (hosting != null) T.accent else T.muted, if (hosting == null) L("Hosting") else if (hosting) L("Can host") else L("Can't host"), hosting != null) {
+				set { if (hosting == null) put("hosting", true) else if (hosting) put("hosting", false) else remove("hosting") }
+			}))
+	}
+
+	/** The same double slider as in the filters, with the ages chosen and the ends of the line. */
+	private fun pickAge(lo: Int, hi: Int) {
+		var a: Int? = lo.takeIf { it > 0 }; var b: Int? = hi.takeIf { it > 0 }
+		val row = act.rangeRow(L("Age"), 18, 99, a ?: 18, b ?: 99, { "$it" }) { x, y -> a = x; b = y }
+		act.dialog().setView(act.boxed(row)).setNegativeButton(L("Cancel"), null)
+			.setNeutralButton(L("Clear")) { _, _ -> set { remove("ageMin"); remove("ageMax") } }
+			.setPositiveButton(L("OK")) { _, _ -> set { if (a == null) remove("ageMin") else put("ageMin", a); if (b == null) remove("ageMax") else put("ageMax", b) } }
+			.show()
+	}
+
+	private fun query(): String {
+		val f = filters()
+		val q = arrayListOf("sort=" + if (f.optString("sort") == "DISTANCE") "DISTANCE" else "NEWEST")
+		(f.opt("hosting") as? Boolean)?.let { q.add("hosting=$it") }
+		if (f.has("ageMin") || f.has("ageMax")) { q.add("ageMin=${f.optInt("ageMin", 18)}"); q.add("ageMax=${f.optInt("ageMax", 99)}") }
+		Filters.ints(f, "positions").takeIf { it.isNotEmpty() }?.let { q.add("sexualPositions=" + it.joinToString(",")) }
+		return q.joinToString("&")
 	}
 
 	private fun load() {
-		val hash = Geo.hash()
-		if (hash == null) { empty.text = L("Location unavailable. Allow location or set one in Me → Location."); empty.visibility = View.VISIBLE; return }
-		refresh.isRefreshing = true
-		val roles = Filters.ints(filters(), "sexualPositions")
-		val q = "nearbyGeoHash=${Geo.coarse(hash)}" + (if (roles.isNotEmpty()) "&sexualPositions=" + roles.joinToString(",") else "")
+		val q = query()
+		asked = q
+		if (posts.isEmpty()) { empty.text = L("Loading…"); empty.visibility = View.VISIBLE }
 		Net.req("GET", "/v4/rightnow/feed?$q") { r ->
 			refresh.isRefreshing = false
+			if (asked != q) return@req   // answer to older filters
 			posts = r.json.objects("items").filter { val t = it.optString("type"); t.contains("post") && !t.contains("locked") }.mapNotNull { it.optJSONObject("data") }
 			empty.text = r.error ?: L("No Right Now posts with these filters.")
 			empty.visibility = if (posts.isEmpty()) View.VISIBLE else View.GONE
 			list.adapter?.notifyDataSetChanged()
+			// The posts do not say who is a favorite.
+			val ids = posts.mapNotNull { profileOf(it).str("profileId").toLongOrNull() }.distinct().take(30)
+			if (ids.isNotEmpty()) Net.req("POST", "/v3/profiles", mapOf("targetProfileIds" to ids)) { p ->
+				for (x in p.json.objects("profiles")) People.learn(x)
+				list.adapter?.notifyDataSetChanged()
+			}
 		}
 	}
 
 	private fun profileOf(post: JSONObject) = post.optJSONObject("profile") ?: post
 
-	private class Row(ctx: android.content.Context) : RecyclerView.ViewHolder(LinearLayout(ctx)) {
-		val photo = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-		val name = ctx.label("", 16f, T.text, true).apply { setSingleLine() }
-		val text = ctx.label("", 14f, T.text)
-		val meta = ctx.label("", 12f, T.muted)
-		val picture = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-
-		init {
-			val row = itemView as LinearLayout
-			row.layoutParams = RecyclerView.LayoutParams(MATCH, WRAP).apply { bottomMargin = 1 }
-			row.setBackgroundColor(T.surface)
-			row.setPadding(ctx.dp(14), ctx.dp(10), ctx.dp(14), ctx.dp(10))
-			photo.clipRounded(ctx.dp(8).toFloat(), T.surface2)
-			row.addView(photo, LinearLayout.LayoutParams(ctx.dp(81), ctx.dp(81)))   // +13%, matches the iPhone
-			val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(ctx.dp(12), 0, 0, 0) }
-			col.addView(name)
-			col.addView(text)
-			col.addView(meta)
-			picture.clipRounded(ctx.dp(8).toFloat(), T.surface2)
-			col.addView(picture, LinearLayout.LayoutParams(ctx.dp(158), ctx.dp(158)).apply { topMargin = ctx.dp(6) })   // +13%
-			row.addView(col, LinearLayout.LayoutParams(0, WRAP, 1f))
-		}
-	}
+	private class Row(ctx: android.content.Context) : RecyclerView.ViewHolder(RowCell(ctx).apply { grows = true }) { val cell = itemView as RowCell }
 
 	private inner class Adapter : RecyclerView.Adapter<Row>() {
 		override fun getItemCount() = posts.size
@@ -217,24 +220,31 @@ class RightNowTab(act: MainActivity) : Tab(act) {
 		override fun onBindViewHolder(r: Row, position: Int) {
 			val post = posts[position]
 			val p = profileOf(post)
-			val hash = p.str("profileImageMediaHash").ifEmpty { p.str("primaryMediaHash") }
-			Img.load(r.photo, if (hash.isNotEmpty()) Img.thumb(hash) else null, noPhoto, act.dp(80))
-			r.name.text = p.str("displayName").ifEmpty { L("Someone") }
-			r.text.text = post.str("text")
-			r.text.visibility = if (r.text.text.isEmpty()) View.GONE else View.VISIBLE
-			val dist = if (post.has("distance")) People.distance(post.num("distance")) else if (p.has("distance")) People.distance(p.num("distance")) else ""
-			r.meta.text = listOf(dist, People.ago(post.num("createdAt").let { if (it == 0.0) post.num("created") else it })).filter { it.isNotEmpty() }.joinToString(" · ")
+			val c = r.cell
+			val pid = p.str("profileId")
+			val hash = p.str("mediaHash")
+			Img.load(c.picture, if (hash.isNotEmpty()) Img.thumb(hash) else null, noPhoto, act.dp(RowCell.SIDE))
+			c.title.text = p.str("displayName").ifEmpty { L("Someone") } + if (p.num("age") > 0) ", " + p.str("age") else ""
+			c.showOnline(People.isOnline(post), People.visiting(pid))
+			c.favorite = People.favorite(pid) == true
+			c.rightNow = true
+			val far = if (post.has("distance")) post.num("distance") else if (p.has("distance")) p.num("distance") else null
+			val meta = listOf(People.distance(far), if (post.flag("hosting")) L("Can host") else "", People.ago(post.num("posted"))).filter { it.isNotEmpty() }.joinToString(" · ")
+			c.detail.text = listOf(post.str("text"), meta).filter { it.isNotEmpty() }.joinToString("\n")
 			var media = post.objects("media").firstOrNull()
 			media?.optJSONObject("data")?.let { media = it }
-			val thumb = media.str("thumbnailUrl").ifEmpty { media.str("fullImageUrl") }
-			r.picture.visibility = if (thumb.isEmpty()) View.GONE else View.VISIBLE
+			val full = media.str("fullImageUrl").ifEmpty { media.str("thumbnailUrl") }
+			val thumb = media.str("thumbnailUrl").ifEmpty { full }
+			c.media.visibility = if (thumb.isEmpty()) View.GONE else View.VISIBLE
 			if (thumb.isNotEmpty()) {
-				Img.load(r.picture, thumb, null, act.dp(160))
-				val full = media.str("fullImageUrl").ifEmpty { thumb }
-				r.picture.setOnClickListener { act.startActivity(Intent(act, PhotoViewerActivity::class.java).putStringArrayListExtra("urls", arrayListOf(full)).putExtra("save", false)) }
+				// Photos Grindr marks as explicit are only shown once tapped.
+				if (media.flag("shouldBlur")) { c.media.scaleType = ImageView.ScaleType.CENTER_INSIDE; Img.load(c.media, null, act.icon("hidden", T.muted)) }
+				else { c.media.scaleType = ImageView.ScaleType.CENTER_CROP; Img.load(c.media, thumb, null, act.dp(84)) }
+				c.media.setOnClickListener { act.startActivity(Intent(act, PhotoViewerActivity::class.java).putStringArrayListExtra("urls", arrayListOf(full)).putExtra("save", false)) }
 			}
-			val pid = p.str("profileId")
-			r.itemView.setOnClickListener { if (pid.isNotEmpty()) act.startActivity(Intent(act, ProfileActivity::class.java).putExtra("id", pid)) }
+			c.picture.setOnClickListener { act.openProfile(pid) }
+			c.setOnClickListener { act.openChat(pid, p.str("displayName")) }
+			c.requestLayout()
 		}
 	}
 }

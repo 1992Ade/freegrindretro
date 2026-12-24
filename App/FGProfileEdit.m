@@ -278,6 +278,7 @@ static NSMutableDictionary<NSString *, NSArray *> *FGFetchedOptions;   // gender
 	cell.textLabel.textColor = [FGTheme text];
 	cell.detailTextLabel.textColor = [FGTheme muted];
 	cell.detailTextLabel.numberOfLines = large ? 0 : 1;
+	if (large) cell.detailTextLabel.textAlignment = NSTextAlignmentJustified;
 	if ([row[2] isEqualToString:@"switch"]) {
 		UISwitch *s = [UISwitch new];
 		s.on = FGFlag(self.form[row[0]]);
@@ -488,7 +489,7 @@ static NSMutableDictionary<NSString *, NSArray *> *FGFetchedOptions;   // gender
 	cell.selectionStyle = UITableViewCellSelectionStyleNone;
 	cell.textLabel.textColor = [FGTheme text];
 	cell.detailTextLabel.textColor = [FGTheme muted];
-	cell.detailTextLabel.numberOfLines = 0;
+	[cell.detailTextLabel fg_justify];
 	NSString *where = [FGUtil str:t[@"locationName"]], *notes = [FGUtil str:t[@"notes"]];
 	cell.textLabel.text = where.length ? where : L(@"Trip");
 	cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ – %@%@%@", [FGTripsViewController day:FGDbl(t[@"startDate"])], [FGTripsViewController day:FGDbl(t[@"endDate"])],

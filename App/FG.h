@@ -71,6 +71,38 @@ CGFloat FGLuma(UIColor *c);   // 0 black … 1 white
 + (UIImage *)checker;
 @end
 
+#pragma mark - Controls
+
+// Two thumbs on one line. At both ends: no limit.
+@interface FGRangeSlider : UIControl
+@property (nonatomic) NSInteger minimum, maximum, from, to;
+@end
+
+// The slider with its name, the values chosen and the two ends of the line.
+@interface FGRangeView : UIView
+- (instancetype)initWithTitle:(NSString *)title min:(NSInteger)min max:(NSInteger)max from:(NSInteger)from to:(NSInteger)to show:(NSString *(^)(NSInteger value))show;   // from, to: 0 = not set
+@property (nonatomic, readonly) NSInteger from, to;   // 0, 0 when nothing is limited
+@property (nonatomic, copy, nullable) void (^onDone)(NSInteger from, NSInteger to);   // the finger is lifted
+@end
+
+@interface FGRangeViewController : UIViewController
+- (instancetype)initWithTitle:(NSString *)title range:(FGRangeView *)range;
+@end
+
+// Two or three choices in pills: the one shown is filled with the main colour.
+@interface FGPills : UIControl
+- (instancetype)initWithItems:(NSArray<NSString *> *)names;
+@property (nonatomic) NSInteger selectedSegmentIndex;
+@end
+
+@interface FGRoundButton : UIButton
++ (instancetype)icon:(NSString *)icon color:(UIColor *)color symbol:(UIColor *)symbol label:(NSString *)label;
+@end
+
+@interface UILabel (FGLongText)
+- (void)fg_justify;   // a text of several lines, straight on both sides
+@end
+
 #pragma mark - Utilities
 
 @interface FGUtil : NSObject

@@ -1,6 +1,8 @@
 package app.freegrindretro
 
 import android.app.Activity
+import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
@@ -9,145 +11,156 @@ import android.graphics.Paint
 import android.graphics.Shader
 import android.graphics.drawable.ShapeDrawable
 import android.graphics.drawable.shapes.RoundRectShape
-import android.text.Editable
-import android.text.TextWatcher
+import android.os.Bundle
 import android.view.View
-import android.widget.EditText
-import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.SeekBar
+import android.widget.TextView
 
-/** Hue, saturation, brightness and opacity, swatches and a hex code, as on the iPhone. */
-object ColorPicker {
-	private val presets = longArrayOf(0xFFCC01, 0xFF7400, 0xFF3B30, 0xFF2D92, 0xAF52DE, 0x5856D6, 0x007AFF, 0x32ADE6, 0x34C759, 0x00C7BE,
-		0x0F131A, 0x1C1C1E, 0x2C2C2E, 0x3A3A3C, 0x8E8E93, 0xD1D1D6, 0xF5F7FA, 0xFFFFFF, 0x1A2A3A, 0x2A1A2E)
+/** Hue, saturation, intensity and opacity, ready-made colours and a hex code (FGColorPickerViewController). */
+class ColorActivity : Screen() {
+	companion object {
+		private val presets = longArrayOf(0xFFCC01, 0xFF7400, 0xFF3B30, 0xFF2D92, 0xAF52DE, 0x5856D6, 0x007AFF, 0x32ADE6, 0x34C759, 0x00C7BE,
+			0x0F131A, 0x1C1C1E, 0x2C2C2E, 0x3A3A3C, 0x8E8E93, 0xD1D1D6, 0xF5F7FA, 0xFFFFFF, 0x1A2A3A, 0x2A1A2E)
+		private var pending: Triple<String, Int, (Int) -> Unit>? = null
 
-	/** Grey and white squares, seen through a transparent colour. */
-	private fun checker(a: Activity): ShapeDrawable {
-		val n = a.dp(8)
-		val bmp = Bitmap.createBitmap(n * 2, n * 2, Bitmap.Config.ARGB_8888)
-		Canvas(bmp).apply {
-			drawColor(0xFFEBEBEB.toInt())
-			val p = Paint().apply { color = 0xFFB3B3B3.toInt() }
-			drawRect(0f, 0f, n.toFloat(), n.toFloat(), p); drawRect(n.toFloat(), n.toFloat(), 2f * n, 2f * n, p)
+		fun open(a: Activity, title: String, start: Int, done: (Int) -> Unit) {
+			pending = Triple(title, start, done)
+			a.startActivity(Intent(a, ColorActivity::class.java))
 		}
-		val r = a.dp(14).toFloat()
-		return ShapeDrawable(RoundRectShape(FloatArray(8) { r }, null, null)).apply {
-			paint.shader = BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+
+		/** Grey and white squares, seen through a transparent colour. */
+		fun checker(a: Context, radius: Float): ShapeDrawable {
+			val n = a.dp(6)
+			val bmp = Bitmap.createBitmap(n * 2, n * 2, Bitmap.Config.ARGB_8888)
+			Canvas(bmp).apply {
+				drawColor(0xFFEBEBEB.toInt())
+				val p = Paint().apply { color = 0xFFB3B3B3.toInt() }
+				drawRect(0f, 0f, n.toFloat(), n.toFloat(), p); drawRect(n.toFloat(), n.toFloat(), 2f * n, 2f * n, p)
+			}
+			val r = radius * a.resources.displayMetrics.density
+			return ShapeDrawable(RoundRectShape(FloatArray(8) { r }, null, null)).apply {
+				paint.shader = BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+			}
 		}
 	}
 
-	fun show(a: Activity, title: String, start: Int, done: (Int) -> Unit) {
-		val hsv = FloatArray(3)
+	private val hsv = FloatArray(3)
+	private var opacity = 1f
+	private fun color() = Color.HSVToColor(Math.round(opacity * 255), hsv)
+
+	override fun onCreate(savedInstanceState: Bundle?) {
+		super.onCreate(savedInstanceState)
+		val (title, start, done) = pending ?: run { finish(); return }
 		Color.colorToHSV(start, hsv)
-		var alpha = ((start ushr 24) and 0xFF) / 255f
-		fun color() = Color.HSVToColor((alpha * 255).toInt(), hsv)
-
-		val column = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(20), a.dp(12), a.dp(20), a.dp(8)) }
-		val frame = FrameLayout(a).apply { background = checker(a) }
+		opacity = ((start ushr 24) and 0xFF) / 255f
+		barText(bar(title), L("Done"), true) { val c = color(); finish(); done(c) }
+		val a = this
+		val column = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(16), dp(16), dp(24)) }
+		root.addView(ScrollView(a).apply { addView(column) }, LinearLayout.LayoutParams(MATCH, 0, 1f))
 		val preview = View(a)
-		frame.addView(preview, FrameLayout.LayoutParams(MATCH, a.dp(80)))
-		frame.clipToOutline = true
-		frame.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
-		column.addView(frame, LinearLayout.LayoutParams(MATCH, a.dp(80)))
+		column.addView(preview, LinearLayout.LayoutParams(MATCH, dp(90)))
 
-		val bars = ArrayList<SeekBar>(); val values = ArrayList<android.widget.TextView>()
-		val hex = EditText(a).apply { setSingleLine(); setTextColor(T.text); typeface = android.graphics.Typeface.MONOSPACE; hint = "#RRGGBB" }
+		val bars = ArrayList<GradientBar>(); val values = ArrayList<TextView>()
+		val hex = field("#RRGGBB").apply { typeface = android.graphics.Typeface.MONOSPACE; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS }
 		var typing = false
-		// The track of each slider shows its range as a gradient, like the iPhone:
-		// rainbow for hue, grey→colour for saturation, black→bright for brightness,
-		// clear→opaque for opacity. Saturation/brightness/opacity follow the hue.
-		fun gradientFor(i: Int): android.graphics.drawable.Drawable {
-			val colors = when (i) {
-				0 -> intArrayOf(0xFFFF0000.toInt(), 0xFFFFFF00.toInt(), 0xFF00FF00.toInt(), 0xFF00FFFF.toInt(), 0xFF0000FF.toInt(), 0xFFFF00FF.toInt(), 0xFFFF0000.toInt())
-				1 -> intArrayOf(Color.HSVToColor(floatArrayOf(hsv[0], 0f, hsv[2].coerceAtLeast(0.4f))), Color.HSVToColor(floatArrayOf(hsv[0], 1f, hsv[2].coerceAtLeast(0.4f))))
-				2 -> intArrayOf(0xFF000000.toInt(), Color.HSVToColor(floatArrayOf(hsv[0], hsv[1], 1f)))
-				else -> intArrayOf(0x00FFFFFF, Color.HSVToColor(floatArrayOf(hsv[0], hsv[1], hsv[2])))
-			}
-			val g = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, colors).apply { cornerRadius = a.dp(7).toFloat() }
-			// A thin rounded track, centred in the bar's height.
-			return android.graphics.drawable.InsetDrawable(g, 0, a.dp(13), 0, a.dp(13))
-		}
 		fun update(hexToo: Boolean) {
-			preview.setBackgroundColor(color())
-			val v = floatArrayOf(hsv[0] / 360f, hsv[1], hsv[2], alpha)
+			preview.background = android.graphics.drawable.LayerDrawable(arrayOf(checker(a, 14f), rounded(color(), dp(14).toFloat(), dp(1), T.border)))
+			val v = floatArrayOf(hsv[0] / 360f, hsv[1], hsv[2], opacity)
+			val full = { h: Float, s: Float, b: Float -> Color.HSVToColor(floatArrayOf(h, s, b)) }
+			val tracks = listOf(
+				IntArray(7) { full(it * 60f % 360f, maxOf(hsv[1], 0.6f), maxOf(hsv[2], 0.6f)) },
+				intArrayOf(full(hsv[0], 0f, hsv[2]), full(hsv[0], 1f, hsv[2])),
+				intArrayOf(0xFF000000.toInt(), full(hsv[0], hsv[1], 1f)),
+				intArrayOf(full(hsv[0], hsv[1], hsv[2]) and 0xFFFFFF, full(hsv[0], hsv[1], hsv[2])))
 			for (i in 0 until 4) {
-				bars[i].progress = (v[i] * 1000).toInt()
-				bars[i].background = gradientFor(i)   // repaint: saturation/brightness tracks follow the hue
+				bars[i].show(v[i], tracks[i])
 				values[i].text = if (i == 0) "%.0f°".format(hsv[0]) else "%.0f %%".format(v[i] * 100)
 			}
 			if (hexToo) {
 				typing = true
 				val c = color()
-				hex.setText(if (alpha < 0.999f) "#%06X%02X".format(c and 0xFFFFFF, (c ushr 24) and 0xFF) else "#%06X".format(c and 0xFFFFFF))
+				hex.setText(if (opacity < 0.999f) "#%06X%02X".format(c and 0xFFFFFF, (c ushr 24) and 0xFF) else "#%06X".format(c and 0xFFFFFF))
 				typing = false
 			}
 		}
-
-		val swatches = LinearLayout(a)
-		for (p in presets) {
-			val sw = View(a).apply {
-				clipRounded(a.dp(6).toFloat(), (0xFF000000 or p).toInt())
-				setOnClickListener {
-					val h = FloatArray(3); Color.colorToHSV((0xFF000000 or p).toInt(), h)
-					if (h[1] > 0.01f) hsv[0] = h[0]
-					hsv[1] = h[1]; hsv[2] = h[2]
-					update(true)
-				}
-			}
-			swatches.addView(sw, LinearLayout.LayoutParams(a.dp(32), a.dp(32)).apply { rightMargin = a.dp(8) })
+		/** A grey keeps the hue the sliders had. */
+		fun take(rgb: Long) {
+			val h = FloatArray(3); Color.colorToHSV((0xFF000000 or rgb).toInt(), h)
+			if (h[1] > 0.01f) hsv[0] = h[0]
+			hsv[1] = h[1]; hsv[2] = h[2]
 		}
-		column.addView(HorizontalScrollView(a).apply { addView(swatches); setPadding(0, a.dp(12), 0, a.dp(4)) })
 
-		for ((i, name) in listOf("Hue", "Saturation", "Brightness", "Opacity").withIndex()) {
-			val head = LinearLayout(a).apply { setPadding(0, a.dp(10), 0, 0) }
-			head.addView(a.label(L(name), 15f, T.text), LinearLayout.LayoutParams(0, WRAP, 1f))
-			val value = a.label("", 15f, T.muted)
-			head.addView(value)
-			column.addView(head)
-			val bar = SeekBar(a).apply {
-				max = 1000
-				// Hide the native grey track; our gradient background is the track.
-				progressDrawable = android.graphics.drawable.ColorDrawable(0x00000000)
-				splitTrack = false
-				setPadding(a.dp(6), 0, a.dp(6), 0)
-				setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-					override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
-						if (!fromUser) return
-						val f = p / 1000f
-						when (i) { 0 -> hsv[0] = f * 360f; 1 -> hsv[1] = f; 2 -> hsv[2] = f; else -> alpha = f }
-						update(true)
-					}
-					override fun onStartTrackingTouch(s: SeekBar) {}
-					override fun onStopTrackingTouch(s: SeekBar) {}
-				})
+		for (line in 0 until presets.size / 10) {
+			val row = LinearLayout(a)
+			for (i in 0 until 10) {
+				val p = presets[line * 10 + i]
+				row.addView(Square(a).apply { background = rounded((0xFF000000 or p).toInt(), dp(6).toFloat(), dp(1), T.border); contentDescription = "#%06X".format(p); setOnClickListener { take(p); update(true) } },
+					LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i > 0) leftMargin = dp(8) })
 			}
-			column.addView(bar, LinearLayout.LayoutParams(MATCH, a.dp(40)))
+			column.addView(row, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(if (line == 0) 14 else 10) })
+		}
+		for ((i, name) in listOf("Hue", "Saturation", "Intensity", "Opacity").withIndex()) {
+			val head = LinearLayout(a)
+			head.addView(label(L(name), 15f, T.text).apply { typeface = RowCell.MEDIUM }, LinearLayout.LayoutParams(0, WRAP, 1f))
+			val value = label("", 15f, T.muted)
+			head.addView(value)
+			column.addView(head, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(14) })
+			val bar = GradientBar(a) { f ->
+				when (i) { 0 -> hsv[0] = (f * 360f).coerceAtMost(359.9f); 1 -> hsv[1] = f; 2 -> hsv[2] = f; else -> opacity = f }
+				update(true)
+			}
+			bar.contentDescription = L(name)
+			column.addView(bar, LinearLayout.LayoutParams(MATCH, dp(36)))
 			bars.add(bar); values.add(value)
 		}
-		column.addView(a.label(L("Code (hex)"), 15f, T.text).apply { setPadding(0, a.dp(12), 0, 0) })
+		column.addView(label(L("Code (hex)"), 15f, T.text).apply { typeface = RowCell.MEDIUM }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(14); bottomMargin = dp(6) })
 		column.addView(hex)
-		hex.addTextChangedListener(object : TextWatcher {
-			override fun afterTextChanged(e: Editable) {
-				if (typing) return
-				var t = e.toString().replace("#", "").trim()
-				if (t.length == 3) t = t.map { "$it$it" }.joinToString("")
-				val v = if (t.length == 6 || t.length == 8) t.toLongOrNull(16) ?: return else return
-				var rgb = v
-				if (t.length == 8) { alpha = (v and 0xFF) / 255f; rgb = v ushr 8 }
-				val h = FloatArray(3); Color.colorToHSV((0xFF000000 or rgb).toInt(), h)
-				if (h[1] > 0.01f) hsv[0] = h[0]
-				hsv[1] = h[1]; hsv[2] = h[2]
-				update(false)
-			}
-			override fun beforeTextChanged(s: CharSequence, st: Int, c: Int, aft: Int) {}
-			override fun onTextChanged(s: CharSequence, st: Int, b: Int, c: Int) {}
+		column.addView(label(L("Intensity goes from black to the full colour. Opacity is how much the colour covers what is behind it: for a background, black; lower, it gets darker."), 13f, T.muted).justified(),
+			LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(14) })
+		// #RGB, #RRGGBB or #RRGGBBAA.
+		hex.addTextChangedListener(typed {
+			if (typing) return@typed
+			var t = it.replace("#", "").trim()
+			if (t.length == 3) t = t.map { c -> "$c$c" }.joinToString("")
+			if (t.length != 6 && t.length != 8) return@typed
+			val v = t.toLongOrNull(16) ?: return@typed
+			if (t.length == 8) opacity = (v and 0xFF) / 255f
+			take(if (t.length == 8) v ushr 8 else v)
+			update(false)
 		})
 		update(true)
-		a.dialog().setTitle(title).setView(ScrollView(a).apply { addView(column) })
-			.setNegativeButton(L("Cancel"), null)
-			.setPositiveButton(L("Done")) { _, _ -> done(color()) }.show()
+	}
+
+	override fun onDestroy() { super.onDestroy(); if (isFinishing) pending = null }
+}
+
+/** A slider whose track shows the colours it goes through. */
+class GradientBar(ctx: Context, private val moved: (Float) -> Unit) : View(ctx) {
+	private var value = 0f
+	private var colors = intArrayOf(0, 0)
+	private val track = checkerPaint(ctx)
+	private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+	private val r = dp(13).toFloat()
+
+	init { setLayerType(LAYER_TYPE_SOFTWARE, null) }
+	private fun checkerPaint(ctx: Context) = ColorActivity.checker(ctx, 3f)
+
+	fun show(v: Float, c: IntArray) { value = v.coerceIn(0f, 1f); colors = c; invalidate() }
+
+	override fun onDraw(c: Canvas) {
+		val y = height / 2; val h = dp(3)
+		track.setBounds(r.toInt(), y - h, (width - r).toInt(), y + h); track.draw(c)
+		android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, colors).apply { cornerRadius = h.toFloat(); setBounds(track.bounds); draw(c) }
+		paint.color = 0xFFFFFFFF.toInt()
+		paint.setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), 0x66000000)
+		c.drawCircle(r + (width - 2 * r) * value, y.toFloat(), r - dp(1), paint)
+	}
+
+	@Suppress("ClickableViewAccessibility")
+	override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+		if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) parent?.requestDisallowInterceptTouchEvent(true)
+		if (e.actionMasked != android.view.MotionEvent.ACTION_CANCEL) moved(((e.x - r) / (width - 2 * r)).coerceIn(0f, 1f))
+		return true
 	}
 }

@@ -4,10 +4,6 @@ import android.app.Activity
 import android.app.DatePickerDialog
 import android.content.Intent
 import android.os.Bundle
-import android.view.Gravity
-import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.ScrollView
 import org.json.JSONObject
 import java.text.DateFormat
 import java.util.Calendar
@@ -15,14 +11,13 @@ import java.util.Date
 
 /** Edit profile › Travel › Trips: the planned trips, add and remove (FGTripsViewController on iOS). */
 class TripsActivity : Screen() {
-	private lateinit var list: LinearLayout
+	private lateinit var list: Form
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		val bar = bar(L("Trips"))
 		barButton(bar, "plus") { startActivity(Intent(this, TripActivity::class.java)) }
-		list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-		root.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(MATCH, MATCH))
+		list = page()
 	}
 
 	override fun onResume() { super.onResume(); load() }
@@ -33,37 +28,25 @@ class TripsActivity : Screen() {
 	private fun load() {
 		val pid = App.me
 		Net.req("GET", "/v6/profiles/travel/$pid") { r ->
-			list.removeAllViews()
+			list.clear()
+			list.gap()
 			val trips = r.json.objects("travelPlans")
-			if (trips.isEmpty()) {
-				list.addView(label(if (r.error != null && r.status != 404) r.error!! else L("No trip. Add one with +."), 15f, T.muted)
-					.apply { setPadding(dp(16), dp(24), dp(16), dp(24)) })
-				return@req
-			}
+			if (trips.isEmpty()) { list.footer(if (r.error != null && r.status != 404) r.error!! else L("No trip. Add one with +.")); return@req }
 			for (t in trips) {
 				val id = t.str("travelPlanId")
-				val where = t.str("locationName").ifEmpty { L("Trip") }
 				val notes = t.str("notes")
 				val meta = "${day(t.num("startDate"))} – ${day(t.num("endDate"))}" +
 					(if (!t.optBoolean("showOnProfile")) " · " + L("not on the profile") else "") +
 					(if (notes.isNotEmpty()) "\n$notes" else "")
-				val row = LinearLayout(this).apply {
-					orientation = LinearLayout.VERTICAL
-					setBackgroundColor(T.surface)
-					setPadding(dp(16), dp(12), dp(16), dp(12))
-					setOnLongClickListener { confirm(L("Remove this trip?"), L("Remove")) { remove(id) }; true }
-				}
-				row.addView(label(where, 16f, T.text))
-				row.addView(label(meta, 13f, T.muted))
-				list.addView(row, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = 1 })
+				val ask = { confirm(L("Remove this trip?"), L("Remove")) { remove(id) } }
+				list.row(t.str("locationName").ifEmpty { L("Trip") }, meta, big = true, accessory = label(L("Remove"), 15f, T.danger).apply { setPadding(dp(8), dp(8), 0, dp(8)); setOnClickListener { ask() } })
 			}
-			list.addView(label(L("Press and hold a trip to remove it."), 13f, T.muted).apply { setPadding(dp(16), dp(12), dp(16), dp(12)) })
 		}
 	}
 
 	private fun remove(id: String) {
 		Net.req("DELETE", "/v6/profiles/travel/$id") { r ->
-			if (r.error != null) toast(L("Failed") + " (${r.error})") else load()
+			if (r.error != null) alert(L("Failed"), r.error) else load()
 		}
 	}
 }
@@ -77,49 +60,27 @@ class TripActivity : Screen() {
 	private var end = System.currentTimeMillis() + 3 * 86400000L
 	private var notes = ""
 	private var shown = true
-	private lateinit var list: LinearLayout
+	private lateinit var list: Form
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
-		val bar = bar(L("New trip"))
-		bar.addView(label(L("Save"), 16f, T.accent, true).apply {
-			setPadding(dp(12), dp(10), dp(14), dp(10)); setOnClickListener { save() }
-		})
-		list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-		root.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(MATCH, MATCH))
+		barText(bar(L("New trip")), L("Save"), true) { save() }
+		list = page()
 		fill()
 	}
 
+	override fun onResume() { super.onResume(); fill() }   // back from the notes
+
 	private fun day(ms: Long) = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(ms))
 
-	private fun row(title: String, value: String, onClick: () -> Unit) {
-		val r = LinearLayout(this).apply {
-			orientation = LinearLayout.HORIZONTAL
-			gravity = Gravity.CENTER_VERTICAL
-			setBackgroundColor(T.surface)
-			setPadding(dp(16), dp(14), dp(16), dp(14))
-			setOnClickListener { onClick() }
-		}
-		r.addView(label(title, 16f, T.text), LinearLayout.LayoutParams(0, WRAP, 1f))
-		r.addView(label(value.ifEmpty { "—" }, 15f, T.muted).apply { maxLines = 2; maxWidth = dp(190); gravity = Gravity.END })
-		list.addView(r, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = 1 })
-	}
-
 	private fun fill() {
-		list.removeAllViews()
-		row(L("Destination"), placeName) { pickDestination() }
-		row(L("Start"), day(start)) { pickDate(true) }
-		row(L("End"), day(end)) { pickDate(false) }
-		row(L("Notes"), notes) { editNotes() }
-		val r = LinearLayout(this).apply {
-			orientation = LinearLayout.HORIZONTAL
-			gravity = Gravity.CENTER_VERTICAL
-			setBackgroundColor(T.surface)
-			setPadding(dp(16), dp(10), dp(16), dp(10))
-		}
-		r.addView(label(L("Show on my profile"), 16f, T.text), LinearLayout.LayoutParams(0, WRAP, 1f))
-		r.addView(android.widget.Switch(this).apply { isChecked = shown; setOnCheckedChangeListener { _, on -> shown = on } })
-		list.addView(r, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = 1 })
+		list.clear()
+		list.gap()
+		list.row(L("Destination"), placeName.ifEmpty { "—" }) { pickDestination() }
+		list.row(L("Start"), day(start)) { pickDate(true) }
+		list.row(L("End"), day(end)) { pickDate(false) }
+		list.row(L("Notes"), notes.ifEmpty { "—" }, big = true) { TextPageActivity.open(this, L("Notes"), notes, 255) { notes = it.trim() } }
+		list.toggle(L("Show on my profile"), on = shown) { shown = it }
 	}
 
 	private fun pickDestination() =
@@ -144,12 +105,6 @@ class TripActivity : Screen() {
 		}, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).apply {
 			datePicker.minDate = if (isStart) System.currentTimeMillis() - 86400000L else start
 		}.show()
-	}
-
-	private fun editNotes() {
-		val field = EditText(this).apply { setText(notes); setTextColor(T.text) }
-		dialog().setTitle(L("Notes")).setView(field).setNegativeButton(L("Cancel"), null)
-			.setPositiveButton(L("OK")) { _, _ -> notes = field.text.toString(); fill() }.show()
 	}
 
 	private fun save() {

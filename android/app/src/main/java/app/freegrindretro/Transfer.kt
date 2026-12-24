@@ -92,11 +92,11 @@ class TransferActivity : Screen() {
 			gravity = Gravity.CENTER_HORIZONTAL
 			setPadding(dp(24), dp(16), dp(24), dp(24))
 		}
-		column.addView(label(L("On the other device, open Free Grind Retro and tap “From another Free Grind Retro app” on the sign-in screen, then point its camera at this code."), 15f, T.text))
+		column.addView(label(L("On the other device, open Free Grind Retro and tap “From another Free Grind Retro app” on the sign-in screen, then point its camera at this code."), 15f, T.text).justified())
 		code = ImageView(this).apply { setBackgroundColor(Color.WHITE) }
 		val side = resources.displayMetrics.widthPixels - dp(48)
 		column.addView(code, LinearLayout.LayoutParams(side, side).apply { topMargin = dp(18); bottomMargin = dp(18) })
-		note = label(L("This code opens your account without a password: show it to nobody else and don't take a screenshot."), 13f, T.muted)
+		note = label(L("This code opens your account without a password: show it to nobody else and don't take a screenshot."), 13f, T.muted).justified()
 		column.addView(note)
 		root.addView(ScrollView(this).apply { addView(column) }, LinearLayout.LayoutParams(MATCH, MATCH))
 		// No screenshots of a code that opens the account.

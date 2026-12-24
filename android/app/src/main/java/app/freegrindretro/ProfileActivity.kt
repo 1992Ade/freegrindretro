@@ -5,7 +5,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -14,7 +14,8 @@ import androidx.recyclerview.widget.PagerSnapHelper
 import androidx.recyclerview.widget.RecyclerView
 import org.json.JSONObject
 
-/** One profile: photos, text, details; chat and favorite. */
+/** One profile: photos, state, text, details; favourite, taps and chat fixed at the
+ *  bottom (FGProfileViewController). Same information in the same order as on the iPhone. */
 class ProfileActivity : Screen() {
 	companion object {
 		// The grid's profile order, so a horizontal swipe can page to the next/previous
@@ -22,28 +23,30 @@ class ProfileActivity : Screen() {
 		var order: List<String> = emptyList()
 	}
 	private lateinit var id: String
+	private val isMe get() = id == App.me
 	private val photos = ArrayList<String>()
 	private lateinit var column: LinearLayout
+	private lateinit var pager: RecyclerView
+	private lateinit var dots: LinearLayout
+	private lateinit var info: LinearLayout
+	private lateinit var bottom: LinearLayout
+	private var more: View? = null
 	private lateinit var star: ImageView
 	private var favorite = false
 	private var name = ""
 	private val tapViews = ArrayList<View>()
 	private var rightNowPost: JSONObject? = null
-	private var lastProfile: JSONObject? = null
-	// Grindr keeps a private note (free text + a phone-number field) per favorite.
-	// null = not loaded, empty JSONObject = loaded but nothing to show.
+	private var profile: JSONObject? = null
+	private var albums: List<JSONObject> = emptyList()
+	// Grindr keeps a private note (free text and a phone number) per favorite.
 	private var note: JSONObject? = null
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		id = intent.getStringExtra("id") ?: ""
-		val bar = bar("")
-		// Hide, block, report (not on my own profile); plus Private note when the profile is favorited.
-		if (id != App.me) barButton(bar, "more") {
-			Actions.menu(this, id, name, false, onNote = if (favorite) { -> editNote() } else null) { finish() }
-		}
+		more = barButton(bar(""), "more", label = L("More")) { Actions.menu(this, id, name, false) { showBlocked() } }
 		column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-		val scroller = ScrollView(this).apply { addView(column) }
+		val scroller = ScrollView(this).apply { addView(column); isFillViewport = true }
 		// A firm horizontal swipe on the profile body pages to the neighbouring
 		// profile in the grid order (the photo carousel keeps its own swipes).
 		val swipe = android.view.GestureDetector(this, object : android.view.GestureDetector.SimpleOnGestureListener() {
@@ -55,18 +58,47 @@ class ProfileActivity : Screen() {
 				return true
 			}
 		})
+		@Suppress("ClickableViewAccessibility")
 		scroller.setOnTouchListener { _, e -> swipe.onTouchEvent(e); false }
 		root.addView(scroller, LinearLayout.LayoutParams(MATCH, 0, 1f))
+
+		// Photos, with the page dots at the bottom of the picture.
+		val side = resources.displayMetrics.widthPixels
+		val frame = FrameLayout(this).apply { setBackgroundColor(T.surface2) }
+		pager = RecyclerView(this)
+		pager.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+		PagerSnapHelper().attachToRecyclerView(pager)
+		pager.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+			override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) = paintDots()
+		})
+		frame.addView(pager, FrameLayout.LayoutParams(MATCH, MATCH))
+		dots = LinearLayout(this).apply { gravity = Gravity.CENTER }
+		frame.addView(dots, FrameLayout.LayoutParams(MATCH, dp(20), Gravity.BOTTOM).apply { bottomMargin = dp(8) })
+		column.addView(frame, LinearLayout.LayoutParams(MATCH, side))
+		info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(14), dp(16), dp(24)) }
+		column.addView(info)
+
 		star = ImageView(this)
-		if (id != App.me) root.addView(actions(), LinearLayout.LayoutParams(MATCH, dp(48)).apply { setMargins(dp(16), dp(8), dp(16), dp(12)) })
-		else {
-			// My own profile, as others see it: edit instead of chat and taps.
-			val row = LinearLayout(this)
-			row.addView(button(L("Edit profile")) { startActivity(Intent(this, ProfileEditActivity::class.java)) }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { rightMargin = dp(8) })
-			row.addView(button(L("My photos"), false) { startActivity(Intent(this, MyPhotosActivity::class.java)) }, LinearLayout.LayoutParams(0, WRAP, 1f))
-			root.addView(row, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(dp(16), dp(8), dp(16), dp(12)) })
-		}
-		load()
+		bottom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(T.surface) }
+		bottom.addView(View(this).apply { setBackgroundColor(T.border) }, LinearLayout.LayoutParams(MATCH, 1))
+		bottom.addView(if (isMe) mine() else actions(), LinearLayout.LayoutParams(MATCH, dp(48)).apply { setMargins(dp(16), dp(8), dp(16), dp(8)) })
+		root.addView(bottom, LinearLayout.LayoutParams(MATCH, WRAP))
+		if (!isMe) load()   // mine: at each return, from editing too
+		if (!isMe) Net.req("POST", "/v5/views/$id", mapOf("source" to "UNKNOWN", "foundVia" to JSONObject.NULL))
+		// Names of genders, pronouns and tags.
+		Net.bg { ProfileFields.prepare(); Net.ui { if (!isFinishing) profile?.let { show(it) } } }
+	}
+
+	override fun onResume() {
+		super.onResume()
+		if (isMe) load()
+		NoteActivity.saved?.let { (who, n) -> if (who == id) { note = n; NoteActivity.saved = null; profile?.let { show(it) } } }
+	}
+
+	/** My own profile, as others see it: edit instead of chat and taps. */
+	private fun mine() = LinearLayout(this).apply {
+		addView(button(L("Edit profile")) { startActivity(Intent(this@ProfileActivity, ProfileEditActivity::class.java)) }, LinearLayout.LayoutParams(0, MATCH, 1f).apply { rightMargin = dp(8) })
+		addView(button(L("My photos"), false) { startActivity(Intent(this@ProfileActivity, MyPhotosActivity::class.java)) }, LinearLayout.LayoutParams(0, MATCH, 1f))
 	}
 
 	/** Favourite (round) on the left, the three taps in one pill with thin
@@ -125,9 +157,7 @@ class ProfileActivity : Screen() {
 		val today = android.text.format.DateUtils.isToday(until)
 		val flags = android.text.format.DateUtils.FORMAT_SHOW_TIME or (if (today) 0 else android.text.format.DateUtils.FORMAT_SHOW_DATE)
 		val whenText = android.text.format.DateUtils.formatDateTime(this, until, flags)
-		android.app.AlertDialog.Builder(this).setTitle(L("Tap already sent"))
-			.setMessage(Lf("Grindr allows one tap per person every 24 hours. You can tap again from %@.", whenText))
-			.setPositiveButton(L("OK"), null).show()
+		alert(L("Tap already sent"), Lf("Grindr allows one tap per person every 24 hours. You can tap again from %@.", whenText))
 		return true
 	}
 
@@ -145,7 +175,7 @@ class ProfileActivity : Screen() {
 				explainTapWait()
 				return@req
 			}
-			if (r.error != null) { toast(L("Tap failed") + " (${r.error})"); return@req }
+			if (r.error != null) { alert(L("Tap failed"), r.error); return@req }
 			SentTaps.sent(type, id)
 			paintTaps()
 			toast(if (r.json.flag("isMutual")) L("It's mutual!") else L("Tap sent"))
@@ -163,7 +193,7 @@ class ProfileActivity : Screen() {
 		if (post.flag("hosting")) meta.add(L("Can host"))
 		People.ago(post.num("posted")).takeIf { it.isNotEmpty() }?.let { meta.add(it) }
 		card.addView(label(meta.joinToString(" · "), 13f, T.accent, true))
-		post.str("text").takeIf { it.isNotEmpty() }?.let { card.addView(label(it, 15f, T.text).apply { setPadding(0, dp(4), 0, 0) }) }
+		post.str("text").takeIf { it.isNotEmpty() }?.let { card.addView(label(it, 15f, T.text).justified().apply { setPadding(0, dp(4), 0, 0) }) }
 		return card
 	}
 
@@ -180,115 +210,128 @@ class ProfileActivity : Screen() {
 
 	private fun load() {
 		Net.req("GET", "/v7/profiles/$id") { r ->
+			if (isFinishing) return@req
 			val p = r.json.objects("profiles").firstOrNull()
-			if (p == null) {
-				toast(r.error ?: L("Could not load the profile"))
-				return@req
+			if (r.error != null || p == null) { alert(L("Profile unavailable"), r.error); return@req }
+			// Open Grind's convention: "4" is someone blocked, "3" a profile that is gone.
+			when (p.str("displayName")) {
+				"4" -> { showBlocked(); return@req }
+				"3" -> { alert(L("Profile unavailable")); return@req }
 			}
+			favorite = p.flag("isFavorite")
 			People.learn(p)
-			if (id != App.me) Net.req("POST", "/v5/views/$id", mapOf("source" to "UNKNOWN", "foundVia" to JSONObject.NULL))
-			lastProfile = p
+			profile = p
+			bottom.visibility = View.VISIBLE
+			more?.visibility = View.VISIBLE
+			if (favorite && !isMe) loadNote()
 			show(p)
 		}
+		if (isMe) return
 		// Their Right Now post: {post: {...}}, 404 when there is none.
-		if (id != App.me) Net.req("GET", "/v3/rightnow/profiles/$id") { r ->
-			val post = (r.json as? JSONObject)?.optJSONObject("post")?.takeIf { !it.optBoolean("hidden") } ?: return@req
-			rightNowPost = post
-			lastProfile?.let { show(it) }
+		Net.req("GET", "/v3/rightnow/profiles/$id") { r ->
+			rightNowPost = (r.json as? JSONObject)?.optJSONObject("post")?.takeIf { !it.optBoolean("hidden") } ?: return@req
+			profile?.let { show(it) }
+		}
+		Net.req("GET", "/v2/albums/shares/$id") { r ->
+			albums = r.json.objects("albums")
+			if (albums.isNotEmpty()) profile?.let { show(it) }
 		}
 	}
 
-	private fun show(p: JSONObject) {
-		column.removeAllViews()
-		name = p.str("displayName")
-		(root.getChildAt(0) as LinearLayout).getChildAt(1).let { (it as android.widget.TextView).text = name }
-		favorite = People.favorite(id) ?: p.flag("isFavorite")
-		paintStar()
-		// Private note: Grindr keeps one per favorite. Fetch on first show if still unknown.
-		if (favorite && note == null && id != App.me) loadNote()
-		photos.clear()
-		for (m in p.objects("medias")) m.str("mediaHash").takeIf { it.isNotEmpty() }?.let { photos.add(Img.full(it)) }
-		val pager = RecyclerView(this)
-		pager.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
-		PagerSnapHelper().attachToRecyclerView(pager)
-		pager.adapter = Photos()
-		val side = resources.displayMetrics.widthPixels
-		column.addView(pager, LinearLayout.LayoutParams(MATCH, side))
+	private fun add(v: View, top: Int = 10) = info.addView(v, LinearLayout.LayoutParams(MATCH, WRAP).apply { if (info.childCount > 0) topMargin = dp(top) })
 
-		val info = LinearLayout(this).apply {
-			orientation = LinearLayout.VERTICAL
-			setPadding(dp(16), dp(12), dp(16), dp(16))
+	private fun show(p: JSONObject) {
+		name = p.str("displayName")
+		nav?.title?.text = name
+		paintStar()
+		val hashes = p.objects("medias").mapNotNull { it.str("mediaHash").ifEmpty { null } }.map { Img.full(it) }
+		if (pager.adapter == null || hashes != photos) {
+			photos.clear(); photos.addAll(hashes)
+			pager.adapter = Photos()
+			dots.removeAllViews()
+			if (photos.size > 1) for (i in photos.indices) dots.addView(View(this), LinearLayout.LayoutParams(dp(7), dp(7)).apply { setMargins(dp(4), 0, dp(4), 0) })
+			paintDots()
 		}
-		val age = p.num("age").toInt()
-		val nameAndAge = if (age > 0 && p.flag("showAge")) "$name, $age" else name
-		val nameRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-		nameRow.addView(label(nameAndAge, 22f, T.text, true), LinearLayout.LayoutParams(0, WRAP, 1f))
-		// Private note: shown next to the name for favorites, like iOS. Tap to edit.
-		if (favorite && id != App.me) {
-			val n = note
-			val text = n?.optString("notes")?.takeIf { it.isNotEmpty() }
-				?: n?.optString("phoneNumber")?.takeIf { it.isNotEmpty() }
-				?: L("Note")
-			val noteBtn = label("✎ $text", 13f, T.accent).apply {
-				setSingleLine()
-				ellipsize = android.text.TextUtils.TruncateAt.END
-				setPadding(dp(8), dp(4), dp(8), dp(4))
-				background = rounded(T.surface2, dp(10).toFloat(), dp(1), T.border)
+		info.removeAllViews()
+
+		val head = listOf(name, if (p.has("age")) p.str("age") else "").filter { it.isNotEmpty() }.joinToString(", ") + if (isMe) L("  (you)") else ""
+		val title = label(head, 24f, T.text, true)
+		if (favorite && !isMe) {
+			// Favorites have a private note, kept by Grindr: at the right of the name.
+			val text = note.str("notes").ifEmpty { note.str("phoneNumber") }.replace('\n', ' ').ifEmpty { L("Note") }
+			val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+			title.apply { setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END; maxWidth = ((resources.displayMetrics.widthPixels - dp(32)) * 0.72f).toInt() }
+			row.addView(title)
+			row.addView(label(Rich(this).icon("note", T.accent).text("  $text").done(), 14f, T.accent).apply {
+				setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END
+				gravity = Gravity.END or Gravity.CENTER_VERTICAL
+				setPadding(dp(12), dp(8), 0, dp(8))
 				contentDescription = L("Private note")
-				setOnClickListener { editNote() }
-			}
-			nameRow.addView(noteBtn, LinearLayout.LayoutParams(WRAP, WRAP).apply { leftMargin = dp(8) })
+				setOnClickListener { startActivity(Intent(this@ProfileActivity, NoteActivity::class.java).putExtra("id", id).putExtra("name", name)) }
+			}, LinearLayout.LayoutParams(0, WRAP, 1f))
+			add(row)
+		} else add(title)
+
+		// Right under the name: Position · Height · Weight, each only when given.
+		val cm = p.num("height"); val kg = p.num("weight") / 1000
+		listOfNotNull(ProfileFields.text(p.opt("sexualPosition"), "sexualPosition"), if (cm > 0) ProfileFields.height(cm) else null, if (kg > 0) ProfileFields.weight(kg) else null)
+			.joinToString(" · ").takeIf { it.isNotEmpty() }?.let { add(label(it, 14f, T.muted)) }
+
+		val state = ArrayList<String>()
+		val online = People.isOnline(p)
+		// "seen" on a profile, "lastOnline" in the grid: the latest of the two.
+		val seen = maxOf(p.num("seen"), p.num("lastOnline"), p.num("lastSeen"))
+		if (online) state.add(L("Online")) else if (seen > 0) state.add(Lf("Seen %@ ago", People.ago(seen)))
+		if (p.has("distance")) state.add(People.distance(p.num("distance")))
+		if (p.flag("isVisiting")) state.add(L("Travelling"))
+		if (p.flag("isNew")) state.add(L("Joined recently"))
+		if (state.isNotEmpty()) {
+			val t = Rich(this)
+			if (p.flag("isVisiting")) t.icon("plane", if (online) T.online else T.offline).text(" ")
+			add(label(t.text(state.joinToString(" · ")).done(), 14f, T.muted))
 		}
-		info.addView(nameRow, LinearLayout.LayoutParams(MATCH, WRAP))
-		// Right under the name, the physical summary Grindr's official app also
-		// shows: Position · Height · Weight. Each is omitted if the profile has
-		// no value for it. Mirrors the summary line added to FGBrowse on iOS.
-		val stats = ArrayList<String>()
-		Fields.text(p, "sexualPosition").takeIf { it.isNotEmpty() }?.let { stats.add(it) }
-		val imperial = Prefs.p.getBoolean("fg.imperial", false)
-		val cm = p.num("height")
-		val kg = p.num("weight") / 1000
-		if (cm > 0) stats.add(if (imperial) { val inches = Math.round(cm / 2.54).toInt(); "${inches / 12}'${inches % 12}\"" } else "%.0f cm".format(cm))
-		if (kg > 0) stats.add(if (imperial) "%.0f lb".format(kg * 2.20462) else "%.0f kg".format(kg))
-		if (stats.isNotEmpty()) info.addView(label(stats.joinToString(" · "), 14f, T.muted).apply { setPadding(0, dp(4), 0, 0) })
-		val facts = ArrayList<String>()
-		val seen = maxOf(p.num("seen"), p.num("lastOnline"))
-		if (People.isOnline(p)) facts.add(L("Online")) else if (seen > 0) facts.add(Lf("Seen %@ ago", People.ago(seen)))
-		if (p.has("distance")) facts.add(People.distance(p.num("distance")))
-		if (People.rightNowIn(p) == true) facts.add(L("Right Now active"))
-		if (p.flag("isNew")) facts.add(L("Joined recently"))
-		if (facts.isNotEmpty()) info.addView(label(facts.joinToString(" · "), 14f, T.muted).apply { setPadding(0, dp(4), 0, 0) })
-		rightNowPost?.let { info.addView(rightNowCard(it), LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) }) }
-		val about = p.str("aboutMe")
-		if (about.isNotEmpty()) info.addView(label(about, 15f, T.text).apply { setPadding(0, dp(12), 0, 0) })
-		for ((field, value) in Fields.lines(p)) {
-			val line = LinearLayout(this).apply { setPadding(0, dp(8), 0, 0) }
-			line.addView(label(field, 14f, T.muted), LinearLayout.LayoutParams(dp(130), WRAP))
-			line.addView(label(value, 14f, T.text), LinearLayout.LayoutParams(0, WRAP, 1f))
-			info.addView(line)
+		rightNowPost?.let { add(rightNowCard(it)) }
+		p.str("aboutMe").takeIf { it.isNotEmpty() }?.let { add(label(it, 15f, T.text).justified()) }
+		if (People.rightNowIn(p) == true) add(label(L("Right Now active"), 14f, T.muted))
+
+		var section = ""
+		for ((part, field, value) in ProfileFields.linesFor(p)) {
+			if (part != section) { section = part; add(label(L(part), 17f, T.text).apply { typeface = RowCell.MEDIUM }, 14) }
+			add(label(Rich(this).text(L(field) + "  ", T.muted).text(value, T.text).done(), 14f, T.text).justified())
 		}
-		// Albums this person shared with me.
-		if (id != App.me) {
-			val albumsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-			info.addView(albumsBox)
-			Net.req("GET", "/v2/albums/shares/$id") { r ->
-				val albums = r.json.objects("albums")
-				if (albums.isEmpty()) return@req
-				albumsBox.addView(label(L("Albums shared with you"), 17f, T.text, true).apply { setPadding(0, dp(16), 0, dp(6)) })
-				for (a in albums) {
-					val aid = a.str("albumId")
-					val n = a.num("contentCount.imageCount").toInt() + a.num("contentCount.videoCount").toInt()
-					albumsBox.addView(button(a.str("albumName").ifEmpty { L("Album") } + (if (n > 0) " ($n)" else ""), false) {
-						startActivity(Intent(this, AlbumActivity::class.java).putExtra("id", aid).putExtra("mine", false).putExtra("title", name).putExtra("owner", id))
-					}, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) })
-				}
+
+		if (albums.isNotEmpty()) {
+			add(label(L("Albums shared with you"), 17f, T.text).apply { typeface = RowCell.MEDIUM }, 14)
+			for (a in albums) {
+				val n = a.num("contentCount.imageCount").toInt() + a.num("contentCount.videoCount").toInt()
+				add(button(a.str("albumName").ifEmpty { L("Album") } + (if (n > 0) " ($n)" else ""), false) {
+					startActivity(Intent(this, AlbumActivity::class.java).putExtra("id", a.str("albumId")).putExtra("mine", false).putExtra("title", a.str("albumName")).putExtra("owner", id))
+				})
 			}
 		}
 		People.createdEstimate(id)?.let { ms ->
-			val month = java.text.SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(java.util.Locale(Strings.code), "MMMMy"), java.util.Locale(Strings.code)).format(java.util.Date(ms))
-			info.addView(label(Lf("Account created around %@ (estimate)", month), 13f, T.muted).apply { setPadding(0, dp(14), 0, 0) })
+			val l = java.util.Locale.forLanguageTag(Strings.code)
+			val month = java.text.SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(l, "MMMMy"), l).format(java.util.Date(ms))
+			add(label(Lf("Account created around %@ (estimate)", month), 13f, T.muted), 14)
 		}
-		column.addView(info)
+	}
+
+	private fun paintDots() {
+		val lm = pager.layoutManager as LinearLayoutManager
+		val at = lm.findFirstCompletelyVisibleItemPosition().let { if (it < 0) lm.findFirstVisibleItemPosition() else it }.coerceAtLeast(0)
+		for (i in 0 until dots.childCount) dots.getChildAt(i).background = rounded(if (i == at) T.accent else 0x80FFFFFF.toInt(), dp(4).toFloat())
+	}
+
+	/** Someone I blocked: nothing but the way to unblock. */
+	private fun showBlocked() {
+		photos.clear(); pager.adapter = null; dots.removeAllViews(); info.removeAllViews()
+		bottom.visibility = View.GONE
+		more?.visibility = View.GONE
+		add(label(L("Blocked"), 22f, T.text, true))
+		add(label(L("You won't see each other anymore. Go back to leave, or unblock."), 15f, T.muted).justified())
+		add(button(L("Unblock"), false) {
+			Net.req("DELETE", "/v3/me/blocks/$id") { r -> if (r.error != null) alert(L("Unblock failed"), r.error) else load() }
+		})
 	}
 
 	private fun paintStar() = star.setImageDrawable(icon(if (favorite) "star-on" else "star", if (favorite) T.star else T.muted))
@@ -296,74 +339,16 @@ class ProfileActivity : Screen() {
 	private fun toggleFavorite() {
 		val on = !favorite
 		Net.req(if (on) "POST" else "DELETE", "/v3/me/favorites/$id") { r ->
-			if (r.error != null) {
-				toast(r.error)
-				return@req
-			}
+			if (r.error != null) { alert(L("Could not update favorites"), r.error); return@req }
 			favorite = on
 			People.setFavorite(id, on)
-			paintStar()
-			if (on) loadNote() else { note = null; lastProfile?.let { show(it) } }
+			if (!on) note = null
+			profile?.let { show(it) }
+			if (on) loadNote()
 		}
 	}
 
-	/** Grindr withdrew the single-note endpoint; the whole list is read, like iOS does. */
-	private fun loadNote() {
-		if (!favorite || id == App.me) return
-		Net.req("GET", "/v1/favorites/notes") { r ->
-			val list = (r.json as? JSONObject)?.optJSONArray("notes") ?: (r.json as? org.json.JSONArray)
-			if (list == null) return@req
-			var found: JSONObject? = null
-			for (i in 0 until list.length()) {
-				val n = list.optJSONObject(i) ?: continue
-				if (n.optString("counterpartyId") == id) { found = n; break }
-			}
-			note = found ?: JSONObject()
-			lastProfile?.let { show(it) }
-		}
-	}
-
-	/** Edit dialog with a note field and a phone-number field, mirroring iOS. */
-	private fun editNote() {
-		val current = note
-		val notes = EditText(this).apply {
-			hint = L("Note")
-			setText(current?.optString("notes").orEmpty())
-			setSingleLine(false)
-			minLines = 3
-			inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-			setTextColor(T.text); setHintTextColor(T.muted)
-		}
-		val phone = EditText(this).apply {
-			hint = L("Phone number")
-			setText(current?.optString("phoneNumber").orEmpty())
-			setSingleLine()
-			inputType = android.text.InputType.TYPE_CLASS_PHONE
-			setTextColor(T.text); setHintTextColor(T.muted)
-		}
-		val wrap = LinearLayout(this).apply {
-			orientation = LinearLayout.VERTICAL
-			setPadding(dp(20), dp(8), dp(20), 0)
-			addView(notes, LinearLayout.LayoutParams(MATCH, WRAP))
-			addView(phone, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
-		}
-		dialog()
-			.setTitle(L("Private note"))
-			.setView(wrap)
-			.setPositiveButton(L("Save")) { _, _ ->
-				val t = notes.text.toString()
-				val p = phone.text.toString()
-				val path = "/v1/favorites/notes/$id"
-				val body: Map<String, Any>? = if (t.isEmpty() && p.isEmpty()) null else mapOf("notes" to t, "phoneNumber" to p)
-				Net.req(if (body == null) "DELETE" else "PUT", path, body) { r ->
-					if (r.error != null) { toast(L("Not saved") + " (${r.error})"); return@req }
-					note = if (body == null) JSONObject() else JSONObject().put("notes", t).put("phoneNumber", p).put("counterpartyId", id)
-					lastProfile?.let { show(it) }
-				}
-			}
-			.setNegativeButton(L("Cancel"), null)
-			.show()
-	}
+	private fun loadNote() = NoteActivity.read(id) { n, error -> if (error == null && n != null) { note = n; profile?.let { show(it) } } }
 
 	private class Holder(v: ImageView) : RecyclerView.ViewHolder(v)
 
@@ -383,6 +368,48 @@ class ProfileActivity : Screen() {
 				if (photos.isNotEmpty()) startActivity(Intent(this@ProfileActivity, PhotoViewerActivity::class.java)
 					.putStringArrayListExtra("urls", ArrayList(photos)).putExtra("index", h.adapterPosition).putExtra("save", true))
 			}
+		}
+	}
+}
+
+/** The private note of a favorite, on its own page (FGNoteViewController). */
+class NoteActivity : Screen() {
+	override fun onCreate(savedInstanceState: Bundle?) {
+		super.onCreate(savedInstanceState)
+		val id = intent.getStringExtra("id").orEmpty()
+		val bar = bar(intent.getStringExtra("name").orEmpty().ifEmpty { L("Private note") })
+		val text = field(lines = 6).apply {
+			inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+			minLines = 6
+		}
+		val phone = field(L("Phone number")).apply { inputType = android.text.InputType.TYPE_CLASS_PHONE }
+		root.addView(boxed(text, phone, label(L("Only you can see it. Grindr keeps it with your favorites: you find it on your other devices."), 13f, T.muted).justified()).apply { setPadding(dp(14), dp(14), dp(14), dp(14)) })
+		// Nothing can be saved before the current note is known: it would be lost.
+		text.isEnabled = false; phone.isEnabled = false
+		read(id) { note, error ->
+			if (isFinishing) return@read
+			if (error != null) { alert(L("Could not load the note"), error); return@read }
+			text.setText(note.str("notes")); phone.setText(note.str("phoneNumber"))
+			text.isEnabled = true; phone.isEnabled = true
+			text.requestFocus(); text.setSelection(text.text.length)
+			barText(bar, L("Save"), true) {
+				val t = text.text.toString().trim(); val p = phone.text.toString().trim()
+				val empty = t.isEmpty() && p.isEmpty()
+				Net.req(if (empty) "DELETE" else "PUT", "/v1/favorites/notes/$id", if (empty) null else mapOf("notes" to t, "phoneNumber" to p)) { r ->
+					if (r.error != null) { alert(L("Could not save the note"), r.error); return@req }
+					saved = id to JSONObject().put("notes", t).put("phoneNumber", p)
+					finish()
+				}
+			}
+		}
+	}
+
+	companion object {
+		var saved: Pair<String, JSONObject>? = null
+		/** Grindr withdrew the single-note address: the whole list is read, as on the iPhone. */
+		fun read(id: String, done: (JSONObject?, String?) -> Unit) = Net.req("GET", "/v1/favorites/notes") { r ->
+			val list = r.json.objects("notes").ifEmpty { r.json.objects() }
+			done(list.firstOrNull { it.str("counterpartyId") == id }, r.error)
 		}
 	}
 }

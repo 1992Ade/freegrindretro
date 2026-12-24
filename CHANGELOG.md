@@ -2,6 +2,22 @@
 
 ## 1.3.7
 
+**Build 18: iPhone and Android**
+- **Filters**: age, height and weight are double min-max sliders; new **Tags** filter; coloured signs for Favorites, Online and Right Now; three buttons: clear everything (cross), save these filters (plus), bring the saved ones back (heart). Same for the Messages filters, and the age filter of Right Now is the same double slider.
+- **Explorer**: the "back to top" arrow is always there, grey at the top and in the main colour once scrolled; the buttons keep their size.
+- **Location**: round buttons on the map (saved places, save the pin, remove it, centre on it, my position), in the main colour.
+- **Profiles**: the favorite / taps / message bar stays at the bottom; Edit profile and My photos too on your own. The private note is next to the name only (no longer in the menu).
+- **Me**: Edit profile is only on your profile; the GIF search switch is in Privacy > Messages. Long texts are justified. Hidden profiles show their photo.
+- Shared albums: number of photos and videos at the top left.
+- iPhone: when selecting conversations or albums, the action bar is now really at the very bottom.
+
+**Build 18: Android, redone from the iPhone app**
+- Explorer, filters, profiles, Right Now, Interest, Messages, albums, conversation, Me, privacy, notifications and sounds, theme, profile editor, location, private photos, saved phrases and app icon: same functions and same layout as on the iPhone.
+- **Fixed: the app closed, and could not be opened again, once the app lock was on.**
+- Fixed: open conversations did not get new messages live; older messages did not load; the places search used an address Grindr no longer has.
+- Messages: read state, time and distance in the list. Conversation: day labels, "Read", failed messages to send again, voice messages with a progress bar, view-once states, received photos.
+- Sounds: the phone's own and Free Grind's, for sending, receiving and calls. 24 app icons. Colour swatches in the theme.
+
 **Fixes**
 - "Unsend for everyone (Honduras)" now actually removes the message. The entitlement is granted on the account's location, not only the session's geohash, so — like Open Grind — the location is moved to Honduras (and the session refreshed) before the unsend, then both are moved back to the real location right after. Before this, the switch could be on yet the unsend still hit Grindr's paywall.
 - View-once photos you sent can be reopened again, on Android too (they already could on iOS), the same way Grindr's own app lets the sender look back at them.

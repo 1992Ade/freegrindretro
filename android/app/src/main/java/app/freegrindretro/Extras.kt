@@ -5,9 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
-import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -79,43 +77,29 @@ object Phrases {
 
 /** Me › Saved phrases: add, edit, delete, reorder, and the order used in chats. */
 class PhrasesActivity : Screen() {
-	private lateinit var list: LinearLayout
+	private lateinit var list: Form
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		val bar = bar(L("Saved phrases"))
-		barButton(bar, "plus") { edit(null) }
-		list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-		root.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(MATCH, MATCH))
+		barButton(bar, "plus", label = L("Add")) { edit(null) }
+		list = page()
 		build()
 	}
 
 	private fun build() {
-		list.removeAllViews()
-		val order = LinearLayout(this).apply { setPadding(dp(12), dp(10), dp(12), dp(10)) }
-		for ((i, t) in listOf(L("My order"), L("Most used"), L("A → Z")).withIndex()) {
-			val on = Prefs.p.getInt("fg.phrases.order", 0) == i
-			order.addView(label(t, 14f, if (on) T.accentText else T.text, true).apply {
-				gravity = Gravity.CENTER
-				background = rounded(if (on) T.accent else T.surface2, dp(15).toFloat())
-				setOnClickListener { Prefs.p.edit().putInt("fg.phrases.order", i).apply(); build() }
-			}, LinearLayout.LayoutParams(0, dp(32), 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
-		}
-		list.addView(order)
+		list.clear()
+		val order = Segment(this, listOf(L("My order"), L("Most used"), L("A → Z"))) { Prefs.p.edit().putInt("fg.phrases.order", it).apply() }
+		order.selected = Prefs.p.getInt("fg.phrases.order", 0)
+		list.free(order, LinearLayout.LayoutParams(WRAP, WRAP).apply { gravity = Gravity.CENTER_HORIZONTAL; setMargins(dp(12), dp(14), dp(12), dp(14)) })
 		val all = Phrases.all()
 		for ((i, p) in all.withIndex()) {
-			val row = LinearLayout(this).apply {
-				gravity = Gravity.CENTER_VERTICAL
-				setBackgroundColor(T.surface)
-				setPadding(dp(16), dp(10), dp(8), dp(10))
-				setOnClickListener { edit(i) }
-			}
-			row.addView(label(p, 16f, T.text), LinearLayout.LayoutParams(0, WRAP, 1f))
-			if (i > 0) row.addView(label("▲", 16f, T.muted).apply { setPadding(dp(10), dp(4), dp(10), dp(4)); setOnClickListener { move(i, -1) } })
-			row.addView(label("✕", 16f, T.danger).apply { setPadding(dp(10), dp(4), dp(6), dp(4)); setOnClickListener { Phrases.save(all.filterIndexed { n, _ -> n != i }); build() } })
-			list.addView(row, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = 1 })
+			val tools = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+			if (i > 0) tools.addView(barIcon("up", T.muted, L("Move up")) { move(i, -1) }.apply { setPadding(dp(8), dp(8), dp(8), dp(8)) }, LinearLayout.LayoutParams(dp(36), dp(36)))
+			tools.addView(barIcon("trash", T.danger, L("Delete")) { Phrases.save(all.filterIndexed { n, _ -> n != i }); build() }.apply { setPadding(dp(8), dp(8), dp(8), dp(8)) }, LinearLayout.LayoutParams(dp(36), dp(36)))
+			list.row(p, big = true, accessory = tools) { edit(i) }
 		}
-		list.addView(label(if (all.isEmpty()) L("No saved phrases. Add one with +, or press and hold a message in a chat.") else L("Tap a phrase to put it in your message. They stay on this iPhone, as many as you like.").replace("iPhone", "Android"), 13f, T.muted).apply { setPadding(dp(16), dp(12), dp(16), dp(12)) })
+		list.footer(if (all.isEmpty()) L("No saved phrases. Add one with +, or press and hold a message in a chat.") else L("Tap a phrase to put it in your message. They stay on this phone, as many as you like."))
 	}
 
 	private fun move(i: Int, by: Int) {
@@ -129,8 +113,8 @@ class PhrasesActivity : Screen() {
 
 	private fun edit(i: Int?) {
 		val l = Phrases.all().toMutableList()
-		val field = EditText(this).apply { setText(i?.let { l[it] }.orEmpty()); setTextColor(T.text) }
-		dialog().setTitle(L("Saved phrase")).setView(field).setNegativeButton(L("Cancel"), null)
+		val field = field(text = i?.let { l[it] }.orEmpty(), lines = 2).apply { inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES }
+		dialog().setTitle(L("Saved phrase")).setView(boxed(field)).setNegativeButton(L("Cancel"), null)
 			.setPositiveButton(L("Save")) { _, _ ->
 				val t = field.text.toString().trim()
 				if (t.isEmpty()) return@setPositiveButton

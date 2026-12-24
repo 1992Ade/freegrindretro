@@ -28,6 +28,8 @@ class App : Application() {
 
 	companion object {
 		@Volatile var hasSession = false
+		/** Goes up when the theme or the language changes: each screen draws itself again when it comes back. */
+		var look = 0
 		val me: String get() = try { Core.profileId() } catch (e: Throwable) { "" }
 	}
 }

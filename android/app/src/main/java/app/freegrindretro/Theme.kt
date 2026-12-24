@@ -26,7 +26,7 @@ object T {
 		stored("fg.theme.$which")?.let { return it }
 		val l = which.startsWith("light.")
 		return when {
-			which.endsWith("received") -> if (l) 0xFFDCEAFB.toInt() else 0xFF24476E.toInt()
+			which.endsWith("received") -> if (l) 0xFFD6E8FB.toInt() else 0xFFB3D4F5.toInt()
 			which.endsWith("accent") -> if (l) 0xFFFF7400.toInt() else 0xFFFFCC01.toInt()
 			else -> if (l) 0xFFF5F7FA.toInt() else 0xFF0F131A.toInt()
 		}
@@ -106,11 +106,15 @@ object T {
 	val accentFill get() = accent
 	val accentText get() = if (custom) (if (luma(customAccent) > 0.6) 0xFF1A1A1A.toInt() else 0xFFFFFFFF.toInt()) else c(0xFFFFFFFF, 0xFF1A1A1A)
 	val accentFillText get() = accentText
-	/** Bubbles of the other person: deep blue (dark), pale blue (light), or chosen. */
-	val received get() = if (custom) customReceived else c(0xFFDCEAFB, 0xFF24476E)
-	val receivedText get() = if (custom) (if (luma(customReceived) > 0.55) 0xFF14161B.toInt() else 0xFFF3F5F8.toInt()) else c(0xFF14161B, 0xFFF3F5F8)
+	/** A pale light blue in both palettes, with dark text (as on the iPhone), or the colour chosen. */
+	val received get() = if (custom) customReceived else c(0xFFD6E8FB, 0xFFB3D4F5)
+	val receivedText get() = if (luma(received) > 0.55) 0xFF14161B.toInt() else 0xFFF3F5F8.toInt()
+	/** Behind typed text: a little darker than what is around it. */
+	val field get() = mix(surface, 0, if (light) 0.05 else 0.35)
 	val online get() = c(0xFF16A34A, 0xFF3DDC84)
 	val danger get() = c(0xFFDC2626, 0xFFFF5C5C)
+	/** A plane instead of the green dot, when offline. */
+	val offline = 0xFFA6A6A6.toInt()
 	val rightNow = 0xFF757DFF.toInt()
 	/** Favourites: always yellow, whatever the theme. */
 	val star = 0xFFFFCC01.toInt()

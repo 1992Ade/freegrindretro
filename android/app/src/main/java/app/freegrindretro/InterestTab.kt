@@ -1,18 +1,16 @@
 package app.freegrindretro
 
-import android.content.Intent
-import android.graphics.Typeface
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import org.json.JSONObject
+
+// In every list: the picture opens the profile, the text opens the conversation.
 
 /** Interest: who tapped me and who viewed me (FGInterestViewController on iOS). */
 class InterestTab(act: MainActivity) : Tab(act) {
@@ -20,70 +18,52 @@ class InterestTab(act: MainActivity) : Tab(act) {
 	private var taps: List<JSONObject> = emptyList()
 	private var views: List<JSONObject> = emptyList()
 	private var viewsNote: String? = null
+	private var loaded = false
 	private val refresh = SwipeRefreshLayout(act)
 	private val list = RecyclerView(act)
 	private val empty = act.label("", 15f, T.muted).apply { gravity = Gravity.CENTER; setPadding(act.dp(24), 0, act.dp(24), 0) }
-	private val tapsButton = chip(L("Taps")) { pick(false) }
-	private val viewsButton = chip(L("Views")) { pick(true) }
 	private val noPhoto = Img.noPhoto(act)
-
+	private val reload = Runnable { load() }
 	override val view: View
 
 	init {
 		val column = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
-		val bar = LinearLayout(act).apply {
-			gravity = Gravity.CENTER
-			setBackgroundColor(T.surface)
-			setPadding(act.dp(12), act.dp(8), act.dp(12), act.dp(8))
-		}
-		bar.addView(tapsButton, LinearLayout.LayoutParams(0, act.dp(36), 1f).apply { rightMargin = act.dp(8) })
-		bar.addView(viewsButton, LinearLayout.LayoutParams(0, act.dp(36), 1f))
-		column.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
+		val bar = NavBar(act)
+		bar.middle = Segment(act, listOf(L("Taps"), L("Viewed me"))) { showViews = it == 1; paint() }
+		column.addView(bar, LinearLayout.LayoutParams(MATCH, act.dp(NavBar.HEIGHT)))
+		column.addView(View(act).apply { setBackgroundColor(T.border) }, LinearLayout.LayoutParams(MATCH, 1))
 		list.layoutManager = LinearLayoutManager(act)
 		list.adapter = Adapter()
 		val frame = FrameLayout(act)
-		frame.addView(list, FrameLayout.LayoutParams(MATCH, MATCH))
-		frame.addView(empty, FrameLayout.LayoutParams(MATCH, MATCH))
-		refresh.addView(frame)
+		refresh.addView(list)
 		refresh.setColorSchemeColors(T.accent)
 		refresh.setProgressBackgroundColorSchemeColor(T.surface)
 		refresh.setOnRefreshListener { load() }
-		column.addView(refresh, LinearLayout.LayoutParams(MATCH, 0, 1f))
+		frame.addView(refresh, FrameLayout.LayoutParams(MATCH, MATCH))
+		frame.addView(empty, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER))
+		column.addView(frame, LinearLayout.LayoutParams(MATCH, 0, 1f))
 		view = column
 		paint()
 		// Someone viewed my profile: the "Viewed me" list again (viewed_me.v1.new_view_received).
-		Events.add { type, _ -> if (type == "viewed_me.v1.new_view_received") Net.ui { load() } }
+		Events.add { type, _ -> if (type == "viewed_me.v1.new_view_received") { Net.main.removeCallbacks(reload); Net.main.postDelayed(reload, 1000) } }
 	}
 
-	private fun chip(text: String, onClick: () -> Unit) = act.label(text, 15f, T.text, true).apply {
-		gravity = Gravity.CENTER
-		setOnClickListener { onClick() }
-	}
-
-	private fun pick(views: Boolean) {
-		showViews = views
-		paint()
-	}
+	private fun rows() = if (showViews) views else taps
 
 	private fun paint() {
-		for ((b, on) in listOf(tapsButton to !showViews, viewsButton to showViews)) {
-			b.background = rounded(if (on) T.accent else T.surface2, act.dp(18).toFloat())
-			b.setTextColor(if (on) T.accentText else T.text)
-		}
 		list.adapter?.notifyDataSetChanged()
-		val rows = if (showViews) views else taps
-		empty.text = if (showViews) viewsNote ?: L("Nobody has viewed you yet.") else L("No taps yet.")
-		empty.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
+		empty.text = if (!loaded) L("Loading…") else if (showViews) viewsNote ?: L("No views yet.") else L("No taps yet.")
+		empty.visibility = if (rows().isEmpty()) View.VISIBLE else View.GONE
 	}
 
 	override fun shown() = load()
 	override fun again() { list.smoothScrollToPosition(0) }
 
 	private fun load() {
-		refresh.isRefreshing = true
 		Net.req("GET", "/v2/taps/received") { r ->
 			refresh.isRefreshing = false
-			if (r.error == null) taps = r.json.objects("profiles")
+			loaded = true
+			if (r.error == null) taps = r.json.objects("profiles") else if (taps.isEmpty()) act.toast(r.error)
 			paint()
 		}
 		Net.req("GET", "/v7/views/list") { r ->
@@ -95,57 +75,44 @@ class InterestTab(act: MainActivity) : Tab(act) {
 		}
 	}
 
-	private class Row(ctx: android.content.Context) : RecyclerView.ViewHolder(LinearLayout(ctx)) {
-		val photo = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-		val name = ctx.label("", 16f, T.text, true).apply { setSingleLine() }
-		val what = ctx.label("", 13f, T.muted).apply { setSingleLine() }
-		val time = ctx.label("", 12f, T.muted)
-
-		init {
-			val row = itemView as LinearLayout
-			row.layoutParams = RecyclerView.LayoutParams(MATCH, WRAP)
-			row.gravity = Gravity.CENTER_VERTICAL
-			row.setBackgroundColor(T.surface)
-			row.setPadding(ctx.dp(14), ctx.dp(10), ctx.dp(14), ctx.dp(10))
-			photo.clipRounded(ctx.dp(8).toFloat(), T.surface2)
-			row.addView(photo, LinearLayout.LayoutParams(ctx.dp(81), ctx.dp(81)))   // +13%, matches the iPhone (was 72 after the earlier "a third larger" bump)
-			val text = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(ctx.dp(12), 0, ctx.dp(8), 0) }
-			text.addView(name)
-			text.addView(what)
-			row.addView(text, LinearLayout.LayoutParams(0, WRAP, 1f))
-			row.addView(time)
-		}
-	}
+	private class Row(ctx: android.content.Context) : RecyclerView.ViewHolder(RowCell(ctx)) { val cell = itemView as RowCell }
 
 	private inner class Adapter : RecyclerView.Adapter<Row>() {
-		override fun getItemCount() = if (showViews) views.size else taps.size
-		override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Row(parent.context).also {
-			(it.itemView.layoutParams as RecyclerView.LayoutParams).bottomMargin = 1
-		}
-
+		override fun getItemCount() = rows().size
+		override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Row(parent.context)
 		override fun onBindViewHolder(row: Row, position: Int) {
-			val p = (if (showViews) views else taps)[position]
+			val p = rows()[position]
+			val c = row.cell
+			val pid = p.str("profileId")
+			val hash = p.str("profileImageMediaHash")
+			Img.load(c.picture, if (hash.isNotEmpty()) Img.thumb(hash) else null, noPhoto, act.dp(RowCell.SIDE))
+			c.showOnline(People.isOnline(p), if (p.has("isVisiting")) p.flag("isVisiting") else People.visiting(pid))
+			c.favorite = People.favorite(pid) ?: p.flag("isFavorite")
+			c.rightNow = People.rightNowIn(p) ?: People.rightNow(pid)
 			val name = p.str("displayName").ifEmpty { L("Someone") }
-			val hash = p.str("profileImageMediaHash").ifEmpty { p.objects("medias").firstOrNull().str("mediaHash") }
-			Img.load(row.photo, if (hash.isNotEmpty()) Img.thumb(hash) else null, noPhoto, act.dp(80))
-			if (showViews) {
-				row.name.text = name
-				val n = p.num("viewedCount.totalCount").toLong().let { if (it == 0L) p.num("viewedCount").toLong() else it }
-				row.what.text = if (n > 1) Lf("Viewed you %lld times", n) else L("Viewed you")
-				row.time.text = People.ago(p.num("seen").let { if (it == 0.0) p.num("timestamp") else it })
-			} else {
-				// Tap types: 0 friendly, 1 hot, 2 looking.
+			val what = ArrayList<String>()
+			val time: Double
+			if (!showViews) {
+				// Tap types: 0 friendly, 1 hot, 2 looking (3 = none).
 				val t = if (p.has("tapType")) p.num("tapType").toInt() else -1
 				val emoji = listOf("👋", "🔥", "😈").getOrNull(t)
-				row.name.text = if (emoji != null) "$emoji $name" else name
-				val kinds = listOf(L("Friendly"), L("Hot"), L("Looking"))
-				row.what.text = listOfNotNull(kinds.getOrNull(t) ?: L("Tap"), if (p.flag("isMutual")) L("mutual") else null).joinToString(" · ")
-				row.time.text = People.ago(p.num("timestamp"))
+				c.title.text = if (emoji != null) "$emoji $name" else name
+				what.add(listOf(L("Friendly"), L("Hot"), L("Looking")).getOrNull(t) ?: L("Tap"))
+				if (p.flag("isMutual")) what.add(L("mutual"))
+				time = p.num("timestamp")
+			} else {
+				c.title.text = name
+				// viewedCount is {totalCount, maxDisplayCount}.
+				val n = (if (p.at("viewedCount") is JSONObject) p.num("viewedCount.totalCount") else p.num("viewedCount")).toLong()
+				what.add(if (n > 1) Lf("Viewed you %lld times", n) else L("Viewed you"))
+				time = p.num("lastViewed")
 			}
-			row.name.typeface = Typeface.DEFAULT_BOLD
-			row.itemView.setOnClickListener {
-				act.startActivity(Intent(act, ProfileActivity::class.java).putExtra("id", p.str("profileId")))
-			}
+			val meta = listOf(People.ago(time), if (p.has("distance")) People.distance(p.num("distance")) else "").filter { it.isNotEmpty() }
+			c.detail.text = what.joinToString(" · ") + "\n" + meta.joinToString(" · ")
+			c.showBadge(p.num("unreadMessageCount").toInt())
+			c.picture.setOnClickListener { act.openProfile(pid) }
+			c.setOnClickListener { act.openChat(pid, p.str("displayName")) }
+			c.requestLayout()
 		}
 	}
 }

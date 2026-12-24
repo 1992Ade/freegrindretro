@@ -61,7 +61,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 }
 
 // Three blocks: my profile, the settings (three submenus), then the QR code,
-// updates and about on their own. Signing out and deleting the account are in Account. Home and travel are in Edit profile › Travel.
+// updates and about on their own. "Edit profile" is on my profile. Signing out and deleting the account are in Account. Home and travel are in Edit profile › Travel.
 - (NSArray *)sections {
 	if ([self.menu isEqualToString:@"account"]) return @[@[@"Account type", @"Email"], @[@"Change password", @"Change email"], @[@"Sign out", @"Delete my account"]];
 	if ([self.menu isEqualToString:@"privacy"]) {
@@ -80,10 +80,10 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		return @[@[@"Notifications", @"Real-time notifications", @"Notification sound"],
 			@[@"Sound in the app", @"Sound when sending", @"Sound when receiving", @"Call ringtone", @"Vibration in the app"]];
 	if ([self.menu isEqualToString:@"display"])
-		return @[@[@"Theme", @"Language", @"Units", @"Grid columns", @"App icon", @"Maps app", @"GIF search (GIPHY)"],
+		return @[@[@"Theme", @"Language", @"Units", @"Grid columns", @"App icon", @"Maps app"],
 			@[@"Clear image cache", @"Journal"]];
 	return @[
-		@[@"View my profile", @"Edit profile", @"Private photos", @"My albums", @"Saved phrases"],
+		@[@"View my profile", @"Private photos", @"My albums", @"Saved phrases"],
 		@[@"App", @"Account", @"Privacy", @"Notifications and sounds"],   // A-Z in French: Application, Compte, Confidentialité, Notifications
 		@[@"Open on another device", @"Check for updates", @"About Free Grind Retro"],
 	];
@@ -104,6 +104,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		@[@"hideViewedMe", @"Hide my views", @"Others don't see you in Viewed Me", @"Profile and views", @"grindr"],
 		@[@"fg.reads.off", @"Send read receipts", @"", @"Messages", @"device"],
 		@[@"fg.typing.off", @"Show when I'm typing", @"", @"Messages", @"device"],
+		@[@"fg.giphy.off", @"GIF search (GIPHY)", @"", @"Messages", @"device"],
 		// Keeps a Honduras geohash on the session's refresh, which Grindr maps
 		// to a region where Unsend for everyone is free of charge.
 		@[@"fg.honduras.enabled", @"Unsend for everyone (Honduras)", @"Bypasses Grindr's paywall", @"Messages", @"honduras"],
@@ -186,9 +187,8 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-	if ([self.menu isEqualToString:@"display"] && section == 0) return L(@"GIF search off: the button is hidden and the app never contacts GIPHY.");
 	if ([self.menu isEqualToString:@"privacy"] && [[self privacyRow:[self.sections[section] firstObject]][3] isEqualToString:@"Messages"])
-		return L(@"Kept on this device.");
+		return [NSString stringWithFormat:@"%@ %@", L(@"Kept on this device."), L(@"GIF search off: the button is hidden and the app never contacts GIPHY.")];
 	if ([self.menu isEqualToString:@"account"] && section == 0) return L(@"Known from the sign-in on this device (or the device that showed the QR code); Grindr does not send it back.");
 	if ([self.menu isEqualToString:@"notifications"] && section == 0) {
 		return L(@"Notifications: Grindr only pushes to its own app. Free Grind Retro checks your inbox when iOS wakes it in the background (every 15 minutes or more) and shows a local notification.\n\nReal time keeps the app running in the background with a silent audio session, so every message is notified at once, and the inbox is also checked every minute. It uses more battery, and iOS can still close the app when memory runs low.");
@@ -430,7 +430,6 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	NSString *title = self.sections[indexPath.section][indexPath.row];
 	UIViewController *vc = nil;
 	if ([title isEqualToString:@"View my profile"]) vc = [[FGProfileViewController alloc] initWithProfileId:[FGCore shared].profileId];
-	else if ([title isEqualToString:@"Edit profile"]) vc = [[FGEditProfileViewController alloc] initWithStyle:UITableViewStyleGrouped];
 	else if ([title isEqualToString:@"Private photos"]) vc = [FGPrivatePhotosViewController new];
 	else if ([title isEqualToString:@"Hidden profiles"]) vc = [[FGHiddenViewController alloc] initWithStyle:UITableViewStylePlain];
 	else if ([title isEqualToString:@"Theme"]) vc = [[FGDisplaySettingsViewController alloc] initWithStyle:UITableViewStyleGrouped];

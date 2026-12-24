@@ -7,7 +7,7 @@ static UITableViewCell *FGXCell(UITableViewCellStyle style) {
 	cell.backgroundColor = [FGTheme surface];
 	cell.textLabel.textColor = [FGTheme text];
 	cell.detailTextLabel.textColor = [FGTheme muted];
-	cell.detailTextLabel.numberOfLines = 0;
+	[cell.detailTextLabel fg_justify];
 	return cell;
 }
 
@@ -588,7 +588,7 @@ static NSString *const FGGiphyKey = @"zf7gBZ531pHaTJN3ne0jDdAepsNreB2X";
 	self.phone = [FGTheme field:L(@"Phone number")];
 	self.phone.keyboardType = UIKeyboardTypePhonePad;
 	UILabel *about = [FGTheme label:13 weight:UIFontWeightRegular color:[FGTheme muted]];
-	about.numberOfLines = 0;
+	[about fg_justify];
 	about.text = L(@"Only you can see it. Grindr keeps it with your favorites: you find it on your other devices.");
 	UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[self.text, self.phone, about]];
 	stack.axis = UILayoutConstraintAxisVertical;
