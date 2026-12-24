@@ -14,6 +14,7 @@ use std::ffi::{c_char, c_void, CStr, CString};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, RwLock};
+use std::time::{Duration, Instant, SystemTime};
 
 use grindr::{
 	AuthEvent, Bytes, Credentials, DeviceInfo, DeviceSigningKey, GrindrClient,
@@ -387,6 +388,31 @@ fn parse_method(method: &str) -> Method {
 	}
 }
 
+/// The last time the session was renewed by `renew`, and whether it worked.
+static RENEWED: Lazy<tokio::sync::Mutex<Option<(Instant, bool)>>> =
+	Lazy::new(|| tokio::sync::Mutex::new(None));
+
+/// Another go at renewing a session Grindr just refused (`401`). The crate
+/// renews it by itself, but when that fails (the network is not back yet as the
+/// phone wakes up) it holds back for a while, and every request sent meanwhile
+/// is refused. Requests refused together share one attempt.
+async fn renew(client: &GrindrClient) -> bool {
+	let mut last = RENEWED.lock().await;
+	if let Some((at, worked)) = *last {
+		if at.elapsed() < Duration::from_secs(8) {
+			return worked;
+		}
+	}
+	tokio::time::sleep(Duration::from_millis(1200)).await;
+	let worked = client.refresh_session().await.is_ok();
+	*last = Some((Instant::now(), worked));
+	worked
+}
+
+fn refused(result: &Result<grindr::RawResponse, GrindrError>) -> bool {
+	matches!(result, Ok(response) if response.status == 401)
+}
+
 fn response_json(result: Result<grindr::RawResponse, GrindrError>) -> *mut c_char {
 	match result {
 		Ok(response) => {
@@ -411,11 +437,18 @@ pub extern "C" fn fg_request(
 	let body: Option<Value> = cstr(body_json).and_then(|s| serde_json::from_str(&s).ok());
 	let client = core.client.clone();
 	let result = RUNTIME.block_on(async move {
-		let mut request = client.request(parse_method(&method), &path);
-		if let Some(body) = body.as_ref() {
-			request = request.json(body);
+		let build = || {
+			let request = client.request(parse_method(&method), &path);
+			match body.as_ref() {
+				Some(body) => request.json(body),
+				None => request,
+			}
+		};
+		let result = build().send().await;
+		if refused(&result) && renew(&client).await {
+			return build().send().await;
 		}
-		request.send().await
+		result
 	});
 	response_json(result)
 }
@@ -465,13 +498,19 @@ pub extern "C" fn fg_upload(
 	let bytes = Bytes::copy_from_slice(unsafe { std::slice::from_raw_parts(data, len) });
 	let client = core.client.clone();
 	let result = RUNTIME.block_on(async move {
-		let request = client.request(parse_method(&method), &path);
-		let request = if sign != 0 {
-			request.signed_bytes(&content_type, bytes)
-		} else {
-			request.bytes(&content_type, bytes)
+		let build = || {
+			let request = client.request(parse_method(&method), &path);
+			if sign != 0 {
+				request.signed_bytes(&content_type, bytes.clone())
+			} else {
+				request.bytes(&content_type, bytes.clone())
+			}
 		};
-		request.send().await
+		let result = build().send().await;
+		if refused(&result) && renew(&client).await {
+			return build().send().await;
+		}
+		result
 	});
 	response_json(result)
 }
@@ -594,13 +633,26 @@ pub extern "C" fn fg_ws_send(
 		.is_ok() as i32
 }
 
+/// When the app went to the background (the clock of the wall: the other one
+/// stops while an iPhone sleeps).
+static PAUSED: Mutex<Option<SystemTime>> = Mutex::new(None);
+
 /// Foreground (1) or background (0): pauses token refresh and the socket
 /// while the app is suspended.
 #[no_mangle]
 pub extern "C" fn fg_set_active(active: i32) {
-	if let Some(core) = core() {
-		core.client.set_active(active != 0);
+	let Some(core) = core() else { return };
+	// Connections left open while the phone slept are often dead without either
+	// end knowing: after a real pause, new ones.
+	if active == 0 {
+		*PAUSED.lock().unwrap() = Some(SystemTime::now());
+	} else if let Some(since) = PAUSED.lock().unwrap().take() {
+		if since.elapsed().map_or(true, |pause| pause > Duration::from_secs(60)) {
+			let client = core.client.clone();
+			let _ = RUNTIME.block_on(async move { client.reset_transport().await });
+		}
 	}
+	core.client.set_active(active != 0);
 }
 
 /// Library and targeted Grindr app versions, for the About screen.

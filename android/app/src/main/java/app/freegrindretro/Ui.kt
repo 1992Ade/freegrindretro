@@ -39,7 +39,21 @@ fun rounded(color: Int, radius: Float, stroke: Int = 0, strokeColor: Int = 0) = 
  *  usual ones (titles of rows 14-15, texts 13-14); the small ones stay readable. */
 fun type(size: Float) = when { size >= 16f -> size * 0.92f; size >= 14f -> size - 0.8f; size > 12f -> size - 0.5f; else -> size }
 
-fun Context.label(text: CharSequence = "", size: Float = 15f, color: Int = T.text, bold: Boolean = false) = TextView(this).apply {
+/** Android measures a one-line text to the pixel, then cuts what the last letter draws past it:
+ *  a little room at its right, whenever the text chooses its own width. */
+open class Label(ctx: Context) : TextView(ctx) {
+	private val spare = dp(2)
+	init { paintFlags = paintFlags or android.graphics.Paint.SUBPIXEL_TEXT_FLAG }
+	override fun onMeasure(w: Int, h: Int) {
+		super.onMeasure(w, h)
+		val mode = MeasureSpec.getMode(w)
+		if (mode == MeasureSpec.EXACTLY || measuredWidth == 0 || text.isNullOrEmpty()) return
+		val most = if (mode == MeasureSpec.AT_MOST) MeasureSpec.getSize(w) else Int.MAX_VALUE
+		setMeasuredDimension(minOf(most, measuredWidth + spare), measuredHeight)
+	}
+}
+
+fun Context.label(text: CharSequence = "", size: Float = 15f, color: Int = T.text, bold: Boolean = false): TextView = Label(this).apply {
 	this.text = text
 	setTextSize(TypedValue.COMPLEX_UNIT_SP, type(size))
 	setTextColor(color)

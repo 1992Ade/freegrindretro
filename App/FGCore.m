@@ -175,7 +175,7 @@ static void FGEventTrampoline(const char *type, const char *json, void *ctx) {
 // Refused requests go in the journal: address without its parameters nor IDs.
 + (FGJSONBlock)noting:(NSString *)method path:(NSString *)path then:(FGJSONBlock)completion {
 	return ^(id json, NSInteger status, NSError *error) {
-		if (status >= 400 && status != 404) {
+		if (status >= 400 && status != 404 && ![FGJournal expects:status path:path]) {
 			NSString *p = [path componentsSeparatedByString:@"?"].firstObject;
 			p = [p stringByReplacingOccurrencesOfString:@"[0-9]{4,}" withString:@"#" options:NSRegularExpressionSearch range:NSMakeRange(0, p.length)];
 			[FGJournal record:@"http" payload:@{@"status": @(status), @"request": [NSString stringWithFormat:@"%@ %@", method, p], @"answer": error.localizedDescription ?: @""}];

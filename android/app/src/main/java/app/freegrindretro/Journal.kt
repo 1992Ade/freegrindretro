@@ -31,9 +31,23 @@ object Journal {
 		"chat.v1.message_sent", "chat.v1.message_deleted", "chat.v1.refresh_dynamic", "chat.v1.conversation.delete",
 		"chat.v1.conversation.update", "chat.v1.conversation_read", "chat.v1.typing_status", "chat.v1.message.send.response",
 		"chat.v1.cache_bomb.inbox", "rightnow.v1.request", "tap.v1.tap_sent",
-		"ws.connection.established", "videocall.v1.incoming_call", "viewed_me.v1.new_view_received")
+		"ws.connection.established", "videocall.v1.incoming_call", "videocall.v1.call_ended", "rating.v1.banner", "viewed_me.v1.new_view_received")
 
 	private fun knows(type: String) = type.isEmpty() || type.startsWith("fg.") || type in known
+
+	/** A new version starts with an empty journal: what it holds is about this one. */
+	fun startOver() {
+		val ctx = app ?: return
+		val build = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime.toString() } catch (e: Throwable) { return }
+		if (Prefs.p.getString("fg.journal.build", "") == build) return
+		Prefs.p.edit().putString("fg.journal.build", build).apply()
+		clear()
+	}
+
+	/** Answers that are no trouble: kept by Grindr for its subscribers (the app says so where it
+	 *  matters), a conversation or an album that the other person closed. */
+	private fun expected(status: Int, path: String) =
+		status == 402 || (status == 403 && (path.startsWith("/v5/chat/conversation/") || "/albums/" in path))
 
 	@Synchronized fun record(type: String, payload: Any? = null) {
 		if (knows(type)) return
@@ -48,7 +62,16 @@ object Journal {
 				else -> payload.toString()
 			}
 			if (json.length > 800) json = json.substring(0, 800)
-			lines.add("$stamp  $type  $json")
+			// The same thing again: one line, with the number of times.
+			var what = "$type  $json".replace('\n', ' ')
+			val last = lines.lastOrNull()?.drop(21).orEmpty()
+			val before = last.replace(Regex("  ×[0-9]+$"), "")
+			if (before == what) {
+				val times = (Regex("  ×([0-9]+)$").find(last)?.groupValues?.get(1)?.toIntOrNull() ?: 1) + 1
+				lines.removeAt(lines.size - 1)
+				what += "  ×$times"
+			}
+			lines.add("$stamp  $what")
 			while (lines.size > 100) lines.removeAt(0)
 			f.writeText(lines.joinToString("\n"))
 		} catch (e: Throwable) {
@@ -76,7 +99,7 @@ object Journal {
 
 	/** Note a refused request — the address without its query or its IDs, like iOS. */
 	fun http(method: String, path: String, status: Int, answer: String) {
-		if (status < 400 || status == 404) return
+		if (status < 400 || status == 404 || expected(status, path)) return
 		val p = path.substringBefore('?').replace(Regex("[0-9]{4,}"), "#")
 		record("http", mapOf("status" to status, "request" to "$method $p", "answer" to answer))
 	}

@@ -83,6 +83,8 @@ CGFloat FGLuma(UIColor *c);   // 0 black … 1 white
 - (instancetype)initWithTitle:(NSString *)title min:(NSInteger)min max:(NSInteger)max from:(NSInteger)from to:(NSInteger)to show:(NSString *(^)(NSInteger value))show;   // from, to: 0 = not set
 @property (nonatomic, readonly) NSInteger from, to;   // 0, 0 when nothing is limited
 @property (nonatomic, copy, nullable) void (^onDone)(NSInteger from, NSInteger to);   // the finger is lifted
+@property (nonatomic, copy, nullable) void (^onMove)(void);
+- (void)clear;                                         // no limit any more
 @end
 
 @interface FGRangeViewController : UIViewController
@@ -253,7 +255,6 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 @end
 
 @interface FGPhrasesViewController : UITableViewController
-@property (nonatomic, copy, nullable) void (^onPick)(NSString *phrase);
 @end
 
 // From a chat: the phrases at the bottom of the screen, the explanation and
@@ -302,6 +303,8 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 @interface FGJournal : NSObject
 + (NSString *)report;                      // the lines, with the versions of the app and of iOS
 + (void)record:(NSString *)type payload:(nullable id)payload;
++ (BOOL)expects:(NSInteger)status path:(NSString *)path;   // an answer that is no trouble
++ (void)startOver;                         // emptied by a new version
 + (NSArray<NSString *> *)lines;
 + (void)clear;
 @end

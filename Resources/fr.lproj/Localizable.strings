@@ -790,7 +790,6 @@
 "Shared" = "Partagé";
 "Version %@ is available" = "La version %@ est disponible";
 "You have the latest version." = "Tu as la dernière version.";
-"Apple sign-in does not exist on Android: sign in with Apple in the iPhone app, then open the account here with its QR code." = "La connexion Apple n'existe pas sur Android : connecte-toi avec Apple dans l'app iPhone, puis ouvre le compte ici avec son code QR.";
 "No browser on this phone." = "Aucun navigateur sur ce téléphone.";
 "Main photo" = "Photo principale";
 "Make it the main photo" = "En faire la photo principale";
@@ -926,7 +925,6 @@
 "Registered with Grindr. New messages arrive at once, even with the app closed." = "Enregistrée auprès de Grindr. Les nouveaux messages arrivent tout de suite, même app fermée.";
 "Tap a phrase to change it, swipe it to the left to delete it, drag it by its handle to put it elsewhere." = "Touche une phrase pour la modifier, glisse-la vers la gauche pour la supprimer, tire-la par sa poignée pour la déplacer.";
 "The companion app is not installed, or not signed like this one. Install the one of the same release." = "L'app compagnon n'est pas installée, ou n'est pas signée comme celle-ci. Installe celle de la même version.";
-"The companion app needs Android 9 or later. On this phone, use Instant (on-device)." = "L'app compagnon demande Android 9 ou plus récent. Sur ce téléphone, choisis « Instantanée (sur l'appareil) ».";
 "Try again" = "Réessayer";
 "Waiting for Google's answer." = "En attente de la réponse de Google.";
 "Waiting…" = "En attente…";

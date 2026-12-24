@@ -1,0 +1,109 @@
+name: Interface check
+# Temporary branch: both apps with invented data, every screen in pictures.
+on:
+  push:
+    branches: [ui-check]
+permissions:
+  contents: write
+jobs:
+  android:
+    if: "!contains(github.event.head_commit.message, '[ios]')"
+    runs-on: ubuntu-latest
+    concurrency: { group: ui-check-android, cancel-in-progress: true }
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.14.3' }
+      - name: App with invented data
+        run: |
+          cp uicheck/Core.kt android/app/src/main/java/app/freegrindretro/Core.kt
+          mkdir -p android/app/src/main/assets/mock; cp uicheck/img/*.jpg android/app/src/main/assets/mock/
+          python3 uicheck/gen.py android/app/src/main/assets/mock/mock.json
+          gradle -p android assembleDebug --no-daemon -q
+          cp android/app/build/outputs/apk/debug/*x86_64*.apk app.apk
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -change-locale fr-FR
+          script: bash uicheck/android.sh app.apk
+      - name: Keep the pictures
+        if: always()
+        run: |
+          git config user.name ci; git config user.email ci@localhost
+          git checkout --orphan shots; git rm -rfq --cached .; git add -f shots; git commit -qm "Android"; git push -f origin HEAD:ui-check-android
+  companion:
+    if: "contains(github.event.head_commit.message, '[fcm]')"
+    runs-on: ubuntu-latest
+    strategy: { fail-fast: false, matrix: { api: [21, 23, 26, 30] } }
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.14.3' }
+      - run: |
+          cp uicheck/Core.kt android/app/src/main/java/app/freegrindretro/Core.kt
+          mkdir -p android/app/src/main/assets/mock; cp uicheck/img/*.jpg android/app/src/main/assets/mock/
+          python3 uicheck/gen.py android/app/src/main/assets/mock/mock.json
+          gradle -p android-fcm :app:assembleDebug --no-daemon -q
+          gradle -p android assembleDebug --no-daemon -q
+          cp android-fcm/app/build/outputs/apk/debug/*.apk fcm.apk; cp android/app/build/outputs/apk/debug/*x86_64*.apk app.apk
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: bash uicheck/companion.sh
+      - run: cat shots/*.txt
+        if: always()
+  ios:
+    if: "!contains(github.event.head_commit.message, '[android]')"
+    runs-on: macos-15-intel
+    concurrency: { group: ui-check-ios, cancel-in-progress: true }
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: App with invented data
+        run: |
+          A=$(uname -m); APP=FG.app; mkdir -p $APP
+          python3 uicheck/gen.py $APP/mock.json; cp uicheck/img/*.jpg $APP/; cp -R Resources/ $APP/
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          FW=$(grep -A1 FRAMEWORKS Makefile | tr -d '\\' | sed 's/.*=//' | tr '\n' ' ')
+          xcrun clang -target $A-apple-ios14.0-simulator -isysroot "$SDK" -fobjc-arc -fmodules -Icore -IApp -w App/*.m uicheck/mock.m $(for f in $FW; do echo -n "-framework $f "; done) -lz -o $APP/FreeGrindRetro
+          /usr/libexec/PlistBuddy -c 'Print' $APP/Info.plist | head -40
+          codesign -s - --force $APP
+      - name: Every screen
+        run: |
+          mkdir -p shots
+          D=$(xcrun simctl create fg "iPhone SE (3rd generation)")
+          xcrun simctl boot $D; xcrun simctl bootstatus $D -b
+          ID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' FG.app/Info.plist)
+          xcrun simctl install $D FG.app
+          xcrun simctl privacy $D grant all $ID || true
+          xcrun simctl ui $D appearance dark
+          xcrun simctl status_bar $D override --time 9:41 || true
+          for s in color rightnow phrases; do
+            rm -f /tmp/fg-ready
+            SIMCTL_CHILD_FG_SCREEN=$s xcrun simctl launch --terminate-running-process $D $ID -AppleLanguages '(fr)' -AppleLocale fr_FR || true
+            for i in $(seq 40); do [ -f /tmp/fg-ready ] && break; sleep 0.5; done
+            [ -f /tmp/fg-ready ] || echo "NOT READY $s" | tee -a shots/log.txt
+            xcrun simctl io $D screenshot "shots/$s.png"
+          done
+          cp ~/Library/Logs/DiagnosticReports/FreeGrindRetro* shots/ 2>/dev/null || true
+      - name: Keep the pictures
+        if: always()
+        run: |
+          git config user.name ci; git config user.email ci@localhost
+          git checkout --orphan shots; git rm -rfq --cached .; git add -f shots; git commit -qm "iOS"; git push -f origin HEAD:ui-check-ios

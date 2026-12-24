@@ -823,27 +823,10 @@ static UIView *FGLockCover;
 
 #pragma mark - Display settings
 
-// iOS 14 and later: Apple's own colour picker (grid, spectrum, sliders, eyedropper).
-// It is found by name, so the app still starts on iOS 12, which keeps ours.
-@interface FGDisplaySettingsViewController () <UIColorPickerViewControllerDelegate>
-@property (nonatomic, copy) void (^colorDone)(UIColor *color);
-@end
-
 @implementation FGDisplaySettingsViewController
 
-// Our picker (hue, saturation, intensity, opacity), with Apple's one inside on iOS 14+.
 - (void)pickColor:(NSString *)title color:(UIColor *)color done:(void (^)(UIColor *))done {
 	[self.navigationController pushViewController:[[FGColorPickerViewController alloc] initWithTitle:title color:color done:done] animated:YES];
-}
-
-// Applied once the picker closes: the screens are rebuilt in the new colours.
-- (void)colorPickerViewControllerDidFinish:(UIViewController *)picker {
-	void (^done)(UIColor *) = self.colorDone;
-	self.colorDone = nil;
-	UIColor *color = [picker valueForKey:@"selectedColor"];
-	if (!done || !color) return;
-	if (picker.presentingViewController) [picker dismissViewControllerAnimated:YES completion:^{ done(color); }];
-	else done(color);
 }
 
 - (void)viewDidLoad {
@@ -971,11 +954,79 @@ static UIView *FGLockCover;
 
 #pragma mark - Colour picker
 
-@interface FGColorPickerViewController () <UITextFieldDelegate, UIColorPickerViewControllerDelegate>
+// All the colours in one picture (the same as on Android): the hue from left to right; from
+// white at the top, through the full colour in the middle, to black at the bottom.
+@interface FGSpectrum : UIControl
+@property (nonatomic) CGFloat hue, saturation, brightness;
+@end
+
+@implementation FGSpectrum
+
+- (instancetype)initWithFrame:(CGRect)frame {
+	if ((self = [super initWithFrame:frame])) {
+		self.backgroundColor = [UIColor clearColor];
+		self.contentMode = UIViewContentModeRedraw;
+		self.layer.cornerRadius = 12;
+		self.layer.masksToBounds = YES;
+		self.isAccessibilityElement = YES;
+		self.accessibilityLabel = L(@"Spectrum");
+	}
+	return self;
+}
+
+- (void)gradient:(NSArray<UIColor *> *)colors places:(const CGFloat *)places to:(CGPoint)end {
+	NSMutableArray *cg = [NSMutableArray array];
+	for (UIColor *c in colors) [cg addObject:(__bridge id)c.CGColor];
+	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+	CGGradientRef g = CGGradientCreateWithColors(space, (__bridge CFArrayRef)cg, places);
+	CGContextDrawLinearGradient(UIGraphicsGetCurrentContext(), g, CGPointZero, end, 0);
+	CGGradientRelease(g);
+	CGColorSpaceRelease(space);
+}
+
+- (void)drawRect:(CGRect)rect {
+	CGFloat w = self.bounds.size.width, h = self.bounds.size.height;
+	NSMutableArray *hues = [NSMutableArray array];
+	for (int i = 0; i <= 6; i++) [hues addObject:[UIColor colorWithHue:i / 6.0 saturation:1 brightness:1 alpha:1]];
+	[self gradient:hues places:NULL to:CGPointMake(w, 0)];
+	CGFloat places[4] = {0, 0.5, 0.5, 1};
+	[self gradient:@[[UIColor colorWithRed:1 green:1 blue:1 alpha:1], [UIColor colorWithRed:1 green:1 blue:1 alpha:0], [UIColor colorWithRed:0 green:0 blue:0 alpha:0], [UIColor colorWithRed:0 green:0 blue:0 alpha:1]]
+		places:places to:CGPointMake(0, h)];
+	// Where the colour is: exact on the edges of the colour solid, the nearest otherwise.
+	CGFloat y = self.brightness >= 0.999 ? self.saturation * 0.5 : 0.5 + (1 - self.brightness) * 0.5;
+	CGPoint p = CGPointMake(MIN(w - 10, MAX(10, self.hue * w)), MIN(h - 10, MAX(10, y * h)));
+	UIBezierPath *ring = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(p.x - 8, p.y - 8, 16, 16)];
+	ring.lineWidth = 4;
+	[[UIColor colorWithWhite:0 alpha:0.4] setStroke];
+	[ring stroke];
+	ring.lineWidth = 2;
+	[[UIColor whiteColor] setStroke];
+	[ring stroke];
+}
+
+- (void)take:(UITouch *)touch {
+	CGPoint p = [touch locationInView:self];
+	CGFloat x = MIN(1, MAX(0, p.x / MAX(1, self.bounds.size.width))), y = MIN(1, MAX(0, p.y / MAX(1, self.bounds.size.height)));
+	self.hue = MIN(0.999, x);
+	self.saturation = y < 0.5 ? y * 2 : 1;
+	self.brightness = y < 0.5 ? 1 : 1 - (y - 0.5) * 2;
+	[self setNeedsDisplay];
+	[self sendActionsForControlEvents:UIControlEventValueChanged];
+}
+
+- (BOOL)beginTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event { [self take:touch]; return YES; }
+- (BOOL)continueTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event { [self take:touch]; return YES; }
+// The page around must not scroll while a colour is looked for.
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g { return ![g isKindOfClass:[UIPanGestureRecognizer class]]; }
+
+@end
+
+@interface FGColorPickerViewController () <UITextFieldDelegate>
 @property (nonatomic, copy) void (^done)(UIColor *color);
 @property (nonatomic) CGFloat hue, saturation, brightness, alpha;
 @property (nonatomic, strong) UIView *preview;
 @property (nonatomic, strong) UIStackView *stack;
+@property (nonatomic, strong) FGSpectrum *spectrum;
 @property (nonatomic, strong) NSArray<UISlider *> *sliders;
 @property (nonatomic, strong) NSArray<UILabel *> *values;
 @property (nonatomic, strong) UITextField *hex;
@@ -1065,6 +1116,12 @@ static UIView *FGLockCover;
 		[self.preview.leadingAnchor constraintEqualToAnchor:frame.leadingAnchor], [self.preview.trailingAnchor constraintEqualToAnchor:frame.trailingAnchor]]];
 	[self.stack addArrangedSubview:frame];
 
+	// Any colour under the finger, then refined with the sliders.
+	self.spectrum = [[FGSpectrum alloc] initWithFrame:CGRectZero];
+	[self.spectrum.heightAnchor constraintEqualToConstant:170].active = YES;
+	[self.spectrum addTarget:self action:@selector(pointed) forControlEvents:UIControlEventValueChanged];
+	[self.stack addArrangedSubview:self.spectrum];
+
 	// Ready-made colours.
 	NSArray<NSNumber *> *presets = @[@0xffcc01, @0xff7400, @0xff3b30, @0xff2d92, @0xaf52de, @0x5856d6, @0x007aff, @0x32ade6, @0x34c759, @0x00c7be,
 		@0x0f131a, @0x1c1c1e, @0x2c2c2e, @0x3a3a3c, @0x8e8e93, @0xd1d1d6, @0xf5f7fa, @0xffffff, @0x1a2a3a, @0x2a1a2e];
@@ -1127,11 +1184,6 @@ static UIView *FGLockCover;
 	[help fg_justify];
 	help.text = L(@"Intensity goes from black to the full colour. Opacity is how much the colour covers what is behind it: for a background, black; lower, it gets darker.");
 	[self.stack addArrangedSubview:help];
-	// iOS 14 and later: Apple's picker too (grid, spectrum, eyedropper).
-	if (NSClassFromString(@"UIColorPickerViewController")) {
-		self.navigationItem.rightBarButtonItems = @[self.navigationItem.rightBarButtonItem,
-			[[UIBarButtonItem alloc] initWithTitle:L(@"Spectrum") style:UIBarButtonItemStylePlain target:self action:@selector(openSystem)]];
-	}
 	[self update:YES];
 }
 
@@ -1145,6 +1197,8 @@ static UIView *FGLockCover;
 - (void)update:(BOOL)hexToo {
 	UIColor *c = self.color;
 	self.preview.backgroundColor = c;
+	self.spectrum.hue = self.hue; self.spectrum.saturation = self.saturation; self.spectrum.brightness = self.brightness;
+	[self.spectrum setNeedsDisplay];
 	CGFloat v[4] = {self.hue, self.saturation, self.brightness, self.alpha};
 	for (NSUInteger i = 0; i < 4; i++) {
 		self.sliders[i].value = v[i];
@@ -1162,6 +1216,12 @@ static UIView *FGLockCover;
 		[self.sliders[i] setMaximumTrackImage:t forState:UIControlStateNormal];
 	}
 	if (hexToo) self.hex.text = self.hexText;
+}
+
+- (void)pointed {
+	if (self.spectrum.saturation > 0.01) self.hue = self.spectrum.hue;   // white keeps the hue
+	self.saturation = self.spectrum.saturation; self.brightness = self.spectrum.brightness;
+	[self update:YES];
 }
 
 - (void)slid:(UISlider *)s {
@@ -1198,36 +1258,6 @@ static UIView *FGLockCover;
 }
 
 - (BOOL)textFieldShouldReturn:(UITextField *)textField { [textField resignFirstResponder]; return NO; }
-
-- (void)openSystem {
-	UIViewController *picker = [NSClassFromString(@"UIColorPickerViewController") new];
-	[picker setValue:self.color forKey:@"selectedColor"];
-	[picker setValue:@YES forKey:@"supportsAlpha"];
-	[picker setValue:self forKey:@"delegate"];
-	[self presentViewController:picker animated:YES completion:nil];
-}
-
-// Back from Apple's picker: its colour in the sliders; Done applies it.
-- (void)colorPickerViewControllerDidFinish:(UIViewController *)picker {
-	UIColor *c = [picker valueForKey:@"selectedColor"];
-	CGFloat h = 0, s = 0, b = 0, a = 1;
-	if (c && [c getHue:&h saturation:&s brightness:&b alpha:&a]) {
-		if (s > 0.01) self.hue = h;
-		self.saturation = s; self.brightness = b; self.alpha = a;
-		[self update:YES];
-	}
-	if (picker.presentingViewController) [picker dismissViewControllerAnimated:YES completion:nil];
-}
-
-- (void)colorPickerViewControllerDidSelectColor:(UIViewController *)picker {
-	UIColor *c = [picker valueForKey:@"selectedColor"];
-	CGFloat h = 0, s = 0, b = 0, a = 1;
-	if (c && [c getHue:&h saturation:&s brightness:&b alpha:&a]) {
-		if (s > 0.01) self.hue = h;
-		self.saturation = s; self.brightness = b; self.alpha = a;
-		[self update:YES];
-	}
-}
 
 - (void)finish {
 	[self.view endEditing:YES];

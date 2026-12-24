@@ -343,7 +343,7 @@ class Form(private val ctx: Context, val column: LinearLayout = LinearLayout(ctx
 		} else {
 			r.addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
 			if (detail.isNotEmpty()) r.addView(d.apply {
-				gravity = Gravity.END; setSingleLine(); ellipsize = TextUtils.TruncateAt.END; maxWidth = ctx.resources.displayMetrics.widthPixels / 2
+				setSingleLine(); ellipsize = TextUtils.TruncateAt.END; maxWidth = ctx.resources.displayMetrics.widthPixels / 2
 				setPadding(ctx.dp(8), 0, 0, 0)
 			})
 		}
@@ -428,23 +428,27 @@ class RangeSlider(ctx: Context, private val min: Int, private val max: Int, from
 }
 
 /** The slider with its name, the values chosen and the two ends of the line. */
-fun Context.rangeRow(title: String, min: Int, max: Int, from: Int, to: Int, show: (Int) -> String, plain: Boolean = false, done: (Int?, Int?) -> Unit): View {
+fun Context.rangeRow(title: String, min: Int, max: Int, from: Int, to: Int, show: (Int) -> String, plain: Boolean = false, clear: Boolean = false, done: (Int?, Int?) -> Unit): View {
 	val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; if (plain) setPadding(dp(12), dp(6), dp(12), dp(4)) else { setBackgroundColor(T.surface); setPadding(dp(16), dp(12), dp(16), dp(10)) } }
 	val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
 	val value = label("", 16f, T.muted)
+	val wipe = label(L("Clear"), 13f, T.accent).apply { setPadding(dp(12), dp(6), 0, dp(6)); visibility = View.GONE }
 	fun say(a: Int, b: Int) {
 		val any = a == min && b == max
 		value.text = if (any) L("Any") else "${show(a)} – ${show(b)}"
 		value.setTextColor(if (any) T.muted else T.accent)
+		if (clear) wipe.visibility = if (any) View.INVISIBLE else View.VISIBLE   // the place is kept: nothing moves
 	}
 	head.addView(label(title, 16f, T.text), LinearLayout.LayoutParams(0, WRAP, 1f))
 	head.addView(value)
+	if (clear) head.addView(wipe)
 	box.addView(head)
 	val slider = RangeSlider(this, min, max, from, to) { a, b, end ->
 		say(a, b)
 		if (end) { if (a == min && b == max) done(null, null) else done(a, b) }
 	}
 	slider.contentDescription = title
+	wipe.setOnClickListener { slider.set(min, max); say(min, max); done(null, null) }
 	box.addView(slider, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(2) })
 	val ends = LinearLayout(this)
 	ends.addView(label(show(min), 12f, T.muted), LinearLayout.LayoutParams(0, WRAP, 1f))

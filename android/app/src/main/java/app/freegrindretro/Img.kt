@@ -155,17 +155,23 @@ object Img {
 	private fun sha1(s: String): String =
 		MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 
-	/** Grey silhouette for profiles without a photo, in the current palette. */
+	private var blank: Bitmap? = null
+	private var blankFor = 0
+
+	/** Grey silhouette for profiles without a photo, in the current palette: the iPhone's, drawn as
+	 *  shapes and large enough for the full-width photo of a profile. */
 	fun noPhoto(ctx: Context): Drawable {
-		val side = ctx.dp(120)
-		val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
-		val canvas = Canvas(bitmap)
-		canvas.drawColor(T.surface2)
-		ctx.icon("tab-user", T.muted)?.let {
-			val pad = side / 4
-			it.setBounds(pad, pad, side - pad, side - pad)
-			it.draw(canvas)
+		val key = T.surface2 xor (T.muted * 31)
+		val made = blank?.takeIf { blankFor == key } ?: Bitmap.createBitmap(720, 720, Bitmap.Config.ARGB_8888).also { b ->
+			val s = b.width.toFloat()
+			val c = Canvas(b)
+			c.drawColor(T.surface2)
+			val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = T.muted; alpha = 140 }
+			c.drawOval(android.graphics.RectF(s * 0.37f, s * 0.22f, s * 0.63f, s * 0.48f), p)
+			c.drawPath(android.graphics.Path().apply { moveTo(s * 0.22f, s * 0.80f); cubicTo(s * 0.22f, s * 0.50f, s * 0.78f, s * 0.50f, s * 0.78f, s * 0.80f); close() }, p)
+			b.setHasMipMap(true)   // smooth in the small tiles too
+			blank = b; blankFor = key
 		}
-		return BitmapDrawable(ctx.resources, bitmap)
+		return BitmapDrawable(ctx.resources, made).apply { setAntiAlias(true); isFilterBitmap = true }
 	}
 }

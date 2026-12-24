@@ -36,6 +36,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 	private val count = act.label("", 15f, T.muted)
 	private val pickedLabel = act.label("", 15f, T.accent, true)
 	private val selectButton = ImageView(act)
+	private val doneZone = LinearLayout(act)
 	private val doneLabel = act.label(L("Done"), 16f, T.accent, true)
 	private val segment = Segment(act, listOf(L("Messages"), L("Albums"))) { switchTo(it == 1) }
 	private val chips = ChipBar(act)
@@ -83,30 +84,32 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 	init {
 		val box = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
 		// Top: the three dots (select) and the number ticked; Messages | Albums; arrows and the count at the far right.
-		val bar = LinearLayout(act).apply {
-			gravity = Gravity.CENTER_VERTICAL
-			setBackgroundColor(T.surface)
-			setPadding(act.dp(6), 0, act.dp(8), 0)
-		}
+		// The selector is in the middle of the screen; against the arrows when "Done" takes the room.
+		val bar = NavBar(act)
 		selectButton.setImageDrawable(act.icon("dots-v", T.accent))
 		selectButton.scaleType = ImageView.ScaleType.CENTER_INSIDE
 		selectButton.contentDescription = L("Select")
 		selectButton.setOnClickListener { toggleSelect() }
-		bar.addView(selectButton, LinearLayout.LayoutParams(act.dp(40), MATCH))
-		doneLabel.setPadding(act.dp(8), 0, act.dp(4), 0)
-		doneLabel.visibility = View.GONE
-		doneLabel.setOnClickListener { toggleSelect() }
-		bar.addView(doneLabel)
-		bar.addView(pickedLabel.apply { setPadding(act.dp(4), 0, 0, 0) })
+		bar.left.addView(selectButton, LinearLayout.LayoutParams(act.dp(40), MATCH).apply { leftMargin = act.dp(6) })
+		// "Done" and the number ticked: one target, from the edge and as high as the bar.
+		doneZone.gravity = Gravity.CENTER_VERTICAL
+		doneZone.setPadding(act.dp(12), 0, act.dp(8), 0)
+		doneZone.minimumWidth = act.dp(80)
+		doneZone.background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(T.border), null, rounded(-1, act.dp(10).toFloat()))
+		doneZone.addView(doneLabel)
+		doneZone.addView(pickedLabel.apply { setPadding(act.dp(6), 0, 0, 0) })
+		doneZone.visibility = View.GONE
+		doneZone.setOnClickListener { toggleSelect() }
+		bar.left.addView(doneZone, LinearLayout.LayoutParams(WRAP, MATCH))
 		val seg = FrameLayout(act)
 		seg.addView(segment, FrameLayout.LayoutParams(WRAP, act.dp(34), Gravity.CENTER))
-		bar.addView(seg, LinearLayout.LayoutParams(0, MATCH, 1f))
+		bar.middle = seg
 		val arrows = LinearLayout(act)
 		arrows.addView(act.barIcon("up", T.accent, L("Back to top")) { current().smoothScrollToPosition(0) }.apply { setPadding(act.dp(2), act.dp(13), act.dp(2), act.dp(13)) }, LinearLayout.LayoutParams(act.dp(28), MATCH))
 		arrows.addView(act.barIcon("down", T.accent, L("To the oldest")) { val n = current().adapter?.itemCount ?: 0; if (n > 0) current().smoothScrollToPosition(n - 1) }.apply { setPadding(act.dp(2), act.dp(13), act.dp(2), act.dp(13)) },
 			LinearLayout.LayoutParams(act.dp(28), MATCH).apply { leftMargin = act.dp(2) })
-		bar.addView(arrows, LinearLayout.LayoutParams(WRAP, MATCH))
-		bar.addView(count.apply { setPadding(act.dp(6), 0, 0, 0) })
+		bar.right.addView(arrows, LinearLayout.LayoutParams(WRAP, MATCH))
+		bar.right.addView(count.apply { setPadding(act.dp(6), 0, act.dp(8), 0) })
 		box.addView(bar, LinearLayout.LayoutParams(MATCH, act.dp(NavBar.HEIGHT)))
 		box.addView(View(act).apply { setBackgroundColor(T.border) }, LinearLayout.LayoutParams(MATCH, 1))
 
@@ -503,7 +506,8 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 		untickedByArrival = 0
 		updateBanner()
 		selectButton.visibility = if (selecting) View.GONE else View.VISIBLE
-		doneLabel.visibility = if (selecting) View.VISIBLE else View.GONE
+		doneZone.visibility = if (selecting) View.VISIBLE else View.GONE
+		count.visibility = if (selecting) View.GONE else View.VISIBLE   // its place goes to "Done"
 		showPicked()
 		actionBar.removeAllViews()
 		actionBar.visibility = if (selecting) View.VISIBLE else View.GONE
@@ -797,7 +801,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
  *  does (lastReadTimestamp): asked once per conversation whose last message is mine, two at
  *  a time, and kept until that conversation changes (FGReadStates). */
 class ReadStates(private val changed: () -> Unit) {
-	private class Known(val activity: Double, val read: Boolean, val at: Long)
+	private class Known(val activity: Double, val read: Boolean, val at: Long, val closed: Boolean = false)   // closed: refused (403), not asked again
 	private val known = HashMap<String, Known>()
 	private val queue = ArrayList<Pair<String, Double>>()
 	private val running = HashSet<String>()
@@ -811,7 +815,7 @@ class ReadStates(private val changed: () -> Unit) {
 		val cid = d.str("conversationId")
 		val activity = d.num("lastActivityTimestamp")
 		val k = known[cid]
-		if (k != null && k.activity == activity && (k.read || System.currentTimeMillis() - k.at < 120000)) return k.read
+		if (k != null && k.activity == activity && (k.read || k.closed || System.currentTimeMillis() - k.at < 120000)) return k.read
 		if (cid !in running && queue.none { it.first == cid }) { queue.add(cid to activity); next() }
 		return if (k?.activity == activity) k.read else null
 	}
@@ -822,7 +826,7 @@ class ReadStates(private val changed: () -> Unit) {
 			running.add(cid)
 			Net.req("GET", "/v5/chat/conversation/$cid/message?profile=true") { r ->
 				running.remove(cid)
-				known[cid] = Known(activity, r.error == null && r.json.num("lastReadTimestamp") >= activity, System.currentTimeMillis())
+				known[cid] = Known(activity, r.error == null && r.json.num("lastReadTimestamp") >= activity, System.currentTimeMillis(), r.status == 403)
 				changed()
 				next()
 			}

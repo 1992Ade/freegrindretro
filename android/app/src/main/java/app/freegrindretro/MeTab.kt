@@ -272,22 +272,16 @@ class SettingsActivity : Screen() {
 				.setOnCancelListener { rebuild() }
 				.show()
 			"fcm" -> if (!Fcm.companionInstalled(this)) {
-				val old = android.os.Build.VERSION.SDK_INT < 28
 				dialog().setTitle(L("Instant (Google Firebase)"))
-					.setMessage(if (old) L("The companion app needs Android 9 or later. On this phone, use Instant (on-device).")
-						else L("Install the companion app, then come back here: it turns itself on. It also needs Google Play Services or microG (with microG, turn on Cloud Messaging in its settings). Your Grindr session stays on this phone."))
+					.setMessage(L("Install the companion app, then come back here: it turns itself on. It also needs Google Play Services or microG (with microG, turn on Cloud Messaging in its settings). Your Grindr session stays on this phone."))
 					.setOnCancelListener { rebuild() }
-					.apply {
-						if (old) setPositiveButton(L("OK")) { _, _ -> rebuild() }
-						else {
-							setNegativeButton(L("Cancel")) { _, _ -> rebuild() }
-							setPositiveButton(L("Download")) { _, _ ->
-								Prefs.p.edit().putBoolean("fg.fcm.wanted", true).apply()
-								val v = packageManager.getPackageInfo(packageName, 0).versionName
-								browse("https://github.com/1992Ade/freegrindretro/releases/download/v$v/FreeGrindRetro-$v-fcm-companion.apk")
-							}
-						}
-					}.show()
+					.setNegativeButton(L("Cancel")) { _, _ -> rebuild() }
+					.setPositiveButton(L("Download")) { _, _ ->
+						Prefs.p.edit().putBoolean("fg.fcm.wanted", true).apply()
+						val v = packageManager.getPackageInfo(packageName, 0).versionName
+						browse("https://github.com/1992Ade/freegrindretro/releases/download/v$v/FreeGrindRetro-$v-fcm-companion.apk")
+					}
+					.show()
 			} else {
 				dialog().setTitle(L("Instant (Google Firebase)"))
 					.setMessage(L("Messages arrive at once and the battery is spared. Grindr sends its notifications through Google to the companion app; your Grindr session stays on this phone."))

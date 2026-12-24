@@ -128,7 +128,15 @@
 	self.slider.accessibilityValue = self.value.text;
 }
 
-- (void)moved { [self say]; }
+- (void)moved { [self say]; if (self.onMove) self.onMove(); }
+
+- (void)clear {
+	self.slider.from = self.slider.minimum;
+	self.slider.to = self.slider.maximum;
+	[self.slider setNeedsDisplay];
+	[self moved];
+	[self released];
+}
 - (void)released { if (self.onDone) self.onDone(self.from, self.to); }
 
 @end
@@ -136,6 +144,7 @@
 // A page with one double slider (the age in Right Now).
 @interface FGRangeViewController ()
 @property (nonatomic, strong) FGRangeView *range;
+@property (nonatomic, strong) UIButton *clearButton;
 @end
 
 @implementation FGRangeViewController
@@ -148,6 +157,12 @@
 - (void)viewDidLoad {
 	[super viewDidLoad];
 	self.view.backgroundColor = [FGTheme background];
+	// The same cross as on the Filters page.
+	self.clearButton = [FGBar button:@"close" label:L(@"Clear") target:self.range action:@selector(clear)];
+	self.navigationItem.rightBarButtonItem = [FGBar right:@[self.clearButton]];
+	__weak typeof(self) me = self;
+	self.range.onMove = ^{ [me paintClear]; };
+	[self paintClear];
 	UIView *card = [UIView new];
 	card.backgroundColor = [FGTheme surface];
 	card.translatesAutoresizingMaskIntoConstraints = NO;
@@ -159,6 +174,11 @@
 		[card.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor], [self.range.topAnchor constraintEqualToAnchor:card.topAnchor constant:12],
 		[self.range.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-10], [self.range.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16],
 		[self.range.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16]]];
+}
+
+- (void)paintClear {
+	self.clearButton.enabled = self.range.from || self.range.to;
+	self.clearButton.tintColor = self.clearButton.enabled ? [FGTheme accent] : [FGTheme muted];
 }
 
 @end

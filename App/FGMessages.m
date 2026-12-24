@@ -188,7 +188,7 @@
 	double activity = FGDbl(d[@"lastActivityTimestamp"]);
 	NSDictionary *k = self.known[cid];
 	if (k && FGDbl(k[@"activity"]) == activity) {
-		if (FGFlag(k[@"read"]) || CFAbsoluteTimeGetCurrent() - FGDbl(k[@"at"]) < 120) return k[@"read"];
+		if (FGFlag(k[@"read"]) || FGFlag(k[@"closed"]) || CFAbsoluteTimeGetCurrent() - FGDbl(k[@"at"]) < 120) return k[@"read"];
 	}
 	for (NSDictionary *q in self.queue) if ([q[@"id"] isEqualToString:cid]) return k ? k[@"read"] : nil;
 	[self.queue addObject:@{@"id": cid, @"activity": @(activity)}];
@@ -209,7 +209,7 @@
 			self.running--;
 			[self.queue removeObjectIdenticalTo:started];
 			BOOL read = !error && FGDbl([FGUtil value:json path:@"lastReadTimestamp"]) >= FGDbl(job[@"activity"]);
-			self.known[job[@"id"]] = @{@"activity": job[@"activity"], @"read": @(read), @"at": @(CFAbsoluteTimeGetCurrent())};
+			self.known[job[@"id"]] = @{@"activity": job[@"activity"], @"read": @(read), @"at": @(CFAbsoluteTimeGetCurrent()), @"closed": @(status == 403)};   // 403: not asked again
 			if (self.onChange) self.onChange();
 			[self next];
 		}];

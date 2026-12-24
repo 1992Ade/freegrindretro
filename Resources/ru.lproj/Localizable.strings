@@ -790,7 +790,6 @@
 "Shared" = "Отправлено";
 "Version %@ is available" = "Доступна версия %@";
 "You have the latest version." = "У вас последняя версия.";
-"Apple sign-in does not exist on Android: sign in with Apple in the iPhone app, then open the account here with its QR code." = "Входа через Apple на Android нет: войдите через Apple в приложении для iPhone и откройте аккаунт здесь по QR-коду.";
 "No browser on this phone." = "На телефоне нет браузера.";
 "Main photo" = "Главное фото";
 "Make it the main photo" = "Сделать главным фото";
@@ -926,7 +925,6 @@
 "Registered with Grindr. New messages arrive at once, even with the app closed." = "Зарегистрировано в Grindr. Новые сообщения приходят сразу, даже когда приложение закрыто.";
 "Tap a phrase to change it, swipe it to the left to delete it, drag it by its handle to put it elsewhere." = "Нажми на фразу, чтобы изменить её, смахни влево, чтобы удалить, перетащи за ручку, чтобы переставить.";
 "The companion app is not installed, or not signed like this one. Install the one of the same release." = "Приложение-компаньон не установлено или подписано иначе. Установи его из того же выпуска.";
-"The companion app needs Android 9 or later. On this phone, use Instant (on-device)." = "Приложению-компаньону нужен Android 9 или новее. На этом телефоне выбери «Мгновенно (на устройстве)».";
 "Try again" = "Повторить";
 "Waiting for Google's answer." = "Ожидание ответа Google.";
 "Waiting…" = "Ожидание…";

@@ -9,7 +9,7 @@ Native, unofficial Grindr client made to **keep old phones working**: the offici
 | | Minimum | Made for | Status |
 |---|---|---|---|
 | **iPhone** | **iOS 12** | iPhone 5s, 6, 6 Plus (stuck on iOS 12), and later | ✅ Available (`.ipa`) |
-| **Android** | **Android 5.0** | Phones from 2014 on, custom ROMs included | 🧪 Test version (`.apk`) |
+| **Android** | **Android 5.0** | Phones from 2014 on, custom ROMs included | ✅ Available (`.apk`), more recent and less tried than the iPhone one |
 
 On **iOS 12** the official app no longer installs, and Free Grind / Open Grind run in a WebView that iOS 12's old Safari engine cannot display. Free Grind Retro keeps their **features** with its own native interface instead, light on memory and smooth on a 5s. It installs with a jailbreak and AppSync Unified, TrollStore, or any sideloading tool. iOS 12 limits: see [Signing in](#signing-in-what-works-december-2026).
 
@@ -19,6 +19,8 @@ It reuses the part that matters most, the network layer:
 
 - **Core** (`core/`, Rust): Open Grind's [grindr.rs](https://git.opengrind.org/open-grind/grindr.rs) library (MIT), the one Open Grind itself runs on: sign-in, token refresh, request fingerprint, real-time WebSocket, signed media uploads. When Open Grind fixes the API, updating the `grindr` crate brings the fix here.
 - **iPhone app** (`App/`, Objective-C, UIKit): written for iOS 12.
+- **Android app** (`android/`, Kotlin, no Google code): the iPhone app's functions, colours and layout, written for Android 5.0.
+- **Notifications companion for Android** (`android-fcm/`): a small optional app, see [Notifications](#notifications).
 
 ## Thank you
 
@@ -32,13 +34,13 @@ Ideally, the Open Grind or Free Grind teams would maintain a light version for o
 
 ## Tested on, and reporting a problem
 
-I tested the app on an **iPhone 5s (iOS 12.5.8)** and on an iPhone with iOS 15, and corrected the bugs I found. **I no longer have the iPhone 5s**: the latest iOS 12 corrections (voice messages, video calls…) could not be tried on it again.
+I tested the app on an **iPhone 5s (iOS 12.5.8)**, on an iPhone SE with iOS 15 and on a Xiaomi Redmi 4X (Android), and corrected the bugs I found. **I no longer have the iPhone 5s**: the latest iOS 12 corrections (voice messages, video calls…) could not be tried on it again.
 
 So if something goes wrong, please [open an issue](../../issues/new/choose) with:
 
-1. your iPhone model, its iOS version and how you installed the app;
+1. your phone, its iOS or Android version and how you installed the app;
 2. what you did, and what you saw (a screenshot helps: hide faces and names);
-3. the **journal**: *Me → Journal → Copy*. It lists what Grindr refused, crashes and sign-in pages that failed. Read it before posting: it can hold profile numbers.
+3. the **journal**: *Me → Journal → Copy*. It lists what Grindr refused, crashes and sign-in pages that failed (it starts empty with each new version). Read it before posting: it can hold profile numbers.
 
 If the app can't sign in at all, see [Signing in](#signing-in-what-works-december-2026).
 
@@ -58,7 +60,7 @@ If the app can't sign in at all, see [Signing in](#signing-in-what-works-decembe
 | Right Now | Feed with sort, age, position and hosting filters; activate Right Now in one tap, or with a text and a photo |
 | My profile | Every section of the official editor: name, text, tags, stats, tribes, expectations, identity, health, social networks, trips |
 | Me | My profile, photos, albums, saved phrases; **Settings** in four menus: *App* (theme, language, units, grid columns, 24 app icons, maps app, GIF; cache and journal), *Account* (sign-in type and e-mail, change password or e-mail, sign out, delete the account), *Privacy* (app lock with Touch ID, Face ID or the passcode; location, profile and views, messages and content settings, Grindr's included; blocked and hidden lists), *Notifications and sounds*. Home and travel status are in Edit profile › Travel |
-| Notifications | Real time or periodic (see below) |
+| Notifications | Periodic by default, or instant; on Android also through Google with a companion app (see [Notifications](#notifications)) |
 
 Not saved on purpose: view-once photos and the content of albums other people share with you stay in the app, as their senders intended.
 
@@ -93,26 +95,38 @@ No real hardware identifier is ever sent: no IMEI, no Android ID, no Apple IDFV/
 
 ## Notifications
 
-Grindr only sends push notifications to its own app. A third-party client has three ways to notify its users of new messages:
+Grindr only sends push notifications to its own app. What Free Grind Retro offers instead, in *Me → Notifications and sounds* (state in December 2026, version 1.3.8):
 
-1. **A central server** that keeps a WebSocket open for every user and forwards notifications via Apple's push system. This is what most third-party clients do. It gives instant notifications with no battery cost, but it means every user's Grindr session is held by that server's operator, who can technically read every message and act on the account.
-2. **A silent audio session** that keeps the app alive in the background on the phone itself, maintaining its own WebSocket. The app is notified instantly. This is the only option that stays entirely on the phone (no server, no third party) and it costs battery.
-3. **Periodic polling** by iOS or Android (every 15 minutes or more, at the system's discretion). No server and almost no battery, but notifications can arrive late and received-tap notifications don't work (checking for taps marks you online every time).
+| | How | Battery | Delay | iPhone | Android |
+|---|---|---|---|---|---|
+| **Periodic** (default) | The system wakes the app from time to time to read your inbox | Very low | 15 minutes or more, when the system decides | ✅ | ✅ |
+| **Instant, on the device** | The app stays connected to Grindr in the background | High: about 15 to 25% more per day on an old iPhone | None | ✅ *Real-time notifications* | ✅ *Instant (on-device)* |
+| **Instant, Google Firebase** | Grindr's own push, received by a companion app | Low | None | ❌ | 🧪 *Instant (Google Firebase)* |
 
-Free Grind Retro ships with (3) by default — periodic checks, almost no battery cost — so the app feels like a normal iPhone app out of the box. Option (2), the silent audio session, is opt-in and has to be flipped on in `Me → Notifications and sounds → Real-time notifications` with a warning about the battery cost. We never use (1) because it would mean handing your Grindr session to our server, which we don't run.
+- **iPhone, real time**: a silent audio session keeps the app alive. iOS can still close it when memory runs low (phones with 1 GB).
+- **Android, on the device**: a permanent notification shows that the app stays connected. It starts again after the phone restarts. Some brands close background apps whatever they do: allow Free Grind Retro in the battery settings.
+- A message is announced once, never when you already saw it in the app; muted conversations never notify. Messages are announced, and incoming video calls while the app is connected; received taps are not (see them in *Interest*).
+- The sound is the phone's, Free Grind's or none. On Android, the icon in the status bar is the app's mask, or a plain bubble if you chose a disguised app icon.
 
-- **Real-time notifications** on → silent audio session, instant notifications, roughly 15–25% extra battery per day on older iPhones, consistent with the privacy stance above. iOS may still close the app when memory runs low (1 GB iPhones).
-- **Real-time notifications** off (default) → periodic checks only. Notifications arrive a bit later but the phone lasts longer.
+**No server of ours, on purpose.** Most third-party clients keep a server connected for every user and forward the messages. It saves battery, but whoever runs that server holds your Grindr session and can read everything. Free Grind Retro never does that.
 
 ### Android: the FCM companion (optional)
 
-On Android there is a fourth way, *Me → Notifications and sounds → Delivery method → Instant (Google Firebase)*: Grindr's own push, like the official app. It is received by a **separate small app**, `FreeGrindRetro-<version>-fcm-companion.apk`, so that the main app stays free of Google's code. The companion only wakes Free Grind Retro up, which then reads your inbox itself; your Grindr session never leaves the phone and no server of ours is involved. Google sees that a push arrived, as for any app.
+`FreeGrindRetro-<version>-fcm-companion.apk` is a **separate small app**, so that the main one stays free of Google's code. Grindr sends its push through Google (Firebase Cloud Messaging), as for the official app; the companion receives it and only wakes Free Grind Retro up, which then reads your inbox itself. Your Grindr session never leaves the phone. Google sees that a push arrived, as for any app.
 
-It needs **Android 9 or later** and **Google Play Services or microG** (in microG: device registration and Cloud Messaging on). Install the companion from the same release as the app: the two only talk to each other when signed with the same key. The page then shows whether it is ready, waiting or failed. It is a first version; if it does not work on your phone, use *Instant (on-device)*. It is based on [Open Grind](https://git.opengrind.org/open-grind)'s service.
+**It needs** Android 5.0 or later, and **Google Play Services or microG** (in microG: *Google device registration* and *Cloud Messaging* on).
 
-The sound is iOS's, Free Grind's or none (`Me → Notification sound`). Muted conversations never notify.
+1. In the app: *Me → Notifications and sounds → Delivery method → Instant (Google Firebase) → Download*.
+2. Install the companion, then come back to that page: it turns itself on. The companion has no icon in the launcher, that is normal.
+3. The line *Companion app* says **Ready**, *Waiting* or *Failed*; tap it to see why and to try again.
+
+Take the companion from the **same release** as the app: they only talk to each other when signed with the same key.
+
+State: Google registers it correctly on Android 5.0, 6, 8 and 11 (checked on emulators with Google Play Services). Not confirmed yet: a real message received from Grindr, and microG. If nothing comes, use *Instant (on-device)* and [tell me](../../issues/new/choose). It is based on [Open Grind](https://git.opengrind.org/open-grind)'s service.
 
 ## Signing in: what works (December 2026)
+
+You stay signed in: the app renews the session by itself, also when the phone wakes up after a long sleep.
 
 On **iOS 15 and later**: every sign-in method of the official app is available in Free Grind Retro — email and password, Google, Apple (Touch ID / Face ID) and Facebook — plus the QR code for opening the account on another device.
 
@@ -122,6 +136,11 @@ On **iOS 12**: email, Google and the QR code work; Apple can't be used (the syst
 |---|---|---|---|---|---|
 | **iOS 15+** | ✅ | ✅ | ✅ | ✅ (Touch ID / Face ID) | Shows or reads the code |
 | **iOS 12** | ✅ | ✅ | 🧪 *Browser version* (see below), or the QR code | ❌ | Use this if the others fail |
+| **Android 5.0+** | ✅ | 🧪 | 🧪 | 🧪 | Shows or reads the code. Use this if the others fail |
+
+🧪: there, but not confirmed on many accounts or phones.
+
+- **Android**: Google, Apple and Facebook each open their sign-in page inside the app. On an old phone, update *Android System WebView* (or Chrome) first: these pages need a recent one. A custom ROM may need another WebView.
 
 - **Google** on iOS 12 to 13.3 uses iOS's own sign-in window, like the official app.
 - **Facebook** on iOS 12: with the default browser, Facebook stops the sign-in after the password, probably on a reCAPTCHA that iOS 12's WebKit can't run. To try: in the bar at the bottom of the Facebook page, **Browser version** lets you present the page as a recent Safari, Chrome or Firefox; it seems to get further. **Careful:** Meta can see this as unusual and flag the account (security check, confirmation by email or SMS, temporary lock). Try one version at a time, don't insist after a refusal, and go back to *This iPhone (default)* if Facebook asks for a check. If it doesn't work, **use the QR code** below.
@@ -163,7 +182,7 @@ Download `FreeGrindRetro-<version>.ipa` from the [latest release](../../releases
 
 **Jailbreak + AppSync**: follow the [iOS 12 tutorial](https://github.com/1992Ade/Versions_for_iOS12_Jailbreak_and_AppSync#readme) (jailbreak, AppSync Unified, Filza), then open the `.ipa` in Filza → **Install**.
 
-**TrollStore**: open or share the `.ipa` with [TrollStore](https://github.com/opa334/TrollStore) → **Install**.
+**TrollStore**: open or share the `.ipa` with [TrollStore](https://github.com/opa334/TrollStore) → **Install**. To update, open the new `.ipa` the same way: it installs over the old one and you stay signed in.
 
 **Sideload**: [SideStore](https://sidestore.io) is the one I recommend on iOS 14 and later. You need a computer only once, to install it; after that it signs the app again **on the iPhone itself**, without a computer. Its companion app LocalDevVPN must be on while it does so. Then open the `.ipa` in SideStore.
 
@@ -171,18 +190,25 @@ On iOS 12 and 13, or if you prefer a computer: [Plume Impactor](https://github.c
 
 ### Android
 
-Download from the same [release](../../releases/latest):
+Android 5.0 or later. Download from the same [release](../../releases/latest):
 
-- `FreeGrindRetro-<version>-android-universal.apk`: works on every phone, if unsure take this one;
-- `…-android-arm64-v8a.apk`: smaller, most phones since 2015;
-- `…-android-armeabi-v7a.apk`: older 32-bit phones; `x86` and `x86_64`: emulators and a few tablets;
-- `…-fcm-companion.apk`: optional, instant notifications (see [Notifications](#notifications)). It has no icon in the launcher.
+| File | For |
+|---|---|
+| `…-android-universal.apk` | Every phone. If unsure, take this one (it is larger) |
+| `…-android-arm64-v8a.apk` | Most phones since 2015 |
+| `…-android-armeabi-v7a.apk` | Older 32-bit phones |
+| `…-android-x86.apk`, `…-android-x86_64.apk` | Emulators and a few tablets |
+| `…-fcm-companion.apk` | Optional, with one of the files above: [instant notifications through Google](#android-the-fcm-companion-optional) |
 
-Open it on the phone and allow installing from that app (browser or file manager) when Android asks. Updates install over the previous version: they are all signed with the same key.
+1. Open the file on the phone and allow installing from that app (browser or file manager) when Android asks.
+2. Play Protect may warn about an unknown app: *More details → Install anyway*.
+3. To update, install the new file over the old one, and the companion of the same release if you use it: they are all signed with the same key, and you stay signed in.
+
+No Google service is needed, except for the companion.
 
 ## Build
 
-GitHub Actions (`.github/workflows/build.yml`) builds the Rust core for `aarch64-apple-ios` with an iOS 12.0 deployment target, fetches Open Grind's Google sign-in relay (rewritten for iOS 12's JavaScript with esbuild), builds the app with Theos (iOS 16.5 SDK, deployment target 12.0) and publishes the `.ipa`.
+GitHub Actions (`.github/workflows/build.yml`) builds the Rust core for `aarch64-apple-ios` with an iOS 12.0 deployment target, fetches Open Grind's Google sign-in relay (rewritten for iOS 12's JavaScript with esbuild), builds the app with Theos (iOS 16.5 SDK, deployment target 12.0) and publishes the `.ipa`. `.github/workflows/android.yml` builds the core for the four processor types, the `.apk` files and the companion. [`tools/ui-check`](tools/ui-check) opens the screens of both apps with invented data, to look for crashes.
 
 ## Credits
 

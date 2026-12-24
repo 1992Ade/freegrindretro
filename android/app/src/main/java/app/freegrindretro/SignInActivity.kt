@@ -46,15 +46,12 @@ class SignInActivity : Screen() {
 			}
 		}
 		column.addView(go, wide(dp(12)))
-		// Google and Facebook in the phone's browser, as the iPhone app does.
+		// Google, Apple and Facebook, each on its own page inside the app.
 		column.addView(button(L("Continue with Google"), false) { third("google") }, wide(dp(10)))
 		column.addView(button(L("Continue with Apple"), false) { apple() }, wide(dp(10)))
 		column.addView(button(L("Continue with Facebook"), false) { third("facebook") }, wide(dp(10)))
 		// The account of another Free Grind Retro app (iPhone or Android), by its QR code.
 		column.addView(button(L("From another Free Grind Retro app"), false) { scan() }, wide(dp(20)))
-		column.addView(label(L("Apple sign-in does not exist on Android: sign in with Apple in the iPhone app, then open the account here with its QR code."), 13f, T.muted).apply {
-			gravity = Gravity.CENTER
-		}, wide(0))
 		root.addView(ScrollView(this).apply { addView(column) }, LinearLayout.LayoutParams(MATCH, MATCH))
 	}
 

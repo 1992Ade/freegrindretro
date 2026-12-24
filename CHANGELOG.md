@@ -5,9 +5,9 @@
 Mostly adjustments so that the Android and iPhone versions behave the same, and the first release of the **Android FCM companion** for instant notifications.
 
 **Android: notifications companion (FCM)**
-- `FreeGrindRetro-1.3.8-fcm-companion.apk`: a small separate app that receives Grindr's own push through Google Firebase and wakes Free Grind Retro up. Nothing goes through a third-party server. Android 9 or later, with Google Play Services or microG (Cloud Messaging on).
+- `FreeGrindRetro-1.3.8-fcm-companion.apk`: a small separate app that receives Grindr's own push through Google Firebase and wakes Free Grind Retro up. Nothing goes through a third-party server. Android 5.0 or later (like the app), with Google Play Services or microG (Cloud Messaging on).
 - To turn it on: *Me > Notifications and sounds > Delivery method > Instant (Google Firebase)*. The page offers the download, turns itself on once the companion is installed, then shows where it stands (waiting, ready, failed and why), with a button to try again.
-- First version, not yet confirmed on many phones: the two other methods (periodic, instant on-device) are still there.
+- Checked: Google registers it on Android 5.0, 6, 8 and 11. Not yet confirmed with real messages on many phones: the two other methods (periodic, instant on-device) are still there.
 
 **iPhone and Android**
 - **Location**: a round on/off button and a small status line replace the big panel at the bottom.
@@ -15,12 +15,18 @@ Mostly adjustments so that the Android and iPhone versions behave the same, and 
 - "•••" for menus everywhere; vertical dots in the main colour to select conversations and albums; albums' padlock at the bottom right.
 - Filter icon grey when nothing is filtered.
 - Hidden and blocked profiles: the date shown was wrong, it is gone.
+- **Right Now**: the age filter can be cleared (a cross at the top on the iPhone, "Clear" in the pop-up on Android).
+- When the phone wakes up, pages no longer fail for a few seconds with "HTTP 401": the session is renewed again and the request sent once more, on new connections.
+- Journal: emptied by a new version, repeated lines grouped (×5), and no more lines for what is normal (functions Grindr keeps for its subscribers, a conversation or an album closed by the other person).
 
 **iPhone**
 - App icon: changing it failed on TrollStore installs (missing identity in the signature).
 - Location: your real position is blue, no longer orange.
 - Back button: the arrow alone, so it no longer hides the title. Explorer's icons sit further to the right.
 - "+" to create an album when sharing one from a conversation.
+- Location takes the whole screen (no tabs at the bottom).
+- Saved phrases in the settings: handles always there to sort, swipe to delete, no more "Edit" mode.
+- Theme colours: the same spectrum as on Android, on every iOS version, in place of the shortcut to Apple's picker.
 
 **Languages**
 - All the texts were checked: two unclosed texts could make the iPhone app fall back to English in German and Chinese; the button that sends a photo as view-once only showed "x"; several wrong words.
@@ -35,6 +41,8 @@ Mostly adjustments so that the Android and iPhone versions behave the same, and 
 
 **Android**
 - Quick filters (age, role…) open in small pop-ups sized to their content; texts and dialogs are a little smaller.
+- Messages and albums: "Done" is much easier to hit when selecting, and the selector is centred. The picture of profiles without a photo is sharp. The last letter of short texts is no longer cut.
+- The FCM companion has its own icon: the app's mask with a bell.
 - Disguised app icons fill the launcher's shape instead of a small square.
 - Saved phrases: a sheet at the bottom in conversations; in the settings, drag by the handle to sort and swipe to the left to delete. Swipe also unblocks and unhides.
 - Delivery method for notifications: clearer names, and what each one costs in battery.

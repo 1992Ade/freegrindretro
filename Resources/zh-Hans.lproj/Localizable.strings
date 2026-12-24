@@ -790,7 +790,6 @@
 "Shared" = "已分享";
 "Version %@ is available" = "版本 %@ 可用";
 "You have the latest version." = "你已是最新版本。";
-"Apple sign-in does not exist on Android: sign in with Apple in the iPhone app, then open the account here with its QR code." = "Android 上没有 Apple 登录：请在 iPhone 应用中用 Apple 登录，再通过二维码在这里打开账户。";
 "No browser on this phone." = "此手机上没有浏览器。";
 "Main photo" = "主照片";
 "Make it the main photo" = "设为主照片";
@@ -926,7 +925,6 @@
 "Registered with Grindr. New messages arrive at once, even with the app closed." = "已在 Grindr 注册。即使应用已关闭，新消息也会立即送达。";
 "Tap a phrase to change it, swipe it to the left to delete it, drag it by its handle to put it elsewhere." = "点按短语可修改，向左滑动可删除，拖动手柄可调整位置。";
 "The companion app is not installed, or not signed like this one. Install the one of the same release." = "配套应用未安装，或签名与本应用不同。请安装同一版本的配套应用。";
-"The companion app needs Android 9 or later. On this phone, use Instant (on-device)." = "配套应用需要 Android 9 或更高版本。在此手机上请使用“即时（本机）”。";
 "Try again" = "重试";
 "Waiting for Google's answer." = "正在等待 Google 的响应。";
 "Waiting…" = "等待中…";

@@ -805,6 +805,15 @@ static NSTimeInterval FGTapTime(id v) {
 
 @end
 
+@interface FGPhrasesViewController ()
+@property (nonatomic, strong) UIView *lifted;            // the row under the finger
+@property (nonatomic, strong) NSIndexPath *moving;
+@property (nonatomic) CGFloat grip;                      // from the finger to the middle of the row
+@property (nonatomic, strong) UILongPressGestureRecognizer *holding;
+@property (nonatomic, strong) CADisplayLink *scroller;
+@end
+
+// The handles are always there, without an "Edit" mode: that mode would take the swipe away.
 @implementation FGPhrasesViewController
 
 - (void)viewDidLoad {
@@ -813,8 +822,98 @@ static NSTimeInterval FGTapTime(id v) {
 	self.tableView.backgroundColor = [FGTheme background];
 	self.tableView.rowHeight = UITableViewAutomaticDimension;
 	self.tableView.estimatedRowHeight = 52;
-	self.navigationItem.rightBarButtonItems = @[
-		[[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd target:self action:@selector(add)], self.editButtonItem];
+	self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd target:self action:@selector(add)];
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+	[super viewWillDisappear:animated];
+	[self letGo];
+}
+
+- (UIView *)handle {
+	UIImageView *image = [[UIImageView alloc] initWithImage:[FGIcons named:@"handle" color:[FGTheme muted]]];
+	image.contentMode = UIViewContentModeCenter;
+	image.frame = CGRectMake(0, 0, 44, 44);
+	image.userInteractionEnabled = YES;
+	image.isAccessibilityElement = YES;
+	image.accessibilityLabel = L(@"Move");
+	UILongPressGestureRecognizer *g = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(dragged:)];
+	g.minimumPressDuration = 0.08;
+	[image addGestureRecognizer:g];
+	return image;
+}
+
+- (void)dragged:(UILongPressGestureRecognizer *)g {
+	if (g.state == UIGestureRecognizerStateBegan) {
+		[self letGo];
+		UIView *v = g.view;
+		while (v && ![v isKindOfClass:[UITableViewCell class]]) v = v.superview;
+		NSIndexPath *ip = v ? [self.tableView indexPathForCell:(UITableViewCell *)v] : nil;
+		if (!ip) return;
+		self.lifted = [v snapshotViewAfterScreenUpdates:NO];
+		self.lifted.frame = v.frame;
+		self.lifted.layer.shadowOpacity = 0.35;
+		self.lifted.layer.shadowRadius = 6;
+		self.lifted.layer.shadowOffset = CGSizeZero;
+		[self.tableView addSubview:self.lifted];
+		v.hidden = YES;
+		self.moving = ip;
+		self.holding = g;
+		self.grip = [g locationInView:self.tableView].y - v.center.y;
+		self.tableView.scrollEnabled = NO;
+		self.scroller = [CADisplayLink displayLinkWithTarget:self selector:@selector(scrollAlong)];
+		[self.scroller addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+	} else if (g.state == UIGestureRecognizerStateChanged) [self follow];
+	else [self letGo];
+}
+
+- (void)follow {
+	if (!self.moving) return;
+	CGFloat y = [self.holding locationInView:self.tableView].y - self.grip;
+	self.lifted.center = CGPointMake(self.lifted.center.x, y);
+	NSIndexPath *to = [self.tableView indexPathForRowAtPoint:CGPointMake(10, y)];
+	if (!to || [to isEqual:self.moving]) return;
+	// Past the middle of the other row only: two rows of different heights would swap to and fro.
+	CGFloat middle = CGRectGetMidY([self.tableView rectForRowAtIndexPath:to]);
+	if (to.row > self.moving.row ? y < middle : y > middle) return;
+	NSMutableArray *list = [[FGPhrases all] mutableCopy];
+	if (self.moving.row >= (NSInteger)list.count || to.row >= (NSInteger)list.count) return;
+	NSString *p = list[self.moving.row];
+	[list removeObjectAtIndex:self.moving.row];
+	[list insertObject:p atIndex:to.row];
+	[FGPhrases save:list];
+	NSIndexPath *from = self.moving;
+	self.moving = to;
+	[self.tableView moveRowAtIndexPath:from toIndexPath:to];
+	[self.tableView bringSubviewToFront:self.lifted];
+}
+
+// Held near an edge: the list goes on under the finger.
+- (void)scrollAlong {
+	UIEdgeInsets in = self.tableView.adjustedContentInset;
+	CGFloat offset = self.tableView.contentOffset.y, height = self.tableView.bounds.size.height;
+	CGFloat y = [self.holding locationInView:self.tableView].y - offset, step = 0;
+	if (y < in.top + 50) step = -4; else if (y > height - in.bottom - 50) step = 4;
+	if (!step) return;
+	CGFloat lowest = -in.top, highest = MAX(lowest, self.tableView.contentSize.height + in.bottom - height);
+	CGFloat next = MIN(highest, MAX(lowest, offset + step));
+	if (next == offset) return;
+	self.tableView.contentOffset = CGPointMake(0, next);
+	[self follow];
+}
+
+- (void)letGo {
+	[self.scroller invalidate];
+	self.scroller = nil;
+	NSIndexPath *at = self.moving;
+	UIView *lifted = self.lifted;
+	self.moving = nil; self.lifted = nil; self.holding = nil;
+	self.tableView.scrollEnabled = YES;
+	if (!at) return;
+	[UIView animateWithDuration:0.18 animations:^{ lifted.frame = [self.tableView rectForRowAtIndexPath:at]; } completion:^(BOOL done) {
+		[self.tableView cellForRowAtIndexPath:at].hidden = NO;
+		[lifted removeFromSuperview];
+	}];
 }
 
 - (void)edit:(NSString *)text done:(void (^)(NSString *text))done {
@@ -830,7 +929,7 @@ static NSTimeInterval FGTapTime(id v) {
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return [FGPhrases all].count; }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-	return [FGPhrases all].count ? L(@"Tap a phrase to put it in your message. They stay on this iPhone, as many as you like.")
+	return [FGPhrases all].count ? L(@"Tap a phrase to change it, swipe it to the left to delete it, drag it by its handle to put it elsewhere.")
 		: L(@"No saved phrases. Add one with +, or press and hold a message in a chat.");
 }
 
@@ -840,17 +939,14 @@ static NSTimeInterval FGTapTime(id v) {
 	cell.textLabel.textColor = [FGTheme text];
 	cell.textLabel.numberOfLines = 0;
 	cell.textLabel.text = [FGPhrases all][ip.row];
+	if (!cell.accessoryView) cell.accessoryView = [self handle];
+	cell.hidden = [ip isEqual:self.moving];
 	return cell;
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)ip {
 	[tableView deselectRowAtIndexPath:ip animated:YES];
 	NSString *phrase = [FGPhrases all][ip.row];
-	if (self.onPick) {
-		self.onPick(phrase);
-		[self.navigationController popViewControllerAnimated:YES];
-		return;
-	}
 	[self edit:phrase done:^(NSString *text) {
 		NSMutableArray *list = [[FGPhrases all] mutableCopy];
 		NSUInteger i = [list indexOfObject:phrase];
@@ -866,16 +962,6 @@ static NSTimeInterval FGTapTime(id v) {
 	[list removeObjectAtIndex:ip.row];
 	[FGPhrases save:list];
 	[tableView reloadData];
-}
-
-- (BOOL)tableView:(UITableView *)tableView canMoveRowAtIndexPath:(NSIndexPath *)ip { return YES; }
-
-- (void)tableView:(UITableView *)tableView moveRowAtIndexPath:(NSIndexPath *)from toIndexPath:(NSIndexPath *)to {
-	NSMutableArray *list = [[FGPhrases all] mutableCopy];
-	NSString *p = list[from.row];
-	[list removeObjectAtIndex:from.row];
-	[list insertObject:p atIndex:to.row];
-	[FGPhrases save:list];
 }
 
 @end
@@ -1188,18 +1274,45 @@ static NSTimeInterval FGTapTime(id v) {
 	static NSSet *known;
 	if (!known) known = [NSSet setWithArray:@[@"chat.v1.message_sent", @"chat.v1.message_deleted", @"chat.v1.refresh_dynamic", @"chat.v1.conversation.delete",
 		@"chat.v1.conversation.update", @"chat.v1.conversation_read", @"chat.v1.typing_status", @"chat.v1.message.send.response", @"chat.v1.cache_bomb.inbox", @"rightnow.v1.request", @"tap.v1.tap_sent",
-		@"ws.connection.established", @"videocall.v1.incoming_call", @"viewed_me.v1.new_view_received"]];
+		@"ws.connection.established", @"videocall.v1.incoming_call", @"videocall.v1.call_ended", @"rating.v1.banner", @"viewed_me.v1.new_view_received"]];
 	return !type.length || [type hasPrefix:@"fg."] || [known containsObject:type];
+}
+
+// A new version starts with an empty journal: what it holds is about this one.
++ (void)startOver {
+	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+	NSString *build = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"";
+	if ([[d stringForKey:@"fg.journal.build"] isEqualToString:build]) return;
+	[d setObject:build forKey:@"fg.journal.build"];
+	[self clear];
+}
+
+// Answers that are no trouble: kept by Grindr for its subscribers (the app says so where
+// it matters), a conversation or an album that the other person closed.
++ (BOOL)expects:(NSInteger)status path:(NSString *)path {
+	if (status == 402) return YES;
+	return status == 403 && ([path hasPrefix:@"/v5/chat/conversation/"] || [path rangeOfString:@"/albums/"].location != NSNotFound);
 }
 
 + (void)record:(NSString *)type payload:(id)payload {
 	if ([self knows:type]) return;
+	[self startOver];
 	NSMutableArray *lines = [[self lines] mutableCopy];
 	NSDateFormatter *f = [NSDateFormatter new];
 	f.dateFormat = @"yyyy-MM-dd HH:mm:ss";
 	NSString *json = [NSJSONSerialization isValidJSONObject:payload] ? [FGUtil jsonString:payload] : @"";
 	if (json.length > 800) json = [json substringToIndex:800];
-	[lines addObject:[NSString stringWithFormat:@"%@  %@  %@", [f stringFromDate:[NSDate date]], type, json]];
+	// The same thing again: one line, with the number of times.
+	NSString *what = [NSString stringWithFormat:@"%@  %@", type, json], *last = lines.lastObject;
+	NSInteger times = 1;
+	if (last.length > 21) {
+		NSString *before = [last substringFromIndex:21];
+		NSRange x = [before rangeOfString:@"  ×[0-9]+$" options:NSRegularExpressionSearch];
+		if (x.location != NSNotFound) { times = [[before substringFromIndex:x.location + 3] integerValue]; before = [before substringToIndex:x.location]; }
+		if ([before isEqualToString:what]) { times++; [lines removeLastObject]; } else times = 1;
+	}
+	if (times > 1) what = [what stringByAppendingFormat:@"  ×%ld", (long)times];
+	[lines addObject:[NSString stringWithFormat:@"%@  %@", [f stringFromDate:[NSDate date]], what]];
 	while (lines.count > 100) [lines removeObjectAtIndex:0];
 	[[lines componentsJoinedByString:@"\n"] writeToFile:[self path] atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
@@ -1210,9 +1323,9 @@ static NSTimeInterval FGTapTime(id v) {
 }
 
 + (NSString *)report {
-	NSDictionary *v = [[FGCore shared] versions];
-	return [NSString stringWithFormat:@"Free Grind Retro %@ (%@), iOS %@, %@\n%@", [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"],
-		v[@"grindrApp"], [UIDevice currentDevice].systemVersion, [self model], [[self lines] componentsJoinedByString:@"\n"]];
+	NSBundle *b = [NSBundle mainBundle];
+	return [NSString stringWithFormat:@"Free Grind Retro %@ (%@), iOS %@, %@\n%@", [b objectForInfoDictionaryKey:@"CFBundleShortVersionString"],
+		[b objectForInfoDictionaryKey:@"CFBundleVersion"], [UIDevice currentDevice].systemVersion, [self model], [[self lines] componentsJoinedByString:@"\n"]];
 }
 
 + (NSString *)model {
@@ -1231,6 +1344,7 @@ static NSTimeInterval FGTapTime(id v) {
 - (void)viewDidLoad {
 	[super viewDidLoad];
 	self.title = L(@"Journal");
+	[FGJournal startOver];
 	self.tableView.backgroundColor = [FGTheme background];
 	self.tableView.tableFooterView = [UIView new];
 	self.navigationItem.rightBarButtonItems = @[

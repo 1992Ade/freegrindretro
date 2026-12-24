@@ -156,6 +156,11 @@ static UIColor *FGRealPlace(void) { return [UIColor colorWithRed:0.04 green:0.52
 
 @implementation FGLocationViewController
 
+- (instancetype)init {
+	if ((self = [super init])) self.hidesBottomBarWhenPushed = YES;   // the whole screen for the map
+	return self;
+}
+
 - (void)viewDidLoad {
 	[super viewDidLoad];
 	self.title = L(@"Location");

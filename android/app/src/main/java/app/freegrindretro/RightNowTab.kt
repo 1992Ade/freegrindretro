@@ -175,7 +175,7 @@ class RightNowTab(act: MainActivity) : Tab(act) {
 	/** The same double slider as in the filters, in a small card under the filter. */
 	private fun pickAge(lo: Int, hi: Int) {
 		var a: Int? = lo.takeIf { it > 0 }; var b: Int? = hi.takeIf { it > 0 }
-		val row = act.rangeRow(L("Age"), 18, 99, a ?: 18, b ?: 99, { "$it" }, plain = true) { x, y -> a = x; b = y }
+		val row = act.rangeRow(L("Age"), 18, 99, a ?: 18, b ?: 99, { "$it" }, plain = true, clear = true) { x, y -> a = x; b = y }
 		Popup.show(act, row, 270) {
 			if ((a ?: 0) != lo || (b ?: 0) != hi) set { if (a == null) remove("ageMin") else put("ageMin", a); if (b == null) remove("ageMax") else put("ageMax", b) }
 		}
