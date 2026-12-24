@@ -22,6 +22,7 @@ import android.widget.TextView
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.UUID
@@ -40,6 +41,8 @@ class ChatActivity : Screen() {
 	private var replyingTo: JSONObject? = null
 	private var favorite = false
 	private val me = App.me
+	// messageId → translated text, shown under the original (like iOS).
+	private val translations = HashMap<String, String>()
 	private val live: (String, JSONObject) -> Unit = { type, payload -> event(type, payload) }
 
 	companion object {
@@ -355,11 +358,35 @@ class ChatActivity : Screen() {
 	private fun menu(m: JSONObject) {
 		val items = ArrayList<Pair<String, () -> Unit>>()
 		if (!m.optBoolean("fgSending") && m.str("type") != "Retract") items.add(L("Reply") to { reply(m) })
+		// React (🔥) on a received message that has no reaction yet — same as iOS.
+		val hasReaction = (m.opt("reactions") as? JSONArray)?.length() ?: 0 > 0
+		if (m.str("senderId") != me && !m.optBoolean("fgSending") && m.str("type") != "Retract" && !hasReaction) items.add(L("🔥 React") to {
+			val mid0 = m.str("messageId")
+			if (mid0.isNotEmpty()) Net.req("POST", "/v4/chat/message/reaction",
+				mapOf("conversationId" to conversation, "messageId" to mid0, "reactionType" to 1)) { r ->
+				if (r.error != null) toast(L("Failed") + " (${r.error})") else load()
+			}
+		})
 		if (m.str("type") == "Text") {
 			items.add(L("Copy") to {
 				(getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("", m.str("body.text")))
 			})
 			items.add(L("Save as a phrase") to { Phrases.add(m.str("body.text")); toast(L("Saved")) })
+			val mid1 = m.str("messageId")
+			if (mid1.isNotEmpty() && !m.optBoolean("fgSending")) items.add(L("Translate") to {
+				val lang = Strings.code.substringBefore("-")
+				Net.req("POST", "/v5/chat/translate", mapOf("conversationId" to conversation, "messageId" to mid1, "targetLanguageCode" to lang)) { r ->
+					val text = (r.json as? JSONObject)?.optString("translatedText").orEmpty()
+					if (text.isEmpty()) {
+						dialog().setTitle(L("Translation unavailable")).setMessage(
+							if (r.status == 402 || r.status == 403) L("Grindr keeps translation for its subscribers.") else (r.error ?: "")
+						).setPositiveButton(L("OK"), null).show()
+					} else {
+						translations[mid1] = text
+						list.adapter?.notifyDataSetChanged()
+					}
+				}
+			})
 		}
 		if (m.str("type") == "Image" && m.str("body.url").isNotEmpty()) items.add(L("Save the photo") to {
 			if (Media.canSave(this)) Net.bg { val ok = Media.bytes(m.str("body.url"))?.let { Media.save(this, it, false) } == true; Net.ui { toast(if (ok) L("Saved to Photos") else L("Could not save")) } }
@@ -491,13 +518,16 @@ class ChatActivity : Screen() {
 				b.photo.clipRounded(dp(10).toFloat(), T.surface)
 				Img.load(b.photo, url, null, dp(240))
 			}
+			val translated = translations[m.str("messageId")]
 			b.text.text = when {
+				type == "Text" && translated != null -> m.str("body.text") + "\n\n" + translated + "  🌐"
 				type == "Text" -> m.str("body.text")
 				isPhoto -> ""
 				else -> summary(m)
 			}
 			b.text.visibility = if (b.text.text.isEmpty()) View.GONE else View.VISIBLE
-			b.time.text = if (m.optBoolean("fgSending")) L("Sending…") else People.ago(m.num("timestamp"))
+			val reacted = ((m.opt("reactions") as? JSONArray)?.length() ?: 0) > 0
+			b.time.text = (if (m.optBoolean("fgSending")) L("Sending…") else People.ago(m.num("timestamp"))) + (if (reacted) "  🔥" else "")
 			b.box.setOnLongClickListener { menu(m); true }
 			b.box.setOnClickListener { tapped(m) }
 			if (type == "Audio") b.text.text = (if (playing == m.str("messageId")) "⏸ " else "▶ ") + L("Voice message")

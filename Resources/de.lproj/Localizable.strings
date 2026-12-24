@@ -859,3 +859,11 @@
 "Tap or long-press the map to drop a pin." = "Tippe oder halte die Karte, um einen Pin zu setzen.";
 "Unsend" = "Zurücknehmen";
 "moved" = "verschoben";
+
+/* 1.3.6 Android: Right Now composer + real-time notifications ForegroundService */
+"What's happening?" = "Was gibt's Neues?";
+"Right Now post" = "Right-Now-Beitrag";
+"Instantly notified. Costs more battery." = "Sofort benachrichtigt. Verbraucht mehr Akku.";
+"Keeps the connection open so messages arrive at once." = "Hält die Verbindung offen, damit Nachrichten sofort ankommen.";
+"Grindr is kept connected. Tap to open the app." = "Grindr bleibt verbunden. Zum Öffnen der App tippen.";
+"The app keeps running in the background with a persistent notification, so messages arrive at once. This is the only way to get instant notifications without sending your Grindr session to a third-party server. It uses noticeably more battery. Without it, Android checks for new messages on its own schedule (every 15 minutes or more)." = "Die App läuft mit einer dauerhaften Benachrichtigung im Hintergrund weiter, damit Nachrichten sofort ankommen. Das ist die einzige Möglichkeit, sofortige Benachrichtigungen zu erhalten, ohne deine Grindr-Sitzung an einen Drittserver zu senden. Es verbraucht deutlich mehr Akku. Ohne dies prüft Android neue Nachrichten in seinem eigenen Rhythmus (alle 15 Minuten oder mehr).";
