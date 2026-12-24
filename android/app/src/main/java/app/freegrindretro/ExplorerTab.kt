@@ -34,6 +34,20 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 
 	init {
 		val box = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+		// Top bar, like the iPhone grid: location on the left, Terminal on the right.
+		val header = LinearLayout(act).apply {
+			gravity = Gravity.CENTER_VERTICAL
+			setBackgroundColor(T.surface)
+			setPadding(act.dp(10), act.dp(6), act.dp(10), act.dp(2))
+		}
+		fun headerButton(ic: String, label: String, run: () -> Unit) = ImageView(act).apply {
+			setImageDrawable(act.icon(ic, T.text)); scaleType = ImageView.ScaleType.CENTER_INSIDE
+			contentDescription = label; setOnClickListener { run() }
+		}
+		header.addView(headerButton("pin", L("Location")) { act.startActivity(Intent(act, LocationActivity::class.java)) }, LinearLayout.LayoutParams(act.dp(36), act.dp(36)))
+		header.addView(act.label(Geo.manualName() ?: "", 13f, T.muted).apply { setPadding(act.dp(6), 0, 0, 0); setSingleLine() }, LinearLayout.LayoutParams(0, WRAP, 1f))
+		header.addView(headerButton("terminal", L("Terminal")) { act.startActivity(Intent(act, TerminalActivity::class.java)) }, LinearLayout.LayoutParams(act.dp(36), act.dp(36)))
+		box.addView(header, LinearLayout.LayoutParams(MATCH, WRAP))
 		// Quick filters at the top, as on the iPhone: favourites, online, Right Now, position, then all the filters.
 		chips.gravity = Gravity.CENTER
 		chips.setBackgroundColor(T.surface)

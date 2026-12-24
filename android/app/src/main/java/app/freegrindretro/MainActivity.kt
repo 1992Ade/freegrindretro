@@ -127,6 +127,7 @@ class MainActivity : Screen() {
 
 	override fun onResume() {
 		super.onResume()
+		shared = this
 		if (!App.hasSession) return
 		Net.bg { try { Core.setActive(true) } catch (e: Throwable) {} }
 		Phrases.syncIfDue()   // phrases added or removed on another device
@@ -135,8 +136,15 @@ class MainActivity : Screen() {
 		Notify.countUnread()
 	}
 
+	fun reloadGrid() { (tabs[0] as? ExplorerTab)?.reload() }
+
 	companion object {
 		private var listening = false
+		@Volatile private var shared: MainActivity? = null
+		/** Switch to a tab from elsewhere (the Terminal's /screen command). */
+		fun go(tab: Int) = shared?.let { m -> m.runOnUiThread { m.show(tab.coerceIn(0, 4)) } }
+		/** Reload the grid from elsewhere (after the Terminal changes filters or location). */
+		fun reloadGridNow() = shared?.let { m -> m.runOnUiThread { m.reloadGrid() } }
 	}
 
 	override fun onPause() {
@@ -145,6 +153,11 @@ class MainActivity : Screen() {
 		// for real-time notifications; otherwise let Core sleep to save battery.
 		if (App.hasSession && !RealtimeService.isEnabled()) Net.bg { try { Core.setActive(false) } catch (e: Throwable) {} }
 		Notify.foreground = false
+	}
+
+	override fun onDestroy() {
+		super.onDestroy()
+		if (shared === this) shared = null
 	}
 
 	@Deprecated("Activity result")

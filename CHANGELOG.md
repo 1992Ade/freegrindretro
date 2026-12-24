@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.9
+
+**Android**
+- Terminal (command center) added to the grid, like the iPhone app: `#12345` opens a profile, `?online=true&age=25-40&position=top` filters the grid, `/messages` jumps to a screen, `@u09tvw` moves to a geohash. A pin button on the grid opens Location, and a Terminal button opens the command center.
+
 ## 1.3.8
 
 **Android**
