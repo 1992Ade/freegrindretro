@@ -158,6 +158,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 		if (showAlbums) loadAlbums() else if (all.isEmpty()) reload() else softUpdate()
 	}
 
+	override fun closed() { Events.remove(live); for (r in listOf(soft, applyLater)) Net.main.removeCallbacks(r) }
 	override fun again() = current().smoothScrollToPosition(0)
 
 	private fun switchTo(albumsTab: Boolean) {
@@ -463,7 +464,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 				val cid = d.str("conversationId")
 				if (dir == androidx.recyclerview.widget.ItemTouchHelper.LEFT) {
 					Net.req("DELETE", "/v4/chat/conversation/$cid") { r ->
-						if (r.error != null) { act.alert(L("Failed"), r.error); list.adapter?.notifyItemChanged(pos) } else removeRow(cid)
+						if (r.error != null) { act.alert(L("Failed"), r.error); list.adapter?.notifyDataSetChanged() } else removeRow(cid)
 					}
 				} else {
 					list.adapter?.notifyItemChanged(pos)   // the row comes back while Grindr answers
@@ -560,6 +561,8 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 	private fun deleteCheckingArrivals() {
 		val ids = picked.toList()
 		Net.req("POST", "/v4/inbox?page=1", null) { r ->
+			// Not known whether something came in: nothing is deleted.
+			if (r.error != null) { act.alert(L("Could not check"), r.error); return@req }
 			val fresh = r.json.objects("entries").mapNotNull { it.optJSONObject("data") }.filter { d ->
 				val cid = d.str("conversationId")
 				val at = tickedAt[cid]
@@ -601,7 +604,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 			if (err != null) failures++
 			if (--left == 0) {
 				if (failures > 0) act.toast(Lf("%ld failed", failures))
-				toggleSelect()
+				if (selecting) toggleSelect()
 				reload()
 			}
 		}
@@ -629,7 +632,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 		val ids = picked.toList()
 		act.confirm(Lf("Remove %lu album(s)?", ids.size), L("Remove")) {
 			var left = ids.size
-			for (id in ids) Net.req("PUT", "/v1/albums/$id/shares/remove") { if (--left == 0) { toggleSelect(); loadAlbums() } }
+			for (id in ids) Net.req("PUT", "/v1/albums/$id/shares/remove") { if (--left == 0) { if (selecting) toggleSelect(); loadAlbums() } }
 		}
 	}
 
@@ -872,7 +875,8 @@ class ProfileDetails(cache: java.io.File, private val changed: () -> Unit) {
 				running.remove(id)
 				val p = r.json.objects("profiles").firstOrNull()
 				// A profile that can't be read is not asked again and again.
-				known[id] = JSONObject().put("at", System.currentTimeMillis() / 1000.0).put("v2", true).apply { for (k in keys) p.at(k)?.let { put(k, it) } }
+				// Without an answer at all (no network), it is asked again at the next start.
+				known[id] = JSONObject().put("at", System.currentTimeMillis() / 1000.0).put("v2", if (r.status > 0) true else JSONObject.NULL).apply { for (k in keys) p.at(k)?.let { put(k, it) } }
 				changed()
 				Net.main.removeCallbacks(save); Net.main.postDelayed(save, 3000)
 				next()

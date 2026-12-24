@@ -26,16 +26,26 @@ object Notify {
 	@Volatile var foreground = false
 	private val listeners = ArrayList<(Int) -> Unit>()
 
-	fun onUnread(l: (Int) -> Unit) = listeners.add(l)
+	fun onUnread(l: (Int) -> Unit) { listeners.add(l) }
+	fun offUnread(l: (Int) -> Unit) { listeners.remove(l) }
+
+	/** conversation → last activity already said (or seen in the app): never said twice. */
+	private const val SEEN = "fg.notify.seen"
+	private fun seen() = Json.parse(Prefs.p.getString(SEEN, "")) as? JSONObject ?: JSONObject()
+	@Synchronized private fun markSeen(all: Map<String, Double>) {
+		val o = seen()
+		for ((cid, at) in all) if (cid.isNotEmpty() && at > o.optDouble(cid, 0.0)) o.put(cid, at)
+		Prefs.p.edit().putString(SEEN, o.toString()).apply()
+	}
 
 	fun setUp(ctx: Context) {
 		channel(ctx)
 		val js = ctx.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
-		if (js.allPendingJobs.none { it.id == JOB }) {
+		if (js.allPendingJobs.none { it.id == JOB && it.isPersisted }) {
 			js.schedule(JobInfo.Builder(JOB, ComponentName(ctx, NotifyJob::class.java))
 				.setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
 				.setPeriodic(15 * 60 * 1000L)
-				.setPersisted(false)
+				.setPersisted(true)   // still there after the phone restarts
 				.build())
 		}
 	}
@@ -51,11 +61,14 @@ object Notify {
 	}
 
 	/** Live messages from other people, outside the conversation on screen. */
+	private var listening = false
 	fun listen(ctx: Context) {
+		if (listening) return
+		listening = true
 		val app = ctx.applicationContext
 		Events.add { type, payload ->
 			if (type == "videocall.v1.incoming_call") { Calls.incoming(app, payload, foreground); return@add }
-			if (type.startsWith("chat.")) countUnread()
+			if (type.startsWith("chat.") && type != "chat.v1.typing_status") { Net.main.removeCallbacks(count); Net.main.postDelayed(count, 800) }
 			if (type != "chat.v1.message_sent") return@add
 			val m = Events.message(payload)
 			val cid = m.str("conversationId")
@@ -63,6 +76,7 @@ object Notify {
 			val text = if (m.str("type") == "Text") m.str("body.text") else MessagesTab.typeLabel(m.str("type"))
 			// The app is open on another screen: its own sound, and no second one from the notification.
 			if (foreground) { Sounds.arrived(app); return@add }
+			markSeen(mapOf(cid to maxOf(m.num("timestamp"), System.currentTimeMillis().toDouble())))
 			show(app, cid, m.str("senderId"), Prefs.p.getString("fg.name.${m.str("senderId")}", "").orEmpty(), text)
 		}
 	}
@@ -132,37 +146,50 @@ object Notify {
 	}
 
 	/** From the first page of the inbox, as Grindr counts them. */
+	private val count = Runnable { countUnread() }
 	fun countUnread() {
 		if (!App.hasSession) return
 		Net.req("POST", "/v4/inbox?page=1") { r ->
 			if (r.error != null) return@req
+			// The app is open: these messages are in front of the person, no notification later.
+			if (foreground) markSeen(r.json.objects("entries").associate { it.str("data.conversationId") to it.num("data.lastActivityTimestamp") })
 			unread = r.json.objects("entries").sumOf { it.num("data.unreadCount").toInt() }
 			for (l in listeners.toList()) l(unread)
 		}
 	}
 
-	/** In the background: conversations with something new since the last look. */
-	/** false when Grindr could not be asked. */
-	fun check(ctx: Context): Boolean {
+	/** In the background: conversations with something new since the last look, one check at a time
+	 *  (pushes can come in bursts). false when Grindr could not be asked. */
+	fun check(ctx: Context): Boolean = synchronized(checking) { look(ctx) }   // its own lock: the main thread must never wait for the network
+	private val checking = Any()
+	private fun look(ctx: Context): Boolean {
 		if (!App.hasSession) return true
 		val raw = try { Core.request("POST", "/v4/inbox?page=1", null) } catch (e: Throwable) { "" }
 		val r = Net.finish(raw)
 		if (r.error != null) return false
-		val seen = Json.parse(Prefs.p.getString("fg.notify.seen", "")) as? JSONObject ?: JSONObject()
-		val next = JSONObject(seen.toString())
+		val seen = seen()
+		val next = HashMap<String, Double>()
 		for (e in r.json.objects("entries")) {
 			val d = e.optJSONObject("data") ?: continue
 			val cid = d.str("conversationId")
 			val activity = d.num("lastActivityTimestamp")
 			if (cid.isEmpty()) continue
-			if (activity > next.optDouble(cid, 0.0)) next.put(cid, activity)
+			next[cid] = activity
 			val other = d.objects("participants").firstOrNull()?.str("profileId").orEmpty()
 			if (other.isNotEmpty()) Prefs.p.edit().putString("fg.name.$other", d.str("name")).apply()
-			if (d.num("unreadCount") > 0 && !d.flag("muted") && activity > seen.optDouble(cid, 0.0) && seen.length() > 0)
+			if (d.num("unreadCount") > 0 && !d.flag("muted") && activity > seen.optDouble(cid, 0.0) && seen.length() > 0 && !foreground)
 				show(ctx, cid, other, d.str("name"), MessagesTab.preview(d).ifEmpty { L("New message") })
 		}
-		Prefs.p.edit().putString("fg.notify.seen", next.toString()).apply()
+		markSeen(next)
 		return true
+	}
+}
+
+/** The phone has restarted: the real-time connection again, if it was asked for (the periodic
+ *  check comes back by itself, and the companion's pushes wake the app up). */
+class BootReceiver : android.content.BroadcastReceiver() {
+	override fun onReceive(context: Context, intent: Intent) {
+		if (intent.action == Intent.ACTION_BOOT_COMPLETED && RealtimeService.isEnabled()) RealtimeService.start(context.applicationContext)
 	}
 }
 

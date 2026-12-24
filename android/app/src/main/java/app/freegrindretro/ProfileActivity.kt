@@ -185,6 +185,7 @@ class ProfilePage(private val act: ProfileActivity, private val id: String, priv
 	/** Really looked at: the visit, the post, the albums (a neighbour is only made ready). */
 	fun shown() {
 		if (failed) { failed = false; load() }
+		if (!isMe) paintTaps()
 		if (seen || isMe) return
 		seen = true
 		Net.req("POST", "/v5/views/$id", mapOf("source" to "UNKNOWN", "foundVia" to JSONObject.NULL))
@@ -285,7 +286,7 @@ class ProfilePage(private val act: ProfileActivity, private val id: String, priv
 				// Sent from elsewhere (Grindr, another device): light it now, then ask Grindr which one.
 				SentTaps.sent(type, id)
 				paintTaps()
-				SentTaps.refresh { paintTaps() }
+				SentTaps.refresh(true) { paintTaps() }
 				explainTapWait()
 				return@req
 			}

@@ -34,20 +34,7 @@ import java.util.UUID
 /** Photos and videos: picking, uploading, saving to the gallery. */
 object Media {
 	/** A JPEG of at most 1600 px from a picked file. */
-	fun jpegOf(ctx: Context, uri: Uri, max: Int = 1600): ByteArray? {
-		val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-		ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-		var sample = 1
-		while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= max) sample *= 2
-		val bmp = ctx.contentResolver.openInputStream(uri)?.use {
-			BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-		} ?: return null
-		val scale = minOf(1f, max.toFloat() / maxOf(bmp.width, bmp.height))
-		val sized = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp
-		val out = ByteArrayOutputStream()
-		sized.compress(Bitmap.CompressFormat.JPEG, 85, out)
-		return out.toByteArray()
-	}
+	fun jpegOf(ctx: Context, uri: Uri, max: Int = 1600): ByteArray? = ctx.jpegBytes(uri, max)
 
 	fun pickIntent(video: Boolean = false): Intent = Intent(Intent.ACTION_GET_CONTENT).apply {
 		type = if (video) "*/*" else "image/*"
@@ -218,6 +205,7 @@ class VideoActivity : Activity() {
 			val data = Media.bytes(url, true)
 			val f = data?.let { File(cacheDir, "video-${UUID.randomUUID()}.mp4").apply { writeBytes(it) } }
 			Net.ui {
+				if (isDestroyed) { f?.delete(); return@ui }   // left while it was loading
 				if (f == null) { note.text = L("Could not load the video"); return@ui }
 				file = f
 				note.visibility = View.GONE
@@ -345,16 +333,18 @@ class AlbumActivity : Screen() {
 		val uris = Media.uris(data)
 		toast(L("Sending…"))
 		Net.bg {
+			var failures = 0
 			for (u in uris) {
-				val jpeg = Media.jpegOf(this, u) ?: continue
+				val jpeg = Media.jpegOf(this, u)
+				if (jpeg == null) { failures++; continue }
 				val boundary = UUID.randomUUID().toString()
 				val body = ByteArrayOutputStream()
 				body.write("--$boundary\r\nContent-Disposition: form-data; name=\"content\"; filename=\"\"\r\nContent-Type: image/jpeg\r\n\r\n".toByteArray())
 				body.write(jpeg)
 				body.write("\r\n--$boundary--\r\n".toByteArray())
-				try { Core.upload("POST", "/v1/albums/$id/content?isFresh=false", "multipart/form-data; boundary=$boundary", body.toByteArray(), false) } catch (e: Throwable) {}
+				if (Net.finish(try { Core.upload("POST", "/v1/albums/$id/content?isFresh=false", "multipart/form-data; boundary=$boundary", body.toByteArray(), false) } catch (e: Throwable) { "" }).error != null) failures++
 			}
-			Net.ui { load() }
+			Net.ui { if (failures > 0) alert(L("Upload failed"), Lf("%ld failed", failures)); load() }
 		}
 	}
 

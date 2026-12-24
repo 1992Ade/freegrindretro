@@ -133,6 +133,7 @@
 @property (nonatomic, strong) UICollectionView *grid;
 @property (nonatomic, strong) NSMutableArray<NSDictionary *> *profiles;
 @property (nonatomic) NSInteger nextPage;
+@property (nonatomic) BOOL reloadAfter;   // filters changed while a page was loading
 @property (nonatomic) BOOL loading;
 @property (nonatomic, strong) UILabel *empty;
 @property (nonatomic) BOOL topShown;
@@ -317,6 +318,7 @@
 }
 
 - (void)reload {
+	if (self.loading) { self.reloadAfter = YES; return; }
 	self.nextPage = 1;
 	[self loadMore:YES];
 }
@@ -326,18 +328,25 @@
 	self.loading = YES;
 	[FGAPI cascadePage:self.nextPage filters:[FGFiltersViewController currentFilters] completion:^(id json, NSInteger status, NSError *error) {
 		self.loading = NO;
+		if (self.reloadAfter) { self.reloadAfter = NO; [self reload]; return; }
 		[self.grid.refreshControl endRefreshing];
 		if (error) {
 			if (reset) { self.empty.text = error.localizedDescription; self.empty.hidden = NO; }
 			return;
 		}
 		if (reset) [self.profiles removeAllObjects];
+		// People move between two pages: nobody twice in the grid.
+		NSMutableSet *there = [NSMutableSet set];
+		for (NSDictionary *p in self.profiles) [there addObject:[FGUtil str:p[@"profileId"]] ?: @""];
 		for (NSDictionary *item in FGDicts([FGUtil value:json path:@"items"])) {
 			NSString *type = item[@"type"];
 			NSDictionary *data = item[@"data"];
 			if (![data isKindOfClass:[NSDictionary class]]) continue;
 			if ([type isEqualToString:@"sponsored_profile_v1"]) data = data[@"alternativeProfile"];
 			if (![data isKindOfClass:[NSDictionary class]] || !data[@"profileId"]) continue;
+			NSString *pid = [FGUtil str:data[@"profileId"]];
+			if ([there containsObject:pid ?: @""]) continue;
+			[there addObject:pid ?: @""];
 			[self.profiles addObject:data];
 			[FGPeople learn:@[data]];   // so a star changed later on a profile shows here
 		}

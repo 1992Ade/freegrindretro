@@ -37,7 +37,8 @@ class RealtimeService : Service() {
 		fun start(ctx: Context) {
 			if (!App.hasSession) return
 			val i = Intent(ctx, RealtimeService::class.java)
-			if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
+			// Android can refuse it from the background: the next opening of the app starts it.
+			try { if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i) } catch (e: Exception) { Journal.record("realtime", mapOf("error" to e.toString())) }
 		}
 
 		fun stop(ctx: Context) {
@@ -67,11 +68,23 @@ class RealtimeService : Service() {
 			.setOngoing(true)
 			.setContentIntent(tap)
 		val notif = b.build()
-		if (Build.VERSION.SDK_INT >= 34)
-			startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-		else
-			startForeground(NOTIF_ID, notif)
+		try {
+			if (Build.VERSION.SDK_INT >= 34)
+				startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+			else
+				startForeground(NOTIF_ID, notif)
+		} catch (e: Exception) {
+			// Restarted by Android while the app is in the background, and refused (Android 12+).
+			Journal.record("realtime", mapOf("error" to e.toString()))
+			stopSelf(); return
+		}
+		if (!App.hasSession) { stopSelf(); return }
 
+		// Restarted without any screen (after a lack of memory, or the phone's start): the live
+		// events and what turns them into notifications are started here too.
+		Notify.channel(this)
+		Notify.listen(this)
+		Events.start()
 		// Keep the Grindr WebSocket active even when every Activity is paused.
 		Net.bg { try { Core.setActive(true) } catch (e: Throwable) {} }
 	}

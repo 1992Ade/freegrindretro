@@ -24,6 +24,9 @@ class InterestTab(act: MainActivity) : Tab(act) {
 	private val empty = act.label("", 15f, T.muted).apply { gravity = Gravity.CENTER; setPadding(act.dp(24), 0, act.dp(24), 0) }
 	private val noPhoto = Img.noPhoto(act)
 	private val reload = Runnable { load() }
+	private val live: (String, org.json.JSONObject) -> Unit = { type, _ ->
+		if (type == "viewed_me.v1.new_view_received") { Net.main.removeCallbacks(reload); Net.main.postDelayed(reload, 1000) }
+	}
 	override val view: View
 
 	init {
@@ -45,8 +48,10 @@ class InterestTab(act: MainActivity) : Tab(act) {
 		view = column
 		paint()
 		// Someone viewed my profile: the "Viewed me" list again (viewed_me.v1.new_view_received).
-		Events.add { type, _ -> if (type == "viewed_me.v1.new_view_received") { Net.main.removeCallbacks(reload); Net.main.postDelayed(reload, 1000) } }
+		Events.add(live)
 	}
+
+	override fun closed() { Events.remove(live); Net.main.removeCallbacks(reload) }
 
 	private fun rows() = if (showViews) views else taps
 

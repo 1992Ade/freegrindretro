@@ -25,6 +25,14 @@ Mostly adjustments so that the Android and iPhone versions behave the same, and 
 **Languages**
 - All the texts were checked: two unclosed texts could make the iPhone app fall back to English in German and Chinese; the button that sends a photo as view-once only showed "x"; several wrong words.
 
+**Android: whole code read again, bugs fixed**
+- Photos taken upright no longer arrive lying on their side (chat, albums, profile, Right Now).
+- Notifications: the same message is no longer announced twice, nor one already seen in the app; they work again after the phone restarts, and real-time mode survives when Android closes the app for lack of memory.
+- Several cases where the app could close by itself (broken picture, answer that comes after leaving a page, no browser, notification service refused).
+- Less network and battery: hidden pages stopped listening, fewer inbox requests. Pictures kept on the phone are limited to 150 MB.
+- Right Now: no more empty yellow dot at the end of the rows.
+- Deleting conversations: if the last check for new messages fails, nothing is deleted (iPhone too). Nobody twice in the grid (iPhone too). Water is blue on the dark map.
+
 **Android**
 - Quick filters (age, role…) open in small pop-ups sized to their content; texts and dialogs are a little smaller.
 - Disguised app icons fill the launcher's shape instead of a small square.

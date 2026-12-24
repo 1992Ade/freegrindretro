@@ -15,6 +15,8 @@ abstract class Tab(val act: MainActivity) {
 	abstract val view: View
 	open fun shown() {}
 	open fun again() {}
+	/** The screen is gone: what the tab listened to is let go, or it would go on working unseen. */
+	open fun closed() {}
 	/** true when the tab used Back itself (a submenu closed). */
 	open fun back() = false
 }
@@ -29,6 +31,7 @@ open class MainActivity : Screen() {
 	private val tabs = arrayOfNulls<Tab>(5)
 	private val cells = ArrayList<LinearLayout>()
 	private var current = -1
+	private val unread: (Int) -> Unit = { n -> badge(3, n) }
 	private val names = listOf("Explorer", "Right Now", "Interest", "Chats", "Me")
 	private val icons = listOf("tab-grid", "tab-splash", "tab-fire", "tab-chat", "tab-user")
 
@@ -73,8 +76,8 @@ open class MainActivity : Screen() {
 		if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
 			requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 8)
 		Notify.setUp(this)
-		if (!listening) { listening = true; Notify.listen(this) }
-		Notify.onUnread { n -> badge(3, n) }
+		Notify.listen(this)
+		Notify.onUnread(unread)
 		Notify.countUnread()
 		// Real-time notifications: start the ForegroundService if the user opted in.
 		if (RealtimeService.isEnabled()) RealtimeService.start(this)
@@ -159,7 +162,6 @@ open class MainActivity : Screen() {
 	}
 
 	companion object {
-		private var listening = false
 		@Volatile private var shared: MainActivity? = null
 		/** Switch to a tab from elsewhere (the Terminal's /screen command). */
 		fun go(tab: Int) = shared?.let { m -> m.runOnUiThread { m.show(tab.coerceIn(0, 4)) } }
@@ -169,6 +171,8 @@ open class MainActivity : Screen() {
 
 	override fun onDestroy() {
 		super.onDestroy()
+		Notify.offUnread(unread)
+		for (t in tabs) t?.closed()
 		if (shared === this) shared = null
 	}
 

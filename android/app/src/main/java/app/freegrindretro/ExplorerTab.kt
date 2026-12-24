@@ -140,6 +140,7 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 		Geo.locate(act) { load(true) }
 	}
 
+	private var round = 0   // goes up at each reload: a page asked before it is dropped
 	private fun load(reset: Boolean) {
 		val hash = Geo.hash()
 		if (hash == null) {
@@ -151,9 +152,12 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 		if (reset) nextPage = 1
 		if (nextPage <= 0) return
 		loading = true
+		if (reset) round++
+		val asked = round
 		val filters = Filters.cascadeQuery()
 		shownFilters = filters
 		Net.req("GET", "/v4/cascade?nearbyGeoHash=${Geo.coarse(hash)}&pageNumber=$nextPage" + (if (filters.isNotEmpty()) "&$filters" else "")) { r ->
+			if (asked != round) return@req
 			loading = false
 			refresh.isRefreshing = false
 			if (r.error != null) {
@@ -164,10 +168,12 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 				return@req
 			}
 			if (reset) profiles.clear()
+			// People move between two pages: nobody twice in the grid.
+			val there = profiles.map { it.str("profileId") }.toHashSet()
 			for (item in r.json.objects("items")) {
 				var data = item.optJSONObject("data") ?: continue
 				if (item.optString("type") == "sponsored_profile_v1") data = data.optJSONObject("alternativeProfile") ?: continue
-				if (data.str("profileId").isEmpty()) continue
+				if (data.str("profileId").isEmpty() || !there.add(data.str("profileId"))) continue
 				profiles.add(data)
 				People.learn(data)
 			}

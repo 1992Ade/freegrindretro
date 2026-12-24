@@ -938,3 +938,4 @@
 "Messages arrive at once. The app stays connected in the background, with a permanent notification, and uses noticeably more battery. Nothing goes through a third-party server." = "消息会立即送达。应用在后台保持连接并显示常驻通知，耗电明显增加。任何内容都不会经过第三方服务器。";
 "Messages arrive at once and the battery is spared. Grindr sends its notifications through Google to the companion app; your Grindr session stays on this phone." = "消息立即送达且省电。Grindr 通过 Google 将通知发送给配套应用；你的 Grindr 会话保留在此手机上。";
 "Install the companion app, then come back here: it turns itself on. It also needs Google Play Services or microG (with microG, turn on Cloud Messaging in its settings). Your Grindr session stays on this phone." = "安装配套应用后回到这里，它会自动开启。还需要 Google Play 服务或 microG（使用 microG 时请在其设置中开启 Cloud Messaging）。你的 Grindr 会话保留在此手机上。";
+"Network error" = "网络错误";

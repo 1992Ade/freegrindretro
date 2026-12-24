@@ -119,7 +119,13 @@ class AppDialog(private val ctx: Context) : AlertDialog.Builder(ctx, if (T.light
 	override fun setItems(items: Array<out CharSequence>, run: android.content.DialogInterface.OnClickListener?): AlertDialog.Builder = setAdapter(Rows(items.toList(), -1), run)
 	override fun setSingleChoiceItems(items: Array<out CharSequence>, on: Int, run: android.content.DialogInterface.OnClickListener?): AlertDialog.Builder = setAdapter(Rows(items.toList(), on), run)
 
-	override fun show(): AlertDialog = super.show().apply {
+	override fun show(): AlertDialog {
+		// An answer that comes after the screen was closed: nothing to show it on, and Android would stop the app.
+		val act = ctx as? Activity
+		return if (act != null && (act.isFinishing || act.isDestroyed)) create() else dressed()
+	}
+
+	private fun dressed(): AlertDialog = super.show().apply {
 		window?.setBackgroundDrawable(android.graphics.drawable.InsetDrawable(rounded(T.surface, ctx.dp(16).toFloat()), ctx.dp(16)))
 		window?.setLayout(minOf(ctx.dp(344), ctx.resources.displayMetrics.widthPixels - ctx.dp(8)), WRAP)
 		listView?.apply { divider = null; setPadding(0, ctx.dp(6), 0, ctx.dp(6)); clipToPadding = false }
@@ -138,6 +144,7 @@ object Popup {
 
 	fun show(act: Activity, content: View, width: Int, closed: () -> Unit) {
 		val from = anchor
+		anchor = null
 		val card = LinearLayout(act).apply {
 			orientation = LinearLayout.VERTICAL
 			background = rounded(T.surface2, act.dp(14).toFloat(), act.dp(1), T.border)
@@ -186,6 +193,12 @@ object Popup {
 		paint()
 		show(act, box, 210) { if (picked != before) done(options.filter { it.first.toString() in picked }.map { it.first }) }
 	}
+}
+
+/** A page in the phone's browser. */
+fun Context.browse(address: String) {
+	try { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(address)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+	catch (e: Exception) { toast(L("No browser on this phone.")) }
 }
 
 fun Context.confirm(title: String, button: String, message: String? = null, action: () -> Unit) {

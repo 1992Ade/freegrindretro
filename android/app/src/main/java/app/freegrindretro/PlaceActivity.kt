@@ -48,7 +48,9 @@ object OsmMap {
 		zoomController.setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER)
 		controller.setZoom(zoom)
 		// The map follows the app's palette (OpenStreetMap has no dark tiles).
-		if (!T.light) overlayManager.tilesOverlay.setColorFilter(org.osmdroid.views.overlay.TilesOverlay.INVERT_COLORS)
+		// Light and dark change places, the hues stay: the water is still blue.
+		if (!T.light) overlayManager.tilesOverlay.setColorFilter(android.graphics.ColorMatrixColorFilter(floatArrayOf(
+			0.574f, -1.430f, -0.144f, 0f, 255f, -0.426f, -0.430f, -0.144f, 0f, 255f, -0.426f, -1.430f, 0.856f, 0f, 255f, 0f, 0f, 0f, 1f, 0f)))
 	}
 
 	fun allowed(ctx: Context) = Build.VERSION.SDK_INT < 23 || ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED

@@ -1092,6 +1092,8 @@ static BOOL FGWithin(id value, id low, id high) {
 - (void)deleteCheckingArrivals {
 	NSArray<NSString *> *ids = self.selectedIds;
 	[FGAPI inboxPage:1 filters:nil completion:^(id json, NSInteger status, NSError *error) {
+		// Not known whether something came in: nothing is deleted.
+		if (error) { [FGUtil alert:self title:L(@"Could not check") message:error.localizedDescription]; return; }
 		NSMutableArray *fresh = [NSMutableArray array];
 		for (NSDictionary *e in FGDicts([FGUtil value:json path:@"entries"])) {
 			NSDictionary *d = e[@"data"];

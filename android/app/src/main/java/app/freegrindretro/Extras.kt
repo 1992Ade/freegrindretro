@@ -274,7 +274,7 @@ object Updates {
 				else if (tag == mine) act.toast(L("You have the latest version."))
 				else act.dialog().setTitle(Lf("Version %@ is available", tag)).setMessage(L("Download the .apk for your phone from the release page (universal if unsure)."))
 					.setNegativeButton(L("Later"), null)
-					.setPositiveButton(L("Open")) { _, _ -> act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/1992Ade/freegrindretro/releases/latest"))) }
+					.setPositiveButton(L("Open")) { _, _ -> act.browse("https://github.com/1992Ade/freegrindretro/releases/latest") }
 					.show()
 			}
 		}

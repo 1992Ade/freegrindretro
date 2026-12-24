@@ -252,6 +252,7 @@ class ChatActivity : Screen() {
 
 	override fun onDestroy() {
 		Events.remove(live)
+		for (url in openedOnce.values) Img.forget(url)
 		super.onDestroy()
 	}
 
@@ -985,6 +986,7 @@ class ChatActivity : Screen() {
 		player?.let { if (playing == id) { if (it.isPlaying) it.pause() else it.start(); refreshVoice(row(id)); return } }
 		stopVoice()
 		voiceOf(m) { f ->
+			if (isFinishing || !hasWindowFocus()) return@voiceOf   // left while it was loading
 			try {
 				player = android.media.MediaPlayer().apply {
 					setDataSource(f.absolutePath)

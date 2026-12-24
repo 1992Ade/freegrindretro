@@ -65,6 +65,7 @@ class RightNowTab(act: MainActivity) : Tab(act) {
 	}
 
 	override fun shown() { paintChips(); load(); loadMine() }
+	override fun closed() { Net.main.removeCallbacks(tick) }
 	override fun again() { list.smoothScrollToPosition(0) }
 
 	private fun loadMine() {
@@ -103,7 +104,7 @@ class RightNowTab(act: MainActivity) : Tab(act) {
 			val left = ((end - System.currentTimeMillis()) / 1000).toLong()
 			if (left <= 0) { loadMine(); return }
 			activeInfo.text = "%d:%02d".format(left / 60, left % 60)
-			Net.main.postDelayed(tick, 1000L)
+			if (view.isAttachedToWindow) Net.main.postDelayed(tick, 1000L)   // on another tab: started again by shown()
 		} else activeInfo.text = ""
 	}
 

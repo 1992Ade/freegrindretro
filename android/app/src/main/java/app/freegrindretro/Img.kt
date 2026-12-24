@@ -14,20 +14,62 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 
-/** Read a picked image, downscaled to at most [maxPx] on its long edge, as JPEG bytes. Shared by chat and Right Now. */
-fun Context.jpegBytes(uri: Uri, maxPx: Int = 1600): ByteArray? {
+/** Read a picked image, upright and downscaled to at most [maxPx] on its long edge, as JPEG bytes; null when it
+ *  cannot be read. Phones often keep a portrait photo lying down, with a note (EXIF) saying how to turn it: the
+ *  new JPEG has no such note (nor the place where the photo was taken), so the picture itself is turned. */
+fun Context.jpegBytes(uri: Uri, maxPx: Int = 1600): ByteArray? = try {
 	val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
 	contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
 	var sample = 1
 	while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxPx) sample *= 2
 	val bmp = contentResolver.openInputStream(uri)?.use {
 		BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-	} ?: return null
-	val scale = minOf(1f, maxPx.toFloat() / maxOf(bmp.width, bmp.height))
-	val sized = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp
-	val out = ByteArrayOutputStream()
-	sized.compress(Bitmap.CompressFormat.JPEG, 85, out)
-	return out.toByteArray()
+	}
+	if (bmp == null) null else {
+		val m = android.graphics.Matrix()
+		val scale = minOf(1f, maxPx.toFloat() / maxOf(bmp.width, bmp.height))
+		if (scale < 1f) m.postScale(scale, scale)
+		when (contentResolver.openInputStream(uri)?.use { jpegOrientation(it) } ?: 1) {
+			2 -> m.postScale(-1f, 1f)
+			3 -> m.postRotate(180f)
+			4 -> m.postScale(1f, -1f)
+			5 -> { m.postRotate(90f); m.postScale(-1f, 1f) }
+			6 -> m.postRotate(90f)
+			7 -> { m.postRotate(-90f); m.postScale(-1f, 1f) }
+			8 -> m.postRotate(-90f)
+		}
+		val sized = if (m.isIdentity) bmp else Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+		val out = ByteArrayOutputStream()
+		sized.compress(Bitmap.CompressFormat.JPEG, 85, out)
+		out.toByteArray()
+	}
+} catch (e: Throwable) {
+	Journal.record("photo", mapOf("error" to e.toString()))
+	null
+}
+
+/** The EXIF orientation of a JPEG, 1 to 8 (1: upright, or nothing said). Android's own reader takes a stream
+ *  only from Android 7 on. */
+fun jpegOrientation(input: java.io.InputStream): Int {
+	val d = java.io.DataInputStream(java.io.BufferedInputStream(input))
+	try {
+		if (d.readUnsignedShort() != 0xFFD8) return 1
+		while (true) {
+			val marker = d.readUnsignedShort()
+			val size = d.readUnsignedShort() - 2
+			if (marker and 0xFF00 != 0xFF00 || marker == 0xFFDA || size < 0) return 1
+			val part = ByteArray(size); d.readFully(part)
+			if (marker != 0xFFE1 || size < 14 || String(part, 0, 4, Charsets.US_ASCII) != "Exif") continue
+			val b = java.nio.ByteBuffer.wrap(part, 6, size - 6).slice()
+			b.order(if (b.get(0) == 'I'.code.toByte()) java.nio.ByteOrder.LITTLE_ENDIAN else java.nio.ByteOrder.BIG_ENDIAN)
+			val dir = b.getInt(4)
+			for (k in 0 until (b.getShort(dir).toInt() and 0xFFFF)) {
+				val at = dir + 2 + k * 12
+				if (b.getShort(at).toInt() == 0x0112) return (b.getShort(at + 8).toInt()).takeIf { it in 1..8 } ?: 1
+			}
+			return 1
+		}
+	} catch (e: Exception) { return 1 }   // cut short or odd: as it is
 }
 
 /** Pictures through the core (its own certificates: fine on old Android), cached in memory and on disk. */
@@ -42,6 +84,7 @@ object Img {
 	fun init(ctx: Context) {
 		app = ctx.applicationContext
 		dir = File(ctx.cacheDir, "img").apply { mkdirs() }
+		pool.execute { try { trim() } catch (e: Throwable) {} }
 	}
 
 	fun thumb(hash: String) = "https://cdns.grindr.com/images/thumb/320x320/$hash"
@@ -63,7 +106,8 @@ object Img {
 		}
 		view.setImageDrawable(placeholder)
 		pool.execute {
-			val bitmap = fetch(url, size)
+			// A broken file or a lack of memory leaves the picture empty, it does not close the app.
+			val bitmap = try { fetch(url, size) } catch (e: Throwable) { null }
 			Net.main.post { if (view.tag == url && bitmap != null) view.setImageBitmap(bitmap) }
 		}
 	}
@@ -85,10 +129,21 @@ object Img {
 			opts.inSampleSize = sample
 			opts.inJustDecodeBounds = false
 		}
-		val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
+		val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+		if (bitmap == null) { file.delete(); return null }   // cut short: asked again next time
 		memory.put(url, bitmap)
 		return bitmap
 	}
+
+	/** No more than 150 MB kept, the oldest go first: old phones have little room. */
+	private fun trim() {
+		val files = dir.listFiles()?.sortedByDescending { it.lastModified() } ?: return
+		var sum = 0L
+		for (f in files) { sum += f.length(); if (sum > 150_000_000L) f.delete() }
+	}
+
+	/** A view-once photo leaves nothing behind once its conversation is closed. */
+	fun forget(url: String) { memory.remove(url); File(dir, sha1(url)).delete() }
 
 	fun size(): Long = dir.listFiles()?.sumOf { it.length() } ?: 0L
 

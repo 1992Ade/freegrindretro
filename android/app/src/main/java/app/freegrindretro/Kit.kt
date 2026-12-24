@@ -132,7 +132,7 @@ class RowCell(ctx: Context) : ViewGroup(ctx) {
 	val picture = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipRounded(dp(6).toFloat(), T.surface2) }
 	val title = ctx.label("", 16f, T.text).apply { setSingleLine(); ellipsize = TextUtils.TruncateAt.END; typeface = MEDIUM }
 	val detail = ctx.label("", 13f, T.muted).justified()
-	val badge = ctx.label("", 12f, T.accentText, true).apply { gravity = Gravity.CENTER; background = rounded(T.accent, dp(11).toFloat()); setPadding(dp(6), 0, dp(6), 0); includeFontPadding = false }
+	val badge = ctx.label("", 12f, T.accentText, true).apply { gravity = Gravity.CENTER; background = rounded(T.accent, dp(11).toFloat()); setPadding(dp(6), 0, dp(6), 0); includeFontPadding = false; visibility = GONE }
 	val media = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipRounded(dp(8).toFloat(), T.surface2); visibility = GONE }
 	val check = ctx.label("", 15f, T.accentText, true).apply { gravity = Gravity.CENTER; visibility = GONE; includeFontPadding = false }
 	private val online = View(ctx).apply { background = rounded(T.online, dp(7).toFloat(), dp(2), T.surface) }

@@ -116,18 +116,24 @@ object SentTaps {
 	}
 
 	/** GET /v1/interactions/taps/sent: [{senderId, receiverId, tapType, sentOn, readOn, deleted}]. */
-	fun refresh(done: (() -> Unit)? = null) {
+	private var asked = 0L
+	fun refresh(now: Boolean = false, done: (() -> Unit)? = null) {
+		// Asked by every profile made ready: once a minute is enough, what I send is noted at once.
+		val t = android.os.SystemClock.elapsedRealtime()
+		if (!now && asked > 0 && t - asked < 60_000) { done?.invoke(); return }
+		asked = t
 		Net.req("GET", "/v1/interactions/taps/sent") { r ->
+			if (r.error != null) asked = 0
 			if (r.error != null) return@req
 			val list = r.json as? org.json.JSONArray ?: (r.json as? JSONObject)?.let { it.optJSONArray("taps") ?: it.optJSONArray("items") } ?: return@req
-			val now = System.currentTimeMillis()
+			val time = System.currentTimeMillis()
 			store.clear()
 			for (i in 0 until list.length()) {
 				val t = list.optJSONObject(i) ?: continue
 				if (t.optBoolean("deleted")) continue
 				val to = t.opt("receiverId")?.toString().orEmpty()
 				val at = time(t.opt("sentOn"))
-				if (to.isEmpty() || at + LIFETIME <= now) continue
+				if (to.isEmpty() || at + LIFETIME <= time) continue
 				if ((store[to]?.second ?: 0L) >= at) continue   // keep the latest
 				store[to] = t.optInt("tapType") to at
 			}
@@ -146,6 +152,7 @@ object SentTaps {
 	}
 	fun forget() {
 		store.clear()
+		asked = 0
 		Prefs.p.edit().remove(KEY).apply()
 	}
 }

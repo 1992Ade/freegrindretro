@@ -30,8 +30,8 @@ object Net {
 	}
 
 	fun finish(raw: String): Res {
-		val wrap = Json.parse(raw) as? JSONObject ?: return Res(null, 0, "Network error")
-		if (!wrap.optBoolean("ok")) return Res(null, 0, wrap.optString("error").ifEmpty { "Network error" })
+		val wrap = Json.parse(raw) as? JSONObject ?: return Res(null, 0, L("Network error"))
+		if (!wrap.optBoolean("ok")) return Res(null, 0, wrap.optString("error").ifEmpty { L("Network error") })
 		val status = wrap.optInt("status")
 		val text = wrap.optString("body")
 		val json = if (text.isNotEmpty()) Json.parse(text) else null
@@ -42,7 +42,8 @@ object Net {
 		return Res(json, status, null)
 	}
 
-	fun bg(work: () -> Unit) = pool.execute(work)
+	/** Whatever goes wrong in the background is written in the journal: it does not close the app. */
+	fun bg(work: () -> Unit) = pool.execute { try { work() } catch (e: Throwable) { Journal.record("background", mapOf("error" to e.toString(), "at" to e.stackTrace.take(6).joinToString("\n"))) } }
 	fun ui(work: () -> Unit) {
 		main.post(work)
 	}

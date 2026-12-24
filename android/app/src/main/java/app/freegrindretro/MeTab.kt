@@ -52,7 +52,7 @@ class MeTab(act: MainActivity) : Tab(act) {
 		act.dialog().setTitle("Free Grind Retro").setMessage("Version $version (core ${v.str("core")}, Grindr API ${v.str("grindrApp")})\n\n" +
 			"A native client for Android 5 and later, built on Open Grind's grindr.rs library (MIT). Look and name from Free Grind by imaoreo (MIT).\n\n" +
 			"Not affiliated with or endorsed by Grindr LLC.")
-			.setNeutralButton(L("Source code")) { _, _ -> act.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/1992Ade/freegrindretro"))) }
+			.setNeutralButton(L("Source code")) { _, _ -> act.browse("https://github.com/1992Ade/freegrindretro") }
 			.setPositiveButton(L("OK"), null).show()
 	}
 
@@ -250,10 +250,11 @@ class SettingsActivity : Screen() {
 
 	private fun chooseNotifyMethod() {
 		val keys = listOf("periodic", "realtime", "fcm")
+		fun way(name: String, what: String): CharSequence = Rich(this).text(name + "\n", bold = true).text(what, T.muted, 13f).done()
 		val labels = arrayOf<CharSequence>(
-			L("Periodic") + "\n" + L("Very easy on the battery. Android checks your messages about every 15 minutes, so they can arrive late."),
-			L("Instant (on-device)") + "\n" + L("Uses more battery. The app stays connected to Grindr in the background, with a permanent notification."),
-			L("Instant (Google Firebase)") + "\n" + L("Easy on the battery. Grindr sends its notifications through Google, as for the official app. Needs the companion app, and Google Play Services or microG."))
+			way(L("Periodic"), L("Very easy on the battery. Android checks your messages about every 15 minutes, so they can arrive late.")),
+			way(L("Instant (on-device)"), L("Uses more battery. The app stays connected to Grindr in the background, with a permanent notification.")),
+			way(L("Instant (Google Firebase)"), L("Easy on the battery. Grindr sends its notifications through Google, as for the official app. Needs the companion app, and Google Play Services or microG.")))
 		dialog().setTitle(L("Delivery method"))
 			.setSingleChoiceItems(labels, keys.indexOf(currentMethod())) { d, which -> d.dismiss(); applyMethod(keys[which]) }
 			.setNegativeButton(L("Cancel"), null)
@@ -283,7 +284,7 @@ class SettingsActivity : Screen() {
 							setPositiveButton(L("Download")) { _, _ ->
 								Prefs.p.edit().putBoolean("fg.fcm.wanted", true).apply()
 								val v = packageManager.getPackageInfo(packageName, 0).versionName
-								startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/1992Ade/freegrindretro/releases/download/v$v/FreeGrindRetro-$v-fcm-companion.apk")))
+								browse("https://github.com/1992Ade/freegrindretro/releases/download/v$v/FreeGrindRetro-$v-fcm-companion.apk")
 							}
 						}
 					}.show()

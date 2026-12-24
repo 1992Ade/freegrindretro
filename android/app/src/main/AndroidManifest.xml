@@ -11,6 +11,8 @@
 	<!-- Real-time notifications ForegroundService: keeps the Grindr WebSocket connected. -->
 	<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+	<!-- After a restart of the phone: the periodic check and the real-time connection again. -->
+	<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 	<uses-permission android:name="android.permission.VIBRATE" />
 	<!-- App lock: the system's biometric sheet refuses an app without this one. -->
 	<uses-permission android:name="android.permission.USE_BIOMETRIC" />
@@ -221,6 +223,11 @@
 		<activity android:name=".TerminalActivity" android:windowSoftInputMode="adjustResize" />
 		<activity android:name=".PrivatePhotosActivity" />
 		<!-- Signals from the FCM companion app (push nudge + token refresh). -->
+		<receiver android:name=".BootReceiver" android:exported="true">
+			<intent-filter>
+				<action android:name="android.intent.action.BOOT_COMPLETED" />
+			</intent-filter>
+		</receiver>
 		<receiver android:name=".FcmReceiver" android:exported="true">
 			<intent-filter>
 				<action android:name="org.opengrind.fcm.action.MESSAGE" />
