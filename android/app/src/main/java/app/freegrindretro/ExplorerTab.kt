@@ -123,9 +123,19 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 			})
 		// The same widths as on the iPhone; a little less on a narrow phone.
 		val room = act.resources.displayMetrics.widthPixels - act.dp(12 + 4 * 38 + 8)
-		val w = minOf(act.dp(42), (room - 3 * act.dp(6)) / 4)
-		for ((i, c) in list.withIndex())
-			chips.addView(act.chipView(c, 30, true), LinearLayout.LayoutParams(w, act.dp(30)).apply { if (i > 0) leftMargin = act.dp(6) })
+		val w = minOf(act.dp(42), (room - 4 * act.dp(6)) / 4)   // each cell takes its chip and one 6 dp gap
+		// Drawn 30 high, but touched over the whole height of the bar and up to the middle of
+		// the gaps: a cell around each chip passes the tap on (Popup still opens under the chip).
+		for (c in list) {
+			val chip = act.chipView(c, 30, true)
+			val cell = FrameLayout(act).apply {
+				setOnClickListener { chip.performClick() }
+				contentDescription = c.label
+				addView(chip, FrameLayout.LayoutParams(w, act.dp(30), Gravity.CENTER))
+			}
+			chip.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+			chips.addView(cell, LinearLayout.LayoutParams(w + act.dp(6), MATCH))
+		}
 	}
 
 	override fun again() {
