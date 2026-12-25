@@ -25,6 +25,7 @@ class App : Application() {
 			false
 		}
 		AppLock.watch(this)
+		Screens.watch(this)   // going back to an open chat, or to the tabs, as on the iPhone
 	}
 
 	companion object {

@@ -247,7 +247,7 @@ class AlbumActivity : Screen() {
 			select = barText(bar, L("Select")) { toggleSelect() }
 			refreshBar()
 		} else intent.getStringExtra("owner")?.takeIf { it.isNotEmpty() }?.let { owner ->
-			barButton(bar, "bubble", label = L("Chat")) { openChat(owner, intent.getStringExtra("title").orEmpty()) }
+			barButton(bar, "bubble", label = L("Chat")) { openChat(owner, intent.getStringExtra("ownerName") ?: intent.getStringExtra("title").orEmpty()) }
 			barButton(bar, "person", label = L("Profile")) { openProfile(owner) }
 		}
 		note = label("", 15f, T.muted).apply { gravity = Gravity.CENTER; setPadding(dp(24), dp(24), dp(24), dp(24)) }

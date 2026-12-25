@@ -252,7 +252,7 @@ class ProfilePage(private val act: ProfileActivity, private val id: String, priv
 			contentDescription = L("Message")
 			// this@ProfilePage: inside ImageView.apply, a bare "id" is the view's own Int id,
 			// so the chat got no profile and could not send.
-			setOnClickListener { act.startActivity(Intent(act, ChatActivity::class.java).putExtra("profile", this@ProfilePage.id).putExtra("name", name)) }
+			setOnClickListener { act.openChat(this@ProfilePage.id, name) }
 		}, LinearLayout.LayoutParams(dp(84), dp(48)))
 		return row
 	}
@@ -379,7 +379,7 @@ class ProfilePage(private val act: ProfileActivity, private val id: String, priv
 				gravity = Gravity.END or Gravity.CENTER_VERTICAL
 				setPadding(dp(12), dp(8), 0, dp(8))
 				contentDescription = L("Private note")
-				setOnClickListener { act.startActivity(Intent(act, NoteActivity::class.java).putExtra("id", id).putExtra("name", name)) }
+				setOnClickListener { act.startActivity(Intent(act, NoteActivity::class.java).putExtra("id", this@ProfilePage.id).putExtra("name", name)) }
 			}, LinearLayout.LayoutParams(0, WRAP, 1f))
 			add(row)
 		} else add(title)
@@ -417,7 +417,7 @@ class ProfilePage(private val act: ProfileActivity, private val id: String, priv
 			for (a in albums) {
 				val n = a.num("contentCount.imageCount").toInt() + a.num("contentCount.videoCount").toInt()
 				add(button(a.str("albumName").ifEmpty { L("Album") } + (if (n > 0) " ($n)" else ""), false) {
-					act.startActivity(Intent(act, AlbumActivity::class.java).putExtra("id", a.str("albumId")).putExtra("mine", false).putExtra("title", a.str("albumName")).putExtra("owner", id))
+					act.startActivity(Intent(act, AlbumActivity::class.java).putExtra("id", a.str("albumId")).putExtra("mine", false).putExtra("title", a.str("albumName")).putExtra("owner", id).putExtra("ownerName", name))
 				})
 			}
 		}

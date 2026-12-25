@@ -13,17 +13,19 @@ import org.json.JSONObject
 /** Block, hide and report a profile, as FGActions does on the iPhone. */
 object Actions {
 	fun block(act: Activity, id: String, name: String, done: (() -> Unit)? = null) {
-		act.confirm(Lf("Block %@?", name.ifEmpty { L("this profile") }), L("Block")) {
+		act.confirm(Lf("Block %@?", name.ifEmpty { L("this profile") }), L("Block"), L("You won't see each other anymore, and your conversation disappears.")) {
 			Net.req("POST", "/v3/me/blocks/$id") { r ->
-				if (r.error != null) act.alert(L("Failed"), r.error) else { act.toast(L("Blocked")); done?.invoke() }
+				if (r.error != null) act.alert(L("Block failed"), r.error) else { act.toast(L("Blocked")); done?.invoke() }
 			}
 		}
 	}
 
 	fun hide(act: Activity, id: String, name: String, done: (() -> Unit)? = null) {
-		act.confirm(Lf("Hide %@ from your grid?", name.ifEmpty { L("this profile") }), L("Hide")) {
+		act.confirm(Lf("Hide %@?", name.ifEmpty { L("this profile") }), L("Hide"), L("You won't see this profile in your grid anymore.")) {
 			Net.req("POST", "/v1/me/hides/$id") { r ->
-				if (r.error != null) act.alert(L("Failed"), r.error) else { act.toast(L("Hidden")); done?.invoke() }
+				// When the screen closes right after (report), a toast, which outlives it.
+				if (r.error != null) act.alert(L("Hide failed"), r.error)
+				else if (done != null) { act.toast(L("Hidden")); done() } else act.alert(L("Hidden"), L("Unhide it in Me → Hidden profiles."))
 			}
 		}
 	}

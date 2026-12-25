@@ -294,5 +294,7 @@ fun android.app.Activity.openProfile(id: String, order: List<JSONObject> = empty
 
 fun android.app.Activity.openChat(id: String, name: String, conversation: String = "") {
 	if (id.isEmpty()) return
+	// Already open further down (chat → profile → Message): back to it, like FGActions on the iPhone.
+	if (Screens.backTo { it is ChatActivity && it.profileId == id }) return
 	startActivity(Intent(this, ChatActivity::class.java).putExtra("profile", id).putExtra("name", name).putExtra("conversation", conversation))
 }

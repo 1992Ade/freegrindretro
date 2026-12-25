@@ -32,6 +32,8 @@ import java.util.UUID
  *  everything that can be sent (FGChatViewController on iOS). */
 class ChatActivity : Screen() {
 	private var conversation = ""
+	/** Whose conversation this is: an open chat is found again instead of opened twice. */
+	val profileId: String get() = profile
 	private var profile = ""
 	private var name = ""
 	/** Oldest first. A message on its way carries "fgState" (sending, failed). */
@@ -175,7 +177,7 @@ class ChatActivity : Screen() {
 
 	private fun menu() {
 		dialog().setItems(arrayOf(L("Hide from my grid"), L("Block"), L("Report"))) { _, i ->
-			when (i) { 0 -> Actions.hide(this, profile, name); 1 -> Actions.block(this, profile, name) { finish() }; else -> Actions.report(this, profile, name, true) }
+			when (i) { 0 -> Actions.hide(this, profile, name); 1 -> Actions.block(this, profile, name) { Screens.home(this) }; else -> Actions.report(this, profile, name, true) }
 		}.show()
 	}
 
@@ -508,9 +510,13 @@ class ChatActivity : Screen() {
 		PrivatePhotosActivity.conversation = conversation
 		PrivatePhotosActivity.onResult = { mediaIds, viewOnce, addNew ->
 			if (addNew) pickFromDevice()
-			else for (id in mediaIds) {
-				if (viewOnce) send("ExpiringImage", mapOf("mediaId" to id, "expiring" to true))
-				else send("Image", mapOf("mediaId" to id))
+			else mediaIds.forEachIndexed { i, id ->
+				Net.main.postDelayed({
+					if (!isFinishing) {
+						if (viewOnce) send("ExpiringImage", mapOf("mediaId" to id, "expiring" to true))
+						else send("Image", mapOf("mediaId" to id))
+					}
+				}, i * 600L)
 			}
 		}
 		startActivity(Intent(this, PrivatePhotosActivity::class.java))
@@ -889,7 +895,7 @@ class ChatActivity : Screen() {
 			type == "Audio" -> toggleVoice(m)
 			type == "Video" || type == "NonExpiringVideo" -> openVideo(m)
 			isAlbum(type) -> m.str("body.albumId").takeIf { it.isNotEmpty() }?.let {
-				startActivity(Intent(this, AlbumActivity::class.java).putExtra("id", it).putExtra("mine", mine).putExtra("title", if (mine) L("Album") else idle()).putExtra("owner", if (mine) "" else profile))
+				startActivity(Intent(this, AlbumActivity::class.java).putExtra("id", it).putExtra("mine", mine).putExtra("title", if (mine) L("Album") else idle()).putExtra("owner", if (mine) "" else profile).putExtra("ownerName", name))
 			}
 		}
 	}
@@ -1226,7 +1232,7 @@ class ReceivedPhotosActivity : Screen() {
 				Img.load(iv, cover, if (cover == null) icon("album", T.muted) else null, dp(160))
 				val n = (x.num("contentCount.imageCount") + x.num("contentCount.videoCount")).toInt()
 				tag.text = x.str("albumName").ifEmpty { L("Album") } + if (n > 0) " ($n)" else ""
-				box.setOnClickListener { startActivity(Intent(this@ReceivedPhotosActivity, AlbumActivity::class.java).putExtra("id", x.str("albumId")).putExtra("mine", false).putExtra("title", name).putExtra("owner", profile)) }
+				box.setOnClickListener { startActivity(Intent(this@ReceivedPhotosActivity, AlbumActivity::class.java).putExtra("id", x.str("albumId")).putExtra("mine", false).putExtra("title", name).putExtra("owner", profile).putExtra("ownerName", name)) }
 				return
 			}
 			iv.scaleType = ImageView.ScaleType.CENTER_CROP

@@ -719,7 +719,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 			t.owner.setOnClickListener { if (selecting) pick(id, t.adapterPosition, albumGrid) else act.openProfile(ownerOf(a)) }
 			t.itemView.setOnClickListener {
 				if (selecting) { pick(id, t.adapterPosition, albumGrid); return@setOnClickListener }
-				act.startActivity(Intent(act, AlbumActivity::class.java).putExtra("id", id).putExtra("mine", false).putExtra("title", name).putExtra("owner", ownerOf(a)))
+				act.startActivity(Intent(act, AlbumActivity::class.java).putExtra("id", id).putExtra("mine", false).putExtra("title", name).putExtra("owner", ownerOf(a)).putExtra("ownerName", name))
 			}
 			t.itemView.setOnLongClickListener { v -> longPress(id, t.adapterPosition, albumGrid, v); true }
 		}
