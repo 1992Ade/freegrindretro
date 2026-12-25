@@ -250,7 +250,9 @@ class ProfilePage(private val act: ProfileActivity, private val id: String, priv
 			scaleType = ImageView.ScaleType.CENTER_INSIDE
 			background = rounded(T.accentFill, dp(24).toFloat())
 			contentDescription = L("Message")
-			setOnClickListener { act.startActivity(Intent(act, ChatActivity::class.java).putExtra("profile", id).putExtra("name", name)) }
+			// this@ProfilePage: inside ImageView.apply, a bare "id" is the view's own Int id,
+			// so the chat got no profile and could not send.
+			setOnClickListener { act.startActivity(Intent(act, ChatActivity::class.java).putExtra("profile", this@ProfilePage.id).putExtra("name", name)) }
 		}, LinearLayout.LayoutParams(dp(84), dp(48)))
 		return row
 	}
