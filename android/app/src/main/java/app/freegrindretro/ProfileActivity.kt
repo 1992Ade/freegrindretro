@@ -70,7 +70,11 @@ class ProfileActivity : Screen() {
 		Net.bg { ProfileFields.prepare(); Net.ui { if (!isFinishing) for (p in pages.values) p.refresh() } }
 	}
 
-	fun page(i: Int) = pages.getOrPut(i) { ProfilePage(this, people[i].str("profileId"), people[i]) }
+	fun page(i: Int) = pages.getOrPut(i) { ProfilePage(this, people[i].str("profileId"), people[i], i == index && intent.getBooleanExtra("blocked", false)) }
+
+	/** Whose profile is on screen, and blocked just now from the chat. */
+	fun shownProfile() = pages[index]?.profileId
+	fun blockedNow() { pages[index]?.showBlocked() }
 	fun shows(p: ProfilePage) = pages[index] === p
 
 	/** The title and the menu are those of the page shown. */
@@ -101,7 +105,8 @@ class ProfileActivity : Screen() {
 /** One profile: photos, state, text, details; favourite, taps and chat fixed at the
  *  bottom (FGProfileViewController). Same information in the same order as on the iPhone.
  *  [seed] is what the grid already knows, shown at once. */
-class ProfilePage(private val act: ProfileActivity, private val id: String, private val seed: JSONObject) : LinearLayout(act) {
+class ProfilePage(private val act: ProfileActivity, private val id: String, private val seed: JSONObject, startBlocked: Boolean = false) : LinearLayout(act) {
+	val profileId get() = id
 	private val isMe get() = id == App.me
 	private val photos = ArrayList<String>()
 	private val column = LinearLayout(act).apply { orientation = VERTICAL }
@@ -165,7 +170,8 @@ class ProfilePage(private val act: ProfileActivity, private val id: String, priv
 		bottom.addView(if (isMe) mine() else actions(), LayoutParams(MATCH, dp(48)).apply { setMargins(dp(16), dp(8), dp(16), dp(8)) })
 		addView(bottom, LayoutParams(MATCH, WRAP))
 		showSeed()
-		if (!isMe) load()   // mine: at each return, from editing too
+		if (startBlocked) { seen = true; showBlocked() }   // no visit recorded; Unblock loads it
+		else if (!isMe) load()   // mine: at each return, from editing too
 	}
 
 	/** The picture and the name already in the grid, until the profile itself is there. */
@@ -435,7 +441,7 @@ class ProfilePage(private val act: ProfileActivity, private val id: String, priv
 	}
 
 	/** Someone I blocked: nothing but the way to unblock. */
-	private fun showBlocked() {
+	fun showBlocked() {
 		photos.clear(); pager.adapter = null; dots.removeAllViews(); info.removeAllViews()
 		bottom.visibility = View.GONE
 		blocked = true; act.sync(this)

@@ -792,7 +792,8 @@
 
 	[self showSeed];
 	[self showActions];
-	[self load];
+	if (self.startBlocked) { self.seen = YES; [self showBlocked]; }   // no visit recorded; Unblock loads it
+	else [self load];
 	if (!self.isMe) {
 		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(paintTaps) name:FGSentTapsChangedNotification object:nil];
 	}
@@ -1367,6 +1368,8 @@
 }
 
 - (BOOL)shows:(FGProfileViewController *)vc { return self.made[@(self.index)] == vc; }
+
+- (nullable FGProfileViewController *)shownPage { return self.made[@(self.index)]; }
 
 // The title and the menu are those of the page shown.
 - (void)sync:(FGProfileViewController *)vc {

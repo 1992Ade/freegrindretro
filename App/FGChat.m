@@ -441,12 +441,32 @@ static __weak FGChatViewController *FGOpenChat;
 	item(L(@"Block"), UIAlertActionStyleDestructive, ^{
 		[FGActions block:self.profileId name:self.name from:self done:^{
 			[[NSNotificationCenter defaultCenter] postNotificationName:FGInboxChangedNotification object:nil];
-			[self.navigationController popToRootViewControllerAnimated:YES];
+			[self backToBlockedProfile];
 		}];
 	});
 	item(L(@"Report"), UIAlertActionStyleDestructive, ^{ [FGActions report:self.profileId name:self.name from:self inChat:YES]; });
 	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
 	[FGActions present:a from:self];
+}
+
+// Just blocked: back to their profile, now the Blocked page with Unblock, so it can be
+// undone at once. The one below if it is open, otherwise in the place of the chat.
+- (void)backToBlockedProfile {
+	UINavigationController *nav = self.navigationController;
+	for (UIViewController *vc in nav.viewControllers.reverseObjectEnumerator) {
+		FGProfileViewController *page = [vc isKindOfClass:[FGProfileViewController class]] ? (FGProfileViewController *)vc
+			: [vc isKindOfClass:[FGProfilePager class]] ? [(FGProfilePager *)vc shownPage] : nil;
+		if (!page || ![page.profileId isEqualToString:self.profileId]) continue;
+		[nav popToViewController:vc animated:YES];
+		[page showBlocked];
+		return;
+	}
+	FGProfileViewController *profile = [[FGProfileViewController alloc] initWithProfileId:self.profileId];
+	profile.startBlocked = YES;
+	NSMutableArray *stack = [nav.viewControllers mutableCopy];
+	[stack removeObject:self];
+	[stack addObject:profile];
+	[nav setViewControllers:stack animated:YES];
 }
 
 - (void)favoriteChanged:(NSNotification *)note {
@@ -1279,6 +1299,30 @@ static __weak FGChatViewController *FGOpenChat;
 	}];
 }
 
+// An ordinary chat photo, straight into Photos (as Android's menu does; same steps as FGPhotoViewer's save).
+- (void)savePhoto:(NSDictionary *)m {
+	NSString *url = [FGUtil str:[FGUtil value:m path:@"body.url"]];
+	[[FGImageLoader shared] loadData:url completion:^(NSData *data) {
+		dispatch_async(dispatch_get_main_queue(), ^{
+			if (!data) { [FGUtil alert:self title:L(@"Could not load the photo") message:nil]; return; }
+			[PHPhotoLibrary requestAuthorization:^(PHAuthorizationStatus status) {
+				if (status != PHAuthorizationStatusAuthorized) {
+					dispatch_async(dispatch_get_main_queue(), ^{ [FGUtil alert:self title:L(@"No access to Photos") message:L(@"Allow it in Settings → Privacy → Photos.")]; });
+					return;
+				}
+				[[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
+					PHAssetCreationRequest *req = [PHAssetCreationRequest creationRequestForAsset];
+					[req addResourceWithType:PHAssetResourceTypePhoto data:data options:nil];
+				} completionHandler:^(BOOL success, NSError *error) {
+					dispatch_async(dispatch_get_main_queue(), ^{
+						[FGUtil alert:self title:success ? L(@"Saved to Photos") : L(@"Not saved") message:error.localizedDescription];
+					});
+				}];
+			}];
+		});
+	}];
+}
+
 // Long press on a voice message: a file, to keep in Files or send elsewhere.
 - (void)saveVoice:(NSDictionary *)m {
 	[self voiceOf:m done:^(NSData *data) {
@@ -1534,6 +1578,9 @@ static __weak FGChatViewController *FGOpenChat;
 		if (!mine && !self.translations[mid]) {
 			[a addAction:[UIAlertAction actionWithTitle:L(@"Translate") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self translate:mid]; }]];
 		}
+	}
+	if ([[FGUtil str:m[@"type"]] isEqualToString:@"Image"] && [FGUtil str:[FGUtil value:m path:@"body.url"]].length && !FGFlag(m[@"unsent"])) {
+		[a addAction:[UIAlertAction actionWithTitle:L(@"Save the photo") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self savePhoto:m]; }]];
 	}
 	if ([[FGUtil str:m[@"type"]] isEqualToString:@"Audio"] && !FGFlag(m[@"unsent"])) {
 		[a addAction:[UIAlertAction actionWithTitle:L(@"Save the voice message") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self saveVoice:m]; }]];

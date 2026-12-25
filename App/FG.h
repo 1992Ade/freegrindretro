@@ -497,11 +497,15 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 
 @interface FGProfileViewController : UIViewController
 - (instancetype)initWithProfileId:(NSString *)profileId;
+@property (nonatomic, copy, readonly) NSString *profileId;
+@property (nonatomic) BOOL startBlocked;   // just blocked from the chat: the Blocked page, with Unblock
+- (void)showBlocked;
 @end
 
 // The profiles of the grid, swiped from one to the next.
 @interface FGProfilePager : UIViewController
 + (UIViewController *)openerFor:(NSString *)profileId among:(NSArray<NSDictionary *> *)people;
+- (nullable FGProfileViewController *)shownPage;
 @end
 
 // Messages tab: conversations and albums shared with me.

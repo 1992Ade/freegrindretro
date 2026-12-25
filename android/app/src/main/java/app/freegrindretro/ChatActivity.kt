@@ -175,9 +175,19 @@ class ChatActivity : Screen() {
 
 	private fun busy(what: String?) { busy = what; paintHead() }
 
+	/** Just blocked: back to their profile, now the Blocked page with Unblock, so it can be undone
+	 *  at once (iPhone too). The one below if it is open, otherwise in the place of the chat. */
+	private fun backToBlockedProfile() {
+		val below = Screens.backTo { it is ProfileActivity && it.shownProfile() == profile } as? ProfileActivity
+		if (below != null) { below.blockedNow(); return }
+		ProfileActivity.order = emptyList()   // that profile alone, no neighbours
+		startActivity(Intent(this, ProfileActivity::class.java).putExtra("id", profile).putExtra("blocked", true))
+		finish()
+	}
+
 	private fun menu() {
 		dialog().setItems(arrayOf(L("Hide from my grid"), L("Block"), L("Report"))) { _, i ->
-			when (i) { 0 -> Actions.hide(this, profile, name); 1 -> Actions.block(this, profile, name) { Screens.home(this) }; else -> Actions.report(this, profile, name, true) }
+			when (i) { 0 -> Actions.hide(this, profile, name); 1 -> Actions.block(this, profile, name) { backToBlockedProfile() }; else -> Actions.report(this, profile, name, true) }
 		}.show()
 	}
 
@@ -302,15 +312,16 @@ class ChatActivity : Screen() {
 	}
 
 	private fun loadOlder(done: (() -> Unit)? = null) {
-		if (loadingOlder || noMore || pageKey.isEmpty()) return
+		if (loadingOlder && done != null) { Net.main.postDelayed(done, 400); return }   // already on its way: look again shortly
+		if (loadingOlder || noMore || pageKey.isEmpty()) { done?.invoke(); return }
 		loadingOlder = true
 		Net.req("GET", "/v5/chat/conversation/$conversation/message?profile=true&pageKey=" + Uri.encode(pageKey)) { r ->
 			loadingOlder = false
 			val older = r.json.objects("messages")
 			val before = messages.size
-			if (r.error != null) return@req   // tried again at the next scroll
+			if (r.error != null) { done?.invoke(); return@req }   // tried again at the next scroll
 			ingest(older)
-			if (older.isEmpty() || messages.size == before) { noMore = true; return@req }
+			if (older.isEmpty() || messages.size == before) { noMore = true; done?.invoke(); return@req }
 			pageKey = oldestKey()
 			// The rows added above do not move those on screen.
 			val lm = list.layoutManager as LinearLayoutManager
@@ -420,22 +431,43 @@ class ChatActivity : Screen() {
 			"body" to body,
 			"ref" to ref,
 		))
-		if (quoted != null) {
-			outbound["replyToMessageId"] = quoted.str("messageId")
+		if (quoted != null) outbound["replyToMessageId"] = quoted.str("messageId")
+		// As on the iPhone: over the real-time connection while it is up (the only way that
+		// takes a quote), otherwise as a normal request.
+		if (Events.connected) {
+			outbounds[ref] = outbound
 			Net.bg {
 				val ok = try { Core.wsSend("chat.v1.message.send", ref, Json.write(outbound)) } catch (e: Throwable) { false }
 				Net.ui {
-					if (!ok) failed(ref, L("Answering a message needs the real-time connection. Try again in a moment."))
-					// No answer after 15 seconds: look at the conversation before calling it lost.
-					else Net.main.postDelayed({ if (row(ref) >= 0) Net.req("GET", "/v5/chat/conversation/$conversation/message?profile=true") { r -> if (r.error == null) ingest(r.json.objects("messages")); failed(ref, null); list.adapter?.notifyDataSetChanged() } }, 15_000)
+					when {
+						ok -> Net.main.postDelayed({ checkSent(ref) }, 15_000)
+						quoted != null -> failed(ref, L("Answering a message needs the real-time connection. Try again in a moment."))
+						else -> { outbounds.remove(ref); post(ref, type, outbound) }
+					}
 				}
 			}
 			return
 		}
-		Net.req("POST", "/v4/chat/message/send", outbound) { r ->
-			// 402 on a view-once: Grindr limits them on free accounts since Sep 2026.
-			// Offer the Honduras bypass for this send only (mirrors iOS).
-			if (r.status == 402 && type == "ExpiringImage") offerHondurasForViewOnce(ref, outbound) else sent(ref, r)
+		if (quoted != null) { failed(ref, L("Answering a message needs the real-time connection. Try again in a moment.")); return }
+		post(ref, type, outbound)
+	}
+
+	/** What went over the real-time connection, until it is answered (402 on a view-once is offered again). */
+	private val outbounds = HashMap<String, HashMap<String, Any>>()
+
+	private fun post(ref: String, type: String, outbound: HashMap<String, Any>) = Net.req("POST", "/v4/chat/message/send", outbound) { r ->
+		// 402 on a view-once: Grindr limits them on free accounts since Sep 2026.
+		// Offer the Honduras bypass for this send only (mirrors iOS).
+		if (r.status == 402 && type == "ExpiringImage") offerHondurasForViewOnce(ref, outbound) else sent(ref, r)
+	}
+
+	/** No answer after 15 seconds: look at the conversation before calling it lost. */
+	private fun checkSent(ref: String) {
+		if (isFinishing || row(ref) < 0) return
+		Net.req("GET", "/v5/chat/conversation/$conversation/message?profile=true") { r ->
+			if (r.error == null) ingest(r.json.objects("messages"))
+			failed(ref, null)
+			list.adapter?.notifyDataSetChanged()
 		}
 	}
 
@@ -456,7 +488,12 @@ class ChatActivity : Screen() {
 		val ref = answer.str("ref")
 		val i = row(ref)
 		val status = answer.num("status").toInt()
-		if (status >= 400) { failed(ref, answer.str("payload.message").ifEmpty { "HTTP $status" }); return }
+		val out = outbounds.remove(ref)
+		if (status >= 400) {
+			// 402 on a view-once: the Honduras bypass is offered, as for a normal request (iOS too).
+			if (status == 402 && i >= 0 && out?.get("type") == "ExpiringImage") { offerHondurasForViewOnce(ref, out); return }
+			failed(ref, answer.str("payload.message").ifEmpty { "HTTP $status" }); return
+		}
 		val stored = answer.optJSONObject("payload") ?: return
 		if (stored.str("conversationId") != conversation) return
 		if (i >= 0) messages.removeAt(i)
@@ -903,10 +940,28 @@ class ChatActivity : Screen() {
 	/** The ordinary photos sent by the same person, swiped from one to the next; saving allowed. */
 	private fun openPhoto(m: JSONObject) {
 		val sender = m.str("senderId")
-		val photos = messages.filter { state(it) == null && !unsent(it) && it.str("type") == "Image" && it.str("senderId") == sender && it.str("body.url").isNotEmpty() }
+		val photos = photosFrom(sender)
 		if (photos.isEmpty()) return
+		// Swiped back past the first: older photos, fetched from further up the conversation.
+		var first = photos.first().str("messageId")
+		PhotoViewerActivity.older = { found ->
+			photosBefore(first, sender, 8) { more ->
+				if (more.isNotEmpty()) first = more.first().str("messageId")
+				found(more.map { it.str("body.url") })
+			}
+		}
 		startActivity(Intent(this, PhotoViewerActivity::class.java).putStringArrayListExtra("urls", ArrayList(photos.map { it.str("body.url") }))
 			.putExtra("index", photos.indexOf(m).coerceAtLeast(0)).putExtra("save", true))
+	}
+
+	/** Ordinary photos of the conversation sent by the same person, oldest first (view-once apart). */
+	private fun photosFrom(sender: String) = messages.filter { state(it) == null && !unsent(it) && it.str("type") == "Image" && it.str("senderId") == sender && it.str("body.url").isNotEmpty() }
+
+	/** Goes back through the conversation until it meets older photos (FGChatViewController photosBefore). */
+	private fun photosBefore(messageId: String, sender: String, tries: Int, found: (List<JSONObject>) -> Unit) {
+		val more = photosFrom(sender).takeWhile { it.str("messageId") != messageId }
+		if (more.isNotEmpty() || tries <= 0 || noMore || pageKey.isEmpty() || isFinishing) { found(more); return }
+		loadOlder { photosBefore(messageId, sender, tries - 1, found) }
 	}
 
 	// The address is asked once, at the first opening; the picture (kept by Img) can then be

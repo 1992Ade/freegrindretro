@@ -109,8 +109,17 @@ object Media {
 
 /** Full-screen photos, swiped one to the next (FGPhotoViewer). "save" allows the download button. */
 class PhotoViewerActivity : Activity() {
+	companion object {
+		/** Set by a conversation just before opening: finds the photos sent before the first one shown. */
+		var older: (((List<String>) -> Unit) -> Unit)? = null
+	}
+	private var findOlder: (((List<String>) -> Unit) -> Unit)? = null
+
+	override fun onDestroy() { if (older === findOlder) older = null; super.onDestroy() }
+
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
+		findOlder = older
 		val urls = intent.getStringArrayListExtra("urls") ?: arrayListOf()
 		val canSave = intent.getBooleanExtra("save", false)
 		// A view-once photo: no screenshot, nothing saved.
@@ -151,8 +160,26 @@ class PhotoViewerActivity : Activity() {
 			}
 		}
 		fun page(): Int = (pager.layoutManager as LinearLayoutManager).findFirstCompletelyVisibleItemPosition().let { if (it < 0) (pager.layoutManager as LinearLayoutManager).findFirstVisibleItemPosition() else it }
+		var asking = false
 		pager.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-			override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) { counter.text = "${page() + 1} / ${urls.size}" }
+			override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+				counter.text = "${page() + 1} / ${urls.size}"
+				// At the first photo: the older ones of the conversation are put before it, as on the iPhone.
+				val ask = findOlder
+				if (ask == null || asking || page() != 0) return
+				asking = true
+				ask { more ->
+					if (isFinishing) return@ask
+					if (more.isEmpty()) { findOlder = null; return@ask }   // nothing further back
+					val at = page()
+					urls.addAll(0, more)
+					rv.adapter?.notifyItemRangeInserted(0, more.size)
+					(rv.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(at + more.size, 0)
+					counter.text = "${at + more.size + 1} / ${urls.size}"
+					counter.visibility = View.VISIBLE
+					asking = false
+				}
+			}
 		})
 		save.setOnClickListener {
 			val url = urls.getOrNull(page()) ?: return@setOnClickListener

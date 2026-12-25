@@ -6,6 +6,9 @@ import org.json.JSONObject
 object Events : Core.Listener {
 	private val listeners = ArrayList<(String, JSONObject) -> Unit>()
 	private var started = false
+	/** The real-time connection is up ("fg.ws_state" from the core, like FGCore.wsConnected). */
+	@Volatile var connected = false
+		private set
 
 	fun start() {
 		if (started) return
@@ -18,6 +21,7 @@ object Events : Core.Listener {
 
 	override fun onEvent(type: String, json: String) {
 		val payload = Json.parse(json) as? JSONObject ?: JSONObject()
+		if (type == "fg.ws_state") connected = payload.optBoolean("connected")
 		Net.ui { for (l in listeners.toList()) l(type, payload) }
 	}
 

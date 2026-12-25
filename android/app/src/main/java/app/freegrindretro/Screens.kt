@@ -2,12 +2,11 @@ package app.freegrindretro
 
 import android.app.Activity
 import android.app.Application
-import android.content.Intent
 import android.os.Bundle
 import java.lang.ref.WeakReference
 
 /** The screens open, oldest first: going back to one further down, or to the start,
- *  as the iPhone's navigation does (popToViewController, popToRootViewController). */
+ *  as the iPhone's navigation does (popToViewController). */
 object Screens : Application.ActivityLifecycleCallbacks {
 	private val stack = ArrayList<WeakReference<Activity>>()
 
@@ -15,21 +14,13 @@ object Screens : Application.ActivityLifecycleCallbacks {
 
 	private fun live() = stack.mapNotNull { it.get() }.filter { !it.isFinishing }
 
-	/** Closes what lies above the newest screen that matches; false when none is open. */
-	fun backTo(match: (Activity) -> Boolean): Boolean {
+	/** Closes what lies above the newest screen that matches and returns it; null when none is open. */
+	fun backTo(match: (Activity) -> Boolean): Activity? {
 		val all = live()
 		val i = all.indexOfLast(match)
-		if (i < 0) return false
+		if (i < 0) return null
 		all.drop(i + 1).asReversed().forEach { it.finish() }
-		return true
-	}
-
-	/** Back to the tabs (they refresh when shown again). */
-	fun home(from: Activity) {
-		val all = live()
-		val root = all.firstOrNull { it is HomeActivity }
-		if (root == null) from.startActivity(Intent(from, HomeActivity::class.java))
-		all.filter { it !== root }.asReversed().forEach { it.finish() }
+		return all[i]
 	}
 
 	override fun onActivityCreated(a: Activity, b: Bundle?) { stack.add(WeakReference(a)) }
