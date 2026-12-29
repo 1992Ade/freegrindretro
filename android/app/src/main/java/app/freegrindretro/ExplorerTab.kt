@@ -80,6 +80,35 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 			}
 		})
 		paint()
+		restore()
+	}
+
+	private val saved get() = java.io.File(act.filesDir, "explorer.json")
+
+	/** The list, the next page and the place in it, kept for when Android closes the app in the background. */
+	fun save() {
+		val lm = grid.layoutManager as? GridLayoutManager ?: return
+		if (profiles.isEmpty() || loading) return
+		val first = maxOf(0, lm.findFirstVisibleItemPosition())
+		val state = JSONObject().put("at", System.currentTimeMillis()).put("filters", shownFilters).put("place", shownPlace ?: "")
+			.put("nextPage", nextPage).put("first", first).put("top", lm.findViewByPosition(first)?.top ?: 0)
+			.put("profiles", JSONArray(profiles)).toString()
+		Net.bg { saved.writeText(state) }
+	}
+
+	/** Back where it was if the same filters and place, and less than 2 hours ago. */
+	private fun restore() {
+		val s = try { JSONObject(saved.readText()) } catch (e: Exception) { return }
+		if (System.currentTimeMillis() - s.optLong("at") > 2 * 3600_000L) return
+		if (s.optString("filters") != Filters.cascadeQuery() || s.optString("place") != (Geo.manual() ?: "")) return
+		val list = s.optJSONArray("profiles") ?: return
+		for (i in 0 until list.length()) list.optJSONObject(i)?.let { profiles.add(it) }
+		if (profiles.isEmpty()) return
+		shownFilters = s.optString("filters")
+		nextPage = s.optInt("nextPage")
+		setColumns()
+		grid.adapter?.notifyDataSetChanged()
+		(grid.layoutManager as GridLayoutManager).scrollToPositionWithOffset(s.optInt("first"), s.optInt("top"))
 	}
 
 	private fun setColumns() {

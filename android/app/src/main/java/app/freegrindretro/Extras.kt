@@ -1,8 +1,10 @@
 package app.freegrindretro
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.widget.LinearLayout
@@ -10,6 +12,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 /** Saved phrases, kept on the phone, as many as you like (FGPhrases). */
 object Phrases {
@@ -222,20 +225,26 @@ object Maps {
 		Triple("google", "Google Maps", "com.google.android.apps.maps"),
 		Triple("waze", "Waze", "com.waze"),
 		Triple("osmand", "OsmAnd", "net.osmand"),
+		Triple("osmandplus", "OsmAnd+", "net.osmand.plus"),
 		Triple("organic", "Organic Maps", "app.organicmaps"),
 		Triple("here", "HERE WeGo", "com.here.app.maps"),
-		Triple("citymapper", "Citymapper", "com.citymapper.app.release"))
+		Triple("citymapper", "Citymapper", "com.citymapper.app.release"),
+		Triple("mapsme", "MAPS.ME", "com.mapswithme.maps.pro"),
+		Triple("magicearth", "Magic Earth", "com.generalmagic.magicearth"))
 
 	private fun installed(act: Activity) = apps.filter { (_, _, pkg) -> try { act.packageManager.getPackageInfo(pkg, 0); true } catch (e: Exception) { false } }
 
+	/** The maps apps installed first; the website last, as a backup. */
 	fun choices(act: Activity): List<Pair<String, String>> =
-		installed(act).map { it.first to it.second } + listOf("web" to L("Google Maps (website)"), "ask" to L("Ask each time"), "app" to L("In the app"))
+		installed(act).map { it.first to it.second } + listOf("ask" to L("Ask each time"), "app" to L("In the app"), "web" to L("Google Maps (website)"))
 
 	/** The app chosen in Me, if still installed; else Google Maps, else the app's own map (as on the iPhone). */
 	fun choice(act: Activity): String {
 		val here = choices(act).map { it.first }
 		val saved = Prefs.p.getString("fg.maps", null)
-		return if (saved != null && saved in here) saved else if ("google" in here) "google" else "app"
+		// Not chosen yet: Google Maps, else the first maps app installed, else the app's own map.
+		val apps = installed(act).map { it.first }
+		return if (saved != null && saved in here) saved else if ("google" in apps) "google" else apps.firstOrNull() ?: "app"
 	}
 
 	fun name(act: Activity): String {
@@ -257,26 +266,148 @@ object Maps {
 	}
 }
 
-/** Me › Check for updates: the latest release on GitHub, offered when different from this one. */
+/** New versions on GitHub: checked by hand in Me, and by itself at most once a day (at opening and
+ *  with the periodic notifications) unless turned off in Me. A notification says so; the .apk of this
+ *  phone's kind is then downloaded and handed to Android's installer, which keeps the data. */
 object Updates {
+	private const val API = "https://api.github.com/repos/1992Ade/freegrindretro/releases/latest"
+	private const val PAGE = "https://github.com/1992Ade/freegrindretro/releases/latest"
+	private const val CHANNEL = "updates"
+	private const val NOTIFICATION = 7_000_001
+
+	class Release(val version: String, val apk: String?, val apkName: String)
+
+	/** Background thread. */
+	private fun fetch(): Release? {
+		val text = try {
+			val c = java.net.URL(API).openConnection() as java.net.HttpURLConnection
+			c.connectTimeout = 10000; c.readTimeout = 10000
+			c.setRequestProperty("Accept", "application/vnd.github+json")
+			c.inputStream.bufferedReader().readText()
+		} catch (e: Exception) { return null }
+		val j = Json.parse(text) as? JSONObject ?: return null
+		val version = j.optString("tag_name").removePrefix("v")
+		if (version.isEmpty()) return null
+		// This phone's kind first (arm64, armeabi-v7a…), the universal one otherwise; never the FCM companion.
+		val apks = j.objects("assets").filter { it.optString("name").contains("-android-") && it.optString("name").endsWith(".apk") }
+		val abis = (if (Build.VERSION.SDK_INT >= 21) Build.SUPPORTED_ABIS.toList() else emptyList()) + "universal"
+		val pick = abis.firstNotNullOfOrNull { abi -> apks.firstOrNull { it.optString("name").endsWith("-android-$abi.apk") } }
+		return Release(version, pick?.optString("browser_download_url"), pick?.optString("name").orEmpty())
+	}
+
+	/** "1.10.0" is newer than "1.9.2". */
+	fun newer(a: String, b: String): Boolean {
+		val x = a.split('.', '-').map { it.toIntOrNull() ?: 0 }
+		val y = b.split('.', '-').map { it.toIntOrNull() ?: 0 }
+		for (i in 0 until maxOf(x.size, y.size)) {
+			val d = (x.getOrNull(i) ?: 0) - (y.getOrNull(i) ?: 0)
+			if (d != 0) return d > 0
+		}
+		return false
+	}
+
+	private fun mine(ctx: Context) = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName.orEmpty() } catch (e: Exception) { "" }
+
+	/** Me › Check for updates. */
 	fun check(act: Activity) {
 		act.toast(L("Checking…"))
 		Net.bg {
-			val text = try {
-				val c = java.net.URL("https://api.github.com/repos/1992Ade/freegrindretro/releases/latest").openConnection() as java.net.HttpURLConnection
-				c.connectTimeout = 10000; c.readTimeout = 10000
-				c.inputStream.bufferedReader().readText()
-			} catch (e: Exception) { "" }
-			val tag = (Json.parse(text) as? JSONObject)?.optString("tag_name").orEmpty().removePrefix("v")
-			val mine = try { act.packageManager.getPackageInfo(act.packageName, 0).versionName } catch (e: Exception) { "" }
+			val r = fetch()
 			Net.ui {
-				if (tag.isEmpty()) act.toast(L("Could not check for updates"))
-				else if (tag == mine) act.toast(L("You have the latest version."))
-				else act.dialog().setTitle(Lf("Version %@ is available", tag)).setMessage(L("Download the .apk for your phone from the release page (universal if unsure)."))
-					.setNegativeButton(L("Later"), null)
-					.setPositiveButton(L("Open")) { _, _ -> act.browse("https://github.com/1992Ade/freegrindretro/releases/latest") }
-					.show()
+				when {
+					r == null -> act.toast(L("Could not check for updates"))
+					!newer(r.version, mine(act)) -> act.toast(L("You have the latest version."))
+					else -> offer(act, r)
+				}
 			}
 		}
+	}
+
+	private fun offer(act: Activity, r: Release) {
+		val d = act.dialog().setTitle(Lf("Version %@ is available", r.version)).setNegativeButton(L("Later"), null)
+		if (r.apk == null) d.setMessage(L("Download the .apk for your phone from the release page (universal if unsure)."))
+			.setPositiveButton(L("Open")) { _, _ -> act.browse(PAGE) }
+		else d.setMessage(L("The .apk for this phone is downloaded, then Android asks you to install it. Your data stays."))
+			.setPositiveButton(L("Download")) { _, _ -> download(act, r) }
+			.setNeutralButton(L("Release page")) { _, _ -> act.browse(PAGE) }
+		d.show()
+	}
+
+	private fun download(act: Activity, r: Release) {
+		val url = r.apk ?: return
+		act.toast(L("Downloading…"))
+		Net.bg {
+			val dir = File(act.cacheDir, "updates").apply { deleteRecursively(); mkdirs() }
+			val file = File(dir, r.apkName.ifEmpty { "FreeGrindRetro.apk" })
+			val ok = try {
+				var c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+				c.connectTimeout = 15000; c.readTimeout = 60000; c.instanceFollowRedirects = true
+				// GitHub sends the file from another host: the redirect is followed by hand when Java does not.
+				var hops = 0
+				while (c.responseCode in 300..399 && hops++ < 5) {
+					val next = c.getHeaderField("Location") ?: break
+					c = java.net.URL(next).openConnection() as java.net.HttpURLConnection
+					c.connectTimeout = 15000; c.readTimeout = 60000
+				}
+				c.inputStream.use { input -> file.outputStream().use { input.copyTo(it) } }
+				file.length() > 0
+			} catch (e: Exception) { false }
+			Net.ui {
+				if (!ok) { act.alert(L("Could not download the update"), null); return@ui }
+				install(act, file)
+			}
+		}
+	}
+
+	private fun install(act: Activity, file: File) {
+		// Android 8+: the person first allows this app to install apps (once), then installs.
+		if (Build.VERSION.SDK_INT >= 26 && !act.packageManager.canRequestPackageInstalls()) {
+			act.dialog().setTitle(L("Allow installing the update"))
+				.setMessage(L("Android asks once to allow Free Grind Retro to install apps. Allow it, come back, then tap Download again."))
+				.setNegativeButton(L("Cancel"), null)
+				.setPositiveButton(L("Settings")) { _, _ ->
+					try { act.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + act.packageName))) } catch (e: Exception) {}
+				}.show()
+			return
+		}
+		val uri = if (Build.VERSION.SDK_INT >= 24) androidx.core.content.FileProvider.getUriForFile(act, "app.freegrindretro.files", file) else Uri.fromFile(file)
+		val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+			.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+		try { act.startActivity(intent) } catch (e: Exception) { act.browse(PAGE) }
+	}
+
+	/** By itself, at most once a day: a notification for a version not announced yet. Background thread. */
+	fun auto(ctx: Context) {
+		if (Prefs.p.getBoolean("fg.updates.off", false)) return
+		val now = System.currentTimeMillis()
+		if (now - Prefs.p.getLong("fg.updates.checked", 0L) < 20 * 3600_000L) return
+		Prefs.p.edit().putLong("fg.updates.checked", now).apply()
+		val r = fetch() ?: return
+		if (!newer(r.version, mine(ctx)) || Prefs.p.getString("fg.updates.told", null) == r.version) return
+		Prefs.p.edit().putString("fg.updates.told", r.version).apply()
+		notify(ctx, r.version)
+	}
+
+	private fun notify(ctx: Context, version: String) {
+		val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+		if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL) == null)
+			nm.createNotificationChannel(android.app.NotificationChannel(CHANNEL, L("Updates"), android.app.NotificationManager.IMPORTANCE_DEFAULT))
+		val open = Intent(ctx, HomeActivity::class.java).putExtra("fg.update", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+		val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) android.app.PendingIntent.FLAG_IMMUTABLE else 0)
+		@Suppress("DEPRECATION")
+		val b = if (Build.VERSION.SDK_INT >= 26) android.app.Notification.Builder(ctx, CHANNEL) else android.app.Notification.Builder(ctx)
+		b.setSmallIcon(Notify.smallIcon(ctx)).setColor(T.accent)
+			.setContentTitle(Lf("Free Grind Retro %@ is available", version))
+			.setContentText(L("Tap to download and install it."))
+			.setAutoCancel(true)
+			.setContentIntent(android.app.PendingIntent.getActivity(ctx, NOTIFICATION, open, flags))
+		try { nm.notify(NOTIFICATION, b.build()) } catch (e: SecurityException) {}
+	}
+
+	/** Opened from the notification: the same offer as the button in Me. */
+	fun opened(act: Activity, intent: Intent?) {
+		if (intent?.getBooleanExtra("fg.update", false) != true) return
+		intent.removeExtra("fg.update")
+		check(act)
 	}
 }

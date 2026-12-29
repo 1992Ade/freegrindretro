@@ -356,7 +356,6 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 + (void)genders:(FGJSONBlock)completion;
 + (void)messages:(NSString *)conversationId pageKey:(nullable NSString *)pageKey completion:(FGJSONBlock)completion;
 + (void)markRead:(NSString *)conversationId messageId:(nullable NSString *)messageId;
-+ (void)typing:(NSString *)conversationId status:(NSString *)status;   // Typing, Cleared, Sent
 + (void)translate:(NSString *)conversationId messageId:(NSString *)messageId to:(NSString *)language completion:(FGJSONBlock)completion;
 + (void)sendMessage:(NSDictionary *)message to:(NSString *)profileId completion:(FGJSONBlock)completion;
 + (void)deleteConversation:(NSString *)conversationId completion:(FGJSONBlock)completion;
@@ -375,6 +374,10 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 + (void)deleteSavedPhrase:(NSString *)phraseId;
 + (void)views:(FGJSONBlock)completion;
 + (void)favorite:(NSString *)profileId on:(BOOL)on completion:(FGJSONBlock)completion;
+// Distant profiles (free accounts): unlocked through a filtered grid, then tried again.
++ (BOOL)refusedForDistance:(nullable id)json status:(NSInteger)status;
++ (NSString *)outOfReachMessage;
++ (void)unlockProfile:(NSString *)profileId done:(void (^)(BOOL unlocked))done;
 + (void)block:(NSString *)profileId on:(BOOL)on completion:(FGJSONBlock)completion;
 + (void)blocks:(FGJSONBlock)completion;
 // {notes, phoneNumber} of a favorite, kept by Grindr; nil when there is none.
@@ -570,6 +573,9 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 // Someone else's album: shortcuts to the conversation and the profile.
 @property (nonatomic, copy, nullable) NSString *ownerId;
 @property (nonatomic, copy, nullable) NSString *ownerName;
+// An ephemeral album (ExpiringAlbum, or a share with an end): said on screen, kept on the iPhone until then.
+@property (nonatomic) BOOL ephemeral;
+@property (nonatomic) double expires;   // ms since 1970, 0 unknown
 @end
 
 @interface FGBlockedViewController : UITableViewController
@@ -698,6 +704,13 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 - (instancetype)initWithLoader:(void (^)(void (^done)(NSURL *_Nullable file)))loader allowShare:(BOOL)allowShare;
 @end
 
+// New versions on GitHub (Me › Check for updates, and once a day by itself unless turned off).
+@interface FGUpdates : NSObject
++ (void)checkFrom:(UIViewController *)vc;              // by hand: says when up to date
++ (void)autoFrom:(UIViewController *)vc;               // at opening: offers a version once
++ (void)backgroundCheck:(void (^)(void))done;          // background fetch: a notification
+@end
+
 // Places: opened in the maps app chosen in Me, Google Maps first.
 @interface FGMaps : NSObject
 + (NSArray<NSArray<NSString *> *> *)choices;   // key, name
@@ -728,6 +741,8 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 - (instancetype)initWithURLs:(NSArray<NSString *> *)urls index:(NSInteger)index allowSave:(BOOL)allowSave;
 // Asked near the first photo: gives the older ones, to put before it (nil when there are none left).
 @property (nonatomic, copy, nullable) void (^older)(void (^found)(NSArray<NSString *> *_Nullable urls));
+// Same order as the URLs, empty for a photo: that page is a video, its picture then the player.
+@property (nonatomic, copy, nullable) NSArray<NSString *> *videos;
 @end
 
 NS_ASSUME_NONNULL_END

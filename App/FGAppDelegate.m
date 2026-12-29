@@ -208,6 +208,7 @@
 	[[FGNotifier shared] resetBadge];
 	[self countUnread];
 	[FGPhrases syncIfDue];   // phrases added or removed on another device
+	if ([FGCore shared].hasSession && self.window.rootViewController) [FGUpdates autoFrom:self.window.rootViewController];   // a new version: once a day
 	// Auto: iOS may have switched between light and dark meanwhile. Not over a
 	// call or a photo, which would close.
 	if ([[FGTheme mode] isEqualToString:@"auto"] && !self.window.rootViewController.presentedViewController && [FGTheme refresh]) [self themeChanged:NO];
@@ -235,7 +236,8 @@
 	[[FGCore shared] setActive:YES];
 	[[FGNotifier shared] backgroundFetch:^(UIBackgroundFetchResult result) {
 		if (application.applicationState == UIApplicationStateBackground && ![FGNotifier shared].realtime) [[FGCore shared] setActive:NO];
-		completionHandler(result);
+		// A new version, at most once a day (notified, as the messages are).
+		[FGUpdates backgroundCheck:^{ completionHandler(result); }];
 	}];
 }
 

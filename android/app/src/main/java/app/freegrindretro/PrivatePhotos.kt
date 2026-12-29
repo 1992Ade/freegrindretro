@@ -38,7 +38,7 @@ class PrivatePhotosActivity : Screen() {
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		val bar = bar(if (picking) L("Send a photo") else L("Private photos"))
-		if (picking) nav?.middle = Segment(this, listOf(L("Photo"), L("View once"))) { viewOnce = it == 1 }
+		if (picking) nav?.middle = roomy(Segment(this, listOf(L("Photo"), L("View once"))) { viewOnce = it == 1 })
 		sendButton = barText(bar, "", true) {
 			if (picked.isNotEmpty()) { onResult?.invoke(picked.toList(), viewOnce, false); onResult = null; finish() }
 		}

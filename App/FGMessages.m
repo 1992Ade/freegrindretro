@@ -310,6 +310,7 @@
 @property (nonatomic) NSInteger untickedByArrival;                           // ticked, then a message came: unticked
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *tickedAt;   // conversationId → lastActivityTimestamp when ticked
 @property (nonatomic, strong) UIButton *banner;
+@property (nonatomic, copy, nullable) NSString *dismissedBanner;   // swiped away: back only with something new
 @property (nonatomic, copy) NSString *filtersShown;   // the filters the rows were chosen with
 @property (nonatomic, strong) NSMutableSet<NSString *> *justMoved;   // went up in this update: never the anchor
 @end
@@ -362,6 +363,10 @@
 	self.banner.layer.zPosition = 10;
 	self.banner.hidden = YES;
 	[self.banner addTarget:self action:@selector(applyPending) forControlEvents:UIControlEventTouchUpInside];
+	// Swiped up, it goes away like a notification.
+	UISwipeGestureRecognizer *away = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(swipeBannerAway)];
+	away.direction = UISwipeGestureRecognizerDirectionUp;
+	[self.banner addGestureRecognizer:away];
 	[self.tableView addSubview:self.banner];
 }
 
@@ -376,6 +381,9 @@
 // What moved or came in is counted on the banner; a tap (or pulling down) puts it in order.
 
 - (BOOL)oldestFirst { return FGFlag([FGInboxViewController filters][@"oldestFirst"]); }
+- (BOOL)byDistance { return FGFlag([FGInboxViewController filters][@"byDistance"]); }
+// A sort of its own (oldest or nearest first): always sorted again as a whole, never frozen in place.
+- (BOOL)sortedOwn { return self.oldestFirst || self.byDistance; }
 
 - (BOOL)anyFilter {
 	NSDictionary *f = [FGInboxViewController filters];
@@ -387,7 +395,7 @@
 // them or my answer) goes up in the same filtered list, and none leaves it (see refilter).
 - (BOOL)frozen {
 	UITableView *t = self.tableView;
-	return t.isEditing || self.selecting || self.oldestFirst || (!self.anyFilter && t.contentOffset.y > -t.adjustedContentInset.top + 1);
+	return t.isEditing || self.selecting || (!self.sortedOwn && !self.anyFilter && t.contentOffset.y > -t.adjustedContentInset.top + 1);
 }
 
 - (void)placeBanner {
@@ -409,7 +417,18 @@
 	NSString *text = [@"↑ " stringByAppendingString:[parts componentsJoinedByString:@" · "]];
 	if (!self.selecting && (self.pendingMoved.count || self.pendingNew.count)) text = [text stringByAppendingFormat:@" — %@", L(@"Refresh")];
 	[self.banner setTitle:text forState:UIControlStateNormal];
+	if ([text isEqualToString:self.dismissedBanner]) { self.banner.hidden = YES; return; }
+	self.banner.alpha = 1;
 	[self placeBanner];
+}
+
+- (void)swipeBannerAway {
+	self.dismissedBanner = [self.banner titleForState:UIControlStateNormal];
+	CGRect f = self.banner.frame;
+	[UIView animateWithDuration:0.15 animations:^{
+		self.banner.frame = CGRectOffset(f, 0, -f.size.height * 2);
+		self.banner.alpha = 0;
+	} completion:^(BOOL done) { self.banner.hidden = YES; self.banner.alpha = 1; self.banner.frame = f; }];
 }
 
 // Banner or pull down: what waited goes in, in order, and the list goes back to the top.
@@ -488,14 +507,14 @@
 }
 
 // In the order of the chips: the quick ones, then Position, then all the filters at the far right.
-- (NSArray *)toggles { return @[@"unreadOnly", @"favoritesOnly", @"onlineNowOnly", @"rightNowOnly", @"readByThem", @"sexualPositions", @"oldestFirst", @""]; }
+- (NSArray *)toggles { return @[@"unreadOnly", @"favoritesOnly", @"onlineNowOnly", @"rightNowOnly", @"readByThem", @"sexualPositions", @"oldestFirst", @"byDistance", @""]; }
 
 // The filters behind the first button, apart from the icons next to it.
 + (NSInteger)others {
 	NSInteger n = 0;
 	NSDictionary *f = [self filters];
 	for (NSString *k in f) {
-		if ([@[@"unreadOnly", @"favoritesOnly", @"onlineNowOnly", @"rightNowOnly", @"readByThem", @"positions", @"sexualPositions", @"oldestFirst"] containsObject:k]) continue;
+		if ([@[@"unreadOnly", @"favoritesOnly", @"onlineNowOnly", @"rightNowOnly", @"readByThem", @"positions", @"sexualPositions", @"oldestFirst", @"byDistance"] containsObject:k]) continue;
 		if ([f[k] isKindOfClass:[NSArray class]] ? [f[k] count] > 0 : FGDbl(f[k]) > 0) n++;
 	}
 	return n;
@@ -518,6 +537,8 @@
 		@{@"icon": [FGIcons named:@"roles" color:roles ? [FGTheme accent] : off], @"on": @(roles > 0), @"label": L(@"Position"),
 			@"title": roles ? [NSString stringWithFormat:@"%lu", (unsigned long)roles] : @""},
 		@{@"icon": [FGIcons named:@"sort" color:on(@"oldestFirst") ? [FGTheme accent] : off], @"on": @(on(@"oldestFirst")), @"label": L(@"Oldest first")},
+		// Nearest first: the conversations sorted by distance (the location icon of the chat).
+		@{@"icon": [FGIcons named:@"here" color:on(@"byDistance") ? [FGTheme accent] : off], @"on": @(on(@"byDistance")), @"label": L(@"Nearest first")},
 		all,
 	];
 }
@@ -539,6 +560,9 @@
 		[self.navigationController pushViewController:c animated:YES];
 		return;
 	}
+	// One sort at a time: oldest first or nearest first.
+	if ([key isEqualToString:@"oldestFirst"]) [FGInboxViewController setFilter:@"byDistance" value:nil];
+	if ([key isEqualToString:@"byDistance"]) [FGInboxViewController setFilter:@"oldestFirst" value:nil];
 	[FGInboxViewController setFilter:key value:@(!FGFlag([FGInboxViewController filters][key]))];
 	[self refreshChips];
 	[self reload];
@@ -610,7 +634,18 @@ static BOOL FGWithin(id value, id low, id high) {
 	if (self.oldestFirst) [kept sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
 		return [@(FGDbl(a[@"lastActivityTimestamp"])) compare:@(FGDbl(b[@"lastActivityTimestamp"]))];
 	}];
-	if (!force && self.entries.count && self.frozen) {
+	// Nearest first; those without a distance at the end, newest first among equals.
+	if (self.byDistance) [kept sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+		double (^far)(NSDictionary *) = ^double(NSDictionary *d) {
+			NSDictionary *o = FGDicts(d[@"participants"]).firstObject;
+			id m = o[@"distanceMetres"] ?: o[@"distanceMeters"];
+			return (!m || m == [NSNull null]) ? DBL_MAX : FGDbl(m);
+		};
+		NSComparisonResult r = [@(far(a)) compare:@(far(b))];
+		return r != NSOrderedSame ? r : [@(FGDbl(b[@"lastActivityTimestamp"])) compare:@(FGDbl(a[@"lastActivityTimestamp"]))];
+	}];
+	// A sort of its own is kept whole: the pages still loading take their place in it, not the end.
+	if (!force && self.entries.count && self.frozen && !self.sortedOwn) {
 		// Frozen: the rows shown stay, in their order, with what is new in them;
 		// a page loaded further down adds its rows at the end.
 		NSMutableDictionary *byId = [NSMutableDictionary dictionary];
@@ -791,8 +826,8 @@ static BOOL FGWithin(id value, id low, id high) {
 			[[FGNotifier shared] setUnreadMessages:unread];
 		}
 		[self refilterForce:reset];
-		// Oldest first needs the whole inbox, the oldest being on the last page.
-		if (self.oldestFirst && self.nextPage > 0 && self.pages < 60) { [self loadPage:NO]; return; }
+		// Oldest or nearest first needs the whole inbox (the oldest are on the last page).
+		if (self.sortedOwn && self.nextPage > 0 && self.pages < 60) { [self loadPage:NO]; return; }
 		// A filter applied here can empty a page: look further, within reason.
 		if (self.filtersHere && self.entries.count < 12 && self.nextPage > 0 && self.pages < 10) [self loadPage:NO];
 	}];
@@ -1359,6 +1394,9 @@ static BOOL FGWithin(id value, id low, id high) {
 	FGAlbumViewController *vc = [[FGAlbumViewController alloc] initWithAlbumId:albumId title:owner.length ? owner : [FGUtil str:a[@"name"]] mine:NO];
 	vc.ownerId = [self ownerOf:a];
 	vc.ownerName = owner;
+	double end = FGDbl(a[@"expiresAt"] ?: a[@"shareExpiresAt"]);
+	vc.ephemeral = end > 0;
+	vc.expires = end;
 	[self.navigationController pushViewController:vc animated:YES];
 }
 

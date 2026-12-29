@@ -86,12 +86,12 @@ static NSString *const FGState = @"fgState";   // on messages being sent: "sendi
 @property (nonatomic) BOOL noMore;
 @property (nonatomic) double lastRead;                     // the other person read up to here (ms)
 @property (nonatomic) BOOL theyType;
-@property (nonatomic) CFAbsoluteTime typingSentAt;         // 0 = not announced
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSString *> *translations;
 @property (nonatomic, strong) UIDocumentInteractionController *doc;
 // View-once photos already opened: in memory only, forgotten when this
 // conversation is closed.
 @property (nonatomic, strong) NSMutableDictionary<NSString *, UIImage *> *opened;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSString *> *onceURLs;   // view-once addresses given, while open
 @property (nonatomic, strong) NSMutableSet<NSString *> *opening;
 @property (nonatomic, strong, nullable) NSDictionary *replyingTo;
 @property (nonatomic, strong) UIPanGestureRecognizer *swipe;
@@ -139,6 +139,7 @@ static __weak FGChatViewController *FGOpenChat;
 		_messages = [NSMutableArray array];
 		_translations = [NSMutableDictionary dictionary];
 		_opened = [NSMutableDictionary dictionary];
+		_onceURLs = [NSMutableDictionary dictionary];
 		_opening = [NSMutableSet set];
 		_dayFormat = [NSDateFormatter new];
 		_dayFormat.locale = [NSLocale localeWithLocaleIdentifier:[FGLanguage code]];
@@ -345,7 +346,6 @@ static __weak FGChatViewController *FGOpenChat;
 
 - (void)viewWillDisappear:(BOOL)animated {
 	[super viewWillDisappear:animated];
-	[self announceTyping:@"Cleared"];
 	if (FGOpenChat == self) FGOpenChat = nil;
 	[self.readTimer invalidate];
 	self.readTimer = nil;
@@ -499,20 +499,8 @@ static __weak FGChatViewController *FGOpenChat;
 
 - (void)typingExpired { self.theyType = NO; }
 
-- (void)announceTyping:(NSString *)status {
-	BOOL typing = [status isEqualToString:@"Typing"];
-	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(announceTyping:) object:@"Cleared"];
-	if (!typing && self.typingSentAt == 0) return;
-	if (typing) {
-		if ([[NSUserDefaults standardUserDefaults] boolForKey:@"fg.typing.off"] || !self.messages.count) return;
-		[self performSelector:@selector(announceTyping:) withObject:@"Cleared" afterDelay:6];
-		if (CFAbsoluteTimeGetCurrent() - self.typingSentAt < 5) return;   // at most one request every 5 s
-		self.typingSentAt = CFAbsoluteTimeGetCurrent();
-	} else {
-		self.typingSentAt = 0;
-	}
-	[FGAPI typing:self.conversationId status:status];
-}
+// My own typing is not announced: Grindr refuses it in many conversations (403), and it told the
+// other side what I was doing. Theirs is still shown.
 
 - (void)reportRead:(NSString *)messageId {
 	if ([[NSUserDefaults standardUserDefaults] boolForKey:@"fg.reads.off"]) return;
@@ -549,7 +537,6 @@ static __weak FGChatViewController *FGOpenChat;
 	self.inputHeight.constant = MIN(MAX(36, ceil(fit)), max);
 	textView.scrollEnabled = fit > max;
 	self.sendButton.alpha = textView.text.length ? 1 : 0.45;
-	[self announceTyping:textView.text.length ? @"Typing" : @"Cleared"];
 }
 
 #pragma mark Data
@@ -754,6 +741,11 @@ static __weak FGChatViewController *FGOpenChat;
 		return;
 	}
 	if (quoted) { [self mark:ref failed:L(@"Answering a message needs the real-time connection. Try again in a moment.")]; return; }
+	[self sendOverHTTP:outbound ref:ref];
+}
+
+// A normal request (FGAPI unlocks a distant profile and tries again by itself).
+- (void)sendOverHTTP:(NSDictionary *)outbound ref:(NSString *)ref {
 	[FGAPI sendMessage:outbound to:self.profileId completion:^(id json, NSInteger status, NSError *error) {
 		if (error) {
 			// Same 402 handling as the WebSocket path.
@@ -806,6 +798,17 @@ static __weak FGChatViewController *FGOpenChat;
 				[self offerHondurasForViewOnce:outbound ref:ref];
 				return;
 			}
+		}
+		// Too far for a free account: unlocked through the grid, then sent again as a normal request.
+		if ([FGAPI refusedForDistance:stored status:status] && i != NSNotFound && self.messages[i][@"fgOutbound"]) {
+			NSDictionary *outbound = self.messages[i][@"fgOutbound"];
+			[FGAPI unlockProfile:self.profileId done:^(BOOL unlocked) {
+				dispatch_async(dispatch_get_main_queue(), ^{
+					if (unlocked) [self sendOverHTTP:outbound ref:ref];
+					else [self mark:ref failed:[FGAPI outOfReachMessage]];
+				});
+			}];
+			return;
 		}
 		[self mark:ref failed:why.length ? why : [NSString stringWithFormat:@"HTTP %ld", (long)status]];
 		return;
@@ -900,7 +903,6 @@ static __weak FGChatViewController *FGOpenChat;
 - (void)sendText {
 	NSString *text = [self.input.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 	if (!text.length) return;
-	[self announceTyping:@"Sent"];
 	self.input.text = @"";
 	[self textViewDidChange:self.input];
 	[self send:@{@"type": @"Text", @"body": @{@"text": text}}];
@@ -1012,6 +1014,7 @@ static __weak FGChatViewController *FGOpenChat;
 	if ([type isEqualToString:@"AlbumContentReply"]) return [@"🗂 " stringByAppendingString:[FGUtil str:b[@"albumContentReply"]]];
 	if ([type isEqualToString:@"AlbumContentReaction"]) return L(@"🔥 Reacted to an album photo");
 	if ([self isAlbum:type]) {
+		if ([type hasPrefix:@"ExpiringAlbum"]) return L(@"⏳ Ephemeral album — tap to open");
 		return FGFlag(b[@"isViewable"]) == NO && b[@"isViewable"] ? L(@"🗂 Album (no longer shared)") : L(@"🗂 Album — tap to open");
 	}
 	if ([type isEqualToString:@"Location"]) return L(@"📍 Location — tap to open in Maps");
@@ -1214,6 +1217,8 @@ static __weak FGChatViewController *FGOpenChat;
 		BOOL mine = [[FGUtil str:m[@"senderId"]] isEqualToString:self.myId];
 		FGAlbumViewController *vc = [[FGAlbumViewController alloc] initWithAlbumId:albumId title:mine ? L(@"Album") : self.idleTitle mine:mine];
 		if (!mine) { vc.ownerId = self.profileId; vc.ownerName = self.name; }
+		vc.ephemeral = [type hasPrefix:@"ExpiringAlbum"];
+		vc.expires = FGDbl(b[@"expiresAt"]);
 		[self.navigationController pushViewController:vc animated:YES];
 	} else if ([type isEqualToString:@"Location"]) {
 		if (!b[@"lat"] || !b[@"lon"]) return;
@@ -1393,14 +1398,11 @@ static __weak FGChatViewController *FGOpenChat;
 		self.busy = nil;
 		[FGUtil alert:self title:L(@"Could not load the photo") message:why];
 	};
-	[FGAPI message:mid in:self.conversationId completion:^(id json, NSInteger status, NSError *error) {
-		NSString *url = [FGUtil str:[FGUtil value:json path:@"message.body.url"]];
-		if (!url.length) url = [FGUtil str:[FGUtil value:json path:@"body.url"]];
-		if (error || !url.length) { failed(error.localizedDescription ?: L(@"It was already opened.")); return; }
+	void (^fetch)(NSString *) = ^(NSString *url) {
 		[[FGCore shared] fetchMedia:url video:NO completion:^(NSData *data) {
 			UIImage *image = data ? [UIImage imageWithData:data] : nil;
 			dispatch_async(dispatch_get_main_queue(), ^{
-				if (!image) { failed(nil); return; }
+				if (!image) { failed(L(@"Tap it again to try once more.")); return; }
 				[self.opening removeObject:mid];
 				self.busy = nil;
 				self.opened[mid] = image;
@@ -1408,6 +1410,15 @@ static __weak FGChatViewController *FGOpenChat;
 				[self showOnce:image];
 			});
 		}];
+	};
+	// Grindr counts the opening as soon as it gives the address: kept, so that a photo that fails
+	// to load can still be tried again while the conversation is open.
+	if (self.onceURLs[mid]) { fetch(self.onceURLs[mid]); return; }
+	[FGAPI message:mid in:self.conversationId completion:^(id json, NSInteger status, NSError *error) {
+		NSString *url = [FGUtil str:[FGUtil value:json path:@"message.body.url"]];
+		if (!url.length) url = [FGUtil str:[FGUtil value:json path:@"body.url"]];
+		if (error || !url.length) { failed(error.localizedDescription ?: L(@"It was already opened.")); return; }
+		dispatch_async(dispatch_get_main_queue(), ^{ self.onceURLs[mid] = url; fetch(url); });
 	}];
 }
 

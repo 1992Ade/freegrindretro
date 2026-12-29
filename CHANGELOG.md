@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.4.0
+
+Distant profiles reachable again, a new core, update notifications, and a long list of fixes so that Android behaves like the iPhone.
+
+**iPhone and Android**
+- **Distant profiles**: since mid-December Grindr only lets free accounts favorite, tap and message people near them (HTTP 403 otherwise). Like Open Grind, the app now unlocks the person by loading a grid filtered to their exact age and genders, then tries again. When that is not enough, a clear message replaces "HTTP 403". It cannot reach people who hide their age.
+- **Core**: Open Grind's grindr.rs 0.39 (Grindr 26.29).
+- **Update notifications**: the app checks GitHub at most once a day and says when a new version is out. Android downloads the .apk of the phone's kind and opens Android's installer (data kept). iPhone installs through TrollStore when it is there, or downloads the .ipa for Filza. Can be turned off in *Me > Notifications and sounds > New versions*.
+- **Typing indicator**: your own typing is no longer sent (Grindr refused it in many conversations). The other person's is still shown.
+- **Ephemeral albums**: shown as such ("Ephemeral album") with the time left. Once opened, the album is kept on the phone until it expires, so that a failed load no longer costs the one look you were given. It is deleted when it expires or when the share ends.
+- **View-once photos**: a photo that failed to load can be tried again while the conversation is open.
+- **Albums**: swipe from one photo or video to the next.
+- **Messages**: new "Nearest first" sort (location icon), next to "Oldest first". "Oldest first" now sorts the whole list properly while the pages load. The "Refresh" banner can be swiped away upwards.
+- **Blocking from a conversation** goes back to the person's profile, shown as blocked with Unblock.
+- **Maps**: the maps apps installed come first; "Google Maps (website)" stays last, as a backup.
+- **iPhone**: "Save the photo" in a photo's long-press menu. The Messages / Albums switch reacts around and between its two parts.
+
+**Android**
+- Back no longer leaves the app: it goes back to the Explorer, then stays there (Home leaves).
+- Explorer: no more jumps to the top by itself. The list and its position come back after the app was closed in the background. Tapping the Explorer tab no longer scrolls (the arrow at the top does).
+- Photo viewer: pinch and double-tap zoom, a bigger "Save" button, and no more crash on very large photos ("trying to draw too large bitmap").
+- Videos: new player, for videos that stayed black with sound playing; a thin bar at the bottom, hidden until you tap.
+- Maps apps were not found on Android 11 and later (only the website was offered).
+- Messages / Albums, Taps / Viewed me, and the four Explorer filters react on the whole height of the bar.
+- Messages and private notes opened from a profile work again (the profile was missing). "Message" goes back to an open conversation instead of opening it twice. Several photos are sent in the order picked. Messages go through the real-time connection when it is up, like on the iPhone.
+
 ## 1.3.8
 
 Mostly adjustments so that the Android and iPhone versions behave the same, and the first release of the **Android FCM companion** for instant notifications.

@@ -239,6 +239,19 @@
 	[self sendActionsForControlEvents:UIControlEventValueChanged];
 }
 
+// Touched a little around the pill and between its parts, not only on the words: the nearest
+// part is picked.
+- (BOOL)pointInside:(CGPoint)p withEvent:(UIEvent *)e { return CGRectContainsPoint(CGRectInset(self.bounds, -12, -8), p); }
+- (UIView *)hitTest:(CGPoint)p withEvent:(UIEvent *)e { return (!self.hidden && self.userInteractionEnabled && [self pointInside:p withEvent:e]) ? self : nil; }
+- (void)endTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
+	[super endTrackingWithTouch:touch withEvent:event];
+	if (!touch) return;
+	CGFloat x = [touch locationInView:self].x;
+	UIButton *pick = self.items.lastObject;
+	for (UIButton *b in self.items) if (x < CGRectGetMaxX(b.frame)) { pick = b; break; }
+	if (pick) [self tapped:pick];
+}
+
 @end
 
 #pragma mark - Round buttons of the map

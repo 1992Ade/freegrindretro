@@ -91,7 +91,10 @@ object Img {
 	fun full(hash: String) = "https://cdns.grindr.com/images/profile/1024x1024/$hash"
 
 	/** The picture already in memory, if any. */
-	fun known(url: String): Bitmap? = memory.get(url)
+	fun known(url: String): Bitmap? = memory.snapshot().entries.filter { it.key.startsWith("$url#") }.maxByOrNull { it.value.width }?.value
+
+	/** Kept in memory per size asked: a thumbnail never stands in for the full-screen picture. */
+	private fun key(url: String, size: Int) = "$url#$size"
 
 	fun load(view: ImageView, url: String?, placeholder: Drawable? = null, size: Int = 0) {
 		view.tag = url
@@ -99,7 +102,7 @@ object Img {
 			view.setImageDrawable(placeholder)
 			return
 		}
-		val known = memory.get(url)
+		val known = memory.get(key(url, size))
 		if (known != null) {
 			view.setImageBitmap(known)
 			return
@@ -114,8 +117,9 @@ object Img {
 
 	fun fetch(url: String, size: Int = 0): Bitmap? {
 		val file = File(dir, sha1(url))
-		var bytes: ByteArray? = if (file.exists()) file.readBytes() else null
-		if (bytes == null) {
+		var bytes: ByteArray? = if (url.startsWith("file://")) File(url.removePrefix("file://")).takeIf { it.exists() }?.readBytes()   // an album kept on the phone
+			else if (file.exists()) file.readBytes() else null
+		if (bytes == null && !url.startsWith("file://")) {
 			bytes = try { Core.fetchMedia(url, false) } catch (e: Throwable) { null }
 			if (bytes != null) try { file.writeBytes(bytes) } catch (e: Exception) {}
 		}
@@ -131,7 +135,7 @@ object Img {
 		}
 		val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
 		if (bitmap == null) { file.delete(); return null }   // cut short: asked again next time
-		memory.put(url, bitmap)
+		memory.put(key(url, size), bitmap)
 		return bitmap
 	}
 
@@ -143,7 +147,7 @@ object Img {
 	}
 
 	/** A view-once photo leaves nothing behind once its conversation is closed. */
-	fun forget(url: String) { memory.remove(url); File(dir, sha1(url)).delete() }
+	fun forget(url: String) { memory.snapshot().keys.filter { it.startsWith("$url#") }.forEach { memory.remove(it) }; File(dir, sha1(url)).delete() }
 
 	fun size(): Long = dir.listFiles()?.sumOf { it.length() } ?: 0L
 

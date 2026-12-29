@@ -14,6 +14,8 @@
 	<!-- After a restart of the phone: the periodic check and the real-time connection again. -->
 	<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 	<uses-permission android:name="android.permission.VIBRATE" />
+	<!-- Me > updates: the new .apk handed to Android's installer (the person confirms). -->
+	<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 	<!-- App lock: the system's biometric sheet refuses an app without this one. -->
 	<uses-permission android:name="android.permission.USE_BIOMETRIC" />
 	<uses-permission android:name="android.permission.USE_FINGERPRINT" android:maxSdkVersion="28" />
@@ -27,6 +29,20 @@
 	<!-- See the optional FCM companion app (to bind it for instant push). -->
 	<queries>
 		<package android:name="app.freegrindretro.fcm" />
+		<!-- Maps apps offered in Me: Android 11+ hides installed apps that are not named here. -->
+		<package android:name="com.google.android.apps.maps" />
+		<package android:name="com.waze" />
+		<package android:name="net.osmand" />
+		<package android:name="net.osmand.plus" />
+		<package android:name="app.organicmaps" />
+		<package android:name="com.here.app.maps" />
+		<package android:name="com.citymapper.app.release" />
+		<package android:name="com.mapswithme.maps.pro" />
+		<package android:name="com.generalmagic.magicearth" />
+		<intent>
+			<action android:name="android.intent.action.VIEW" />
+			<data android:scheme="geo" />
+		</intent>
 	</queries>
 
 	<application
@@ -270,5 +286,12 @@
 			android:name=".RealtimeService"
 			android:exported="false"
 			android:foregroundServiceType="dataSync" />
+		<provider
+			android:name="androidx.core.content.FileProvider"
+			android:authorities="app.freegrindretro.files"
+			android:exported="false"
+			android:grantUriPermissions="true">
+			<meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/fg_files" />
+		</provider>
 	</application>
 </manifest>

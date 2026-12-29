@@ -9,19 +9,28 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.RectF
+import android.graphics.SurfaceTexture
+import android.graphics.drawable.Drawable
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.view.GestureDetector
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.Surface
+import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.MediaController
+import android.widget.SeekBar
 import android.widget.TextView
-import android.widget.VideoView
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.PagerSnapHelper
@@ -33,6 +42,15 @@ import java.util.UUID
 
 /** Photos and videos: picking, uploading, saving to the gallery. */
 object Media {
+	/** The viewers' download button: an icon and "Save" on a dark pill, big enough for a thumb. */
+	fun saveButton(act: Activity): TextView = act.label(L("Save"), 15f, Color.WHITE, true).apply {
+		gravity = Gravity.CENTER_VERTICAL
+		background = act.rounded(0x99000000.toInt(), act.dp(22).toFloat())
+		setPadding(act.dp(14), 0, act.dp(16), 0)
+		setCompoundDrawablesWithIntrinsicBounds(act.icon("download", Color.WHITE), null, null, null)
+		compoundDrawablePadding = act.dp(8)
+	}
+
 	/** A JPEG of at most 1600 px from a picked file. */
 	fun jpegOf(ctx: Context, uri: Uri, max: Int = 1600): ByteArray? = ctx.jpegBytes(uri, max)
 
@@ -81,7 +99,10 @@ object Media {
 		uri != null
 	} catch (e: Throwable) { false }
 
-	fun bytes(url: String, video: Boolean = false): ByteArray? = try { Core.fetchMedia(url, video) } catch (e: Throwable) { null }
+	fun bytes(url: String, video: Boolean = false): ByteArray? = try {
+		if (url.startsWith("file://")) File(url.removePrefix("file://")).readBytes()   // an album kept on the phone
+		else Core.fetchMedia(url, video)
+	} catch (e: Throwable) { null }
 
 	/** A voice message (.aac) into "Music/Free Grind Retro". Background thread. */
 	fun saveAudio(ctx: Context, bytes: ByteArray, label: String): Boolean = try {
@@ -107,7 +128,71 @@ object Media {
 	} catch (e: Throwable) { false }
 }
 
-/** Full-screen photos, swiped one to the next (FGPhotoViewer). "save" allows the download button. */
+/** A photo that zooms with two fingers or a double tap, and moves when zoomed (FGPhotoViewer's scroll view). */
+class ZoomImage(ctx: Context) : ImageView(ctx) {
+	private val m = Matrix()
+	private var zoom = 1f
+	val zoomed get() = zoom > 1.01f
+	private val scaler = ScaleGestureDetector(ctx, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+		override fun onScale(d: ScaleGestureDetector): Boolean { scaleBy(d.scaleFactor, d.focusX, d.focusY); return true }
+	})
+	private val gestures = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
+		override fun onDown(e: MotionEvent) = true
+		override fun onSingleTapConfirmed(e: MotionEvent): Boolean { performClick(); return true }
+		override fun onDoubleTap(e: MotionEvent): Boolean { if (zoomed) fit() else scaleBy(2.5f, e.x, e.y); return true }
+		override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
+			if (!zoomed) return false
+			m.postTranslate(-dx, -dy); clamp(); return true
+		}
+	})
+
+	init { scaleType = ScaleType.MATRIX }
+
+	override fun setImageDrawable(d: Drawable?) { super.setImageDrawable(d); fit() }
+	override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { super.onSizeChanged(w, h, ow, oh); fit() }
+
+	/** The whole photo, centred, as before any zoom. */
+	fun fit() {
+		val d = drawable ?: return
+		if (width == 0 || height == 0 || d.intrinsicWidth <= 0) return
+		val s = minOf(width.toFloat() / d.intrinsicWidth, height.toFloat() / d.intrinsicHeight)
+		m.reset(); m.postScale(s, s)
+		m.postTranslate((width - d.intrinsicWidth * s) / 2f, (height - d.intrinsicHeight * s) / 2f)
+		zoom = 1f
+		imageMatrix = m
+	}
+
+	private fun scaleBy(f: Float, x: Float, y: Float) {
+		val to = (zoom * f).coerceIn(1f, 5f)
+		val k = to / zoom
+		zoom = to
+		m.postScale(k, k, x, y)
+		clamp()
+	}
+
+	/** Never past the photo's edges; centred on a side where it is smaller than the screen. */
+	private fun clamp() {
+		val d = drawable ?: return
+		val r = RectF(0f, 0f, d.intrinsicWidth.toFloat(), d.intrinsicHeight.toFloat())
+		m.mapRect(r)
+		val dx = if (r.width() <= width) width / 2f - r.centerX() else if (r.left > 0) -r.left else if (r.right < width) width - r.right else 0f
+		val dy = if (r.height() <= height) height / 2f - r.centerY() else if (r.top > 0) -r.top else if (r.bottom < height) height - r.bottom else 0f
+		m.postTranslate(dx, dy)
+		imageMatrix = m
+	}
+
+	@android.annotation.SuppressLint("ClickableViewAccessibility")
+	override fun onTouchEvent(e: MotionEvent): Boolean {
+		scaler.onTouchEvent(e)
+		gestures.onTouchEvent(e)
+		// Zoomed or pinching: the finger moves the photo, not the pages.
+		parent?.requestDisallowInterceptTouchEvent(zoomed || e.pointerCount > 1)
+		return true
+	}
+}
+
+/** Full-screen photos, swiped one to the next (FGPhotoViewer). "save" allows the download button.
+ *  "videos" (same order as "urls", empty for a photo) makes a page a video: its picture, then the player. */
 class PhotoViewerActivity : Activity() {
 	companion object {
 		/** Set by a conversation just before opening: finds the photos sent before the first one shown. */
@@ -121,10 +206,14 @@ class PhotoViewerActivity : Activity() {
 		super.onCreate(savedInstanceState)
 		findOlder = older
 		val urls = intent.getStringArrayListExtra("urls") ?: arrayListOf()
+		val videos = intent.getStringArrayListExtra("videos") ?: arrayListOf()
+		fun video(i: Int) = videos.getOrNull(i).orEmpty()
 		val canSave = intent.getBooleanExtra("save", false)
 		// A view-once photo: no screenshot, nothing saved.
 		if (intent.getBooleanExtra("secure", false)) window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE, android.view.WindowManager.LayoutParams.FLAG_SECURE)
 		window.statusBarColor = Color.BLACK
+		// No bigger than the screen: a huge photo, decoded whole, is more than Android draws (and memory holds).
+		val side = minOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
 		val frame = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
 		val pager = RecyclerView(this)
 		pager.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
@@ -135,28 +224,37 @@ class PhotoViewerActivity : Activity() {
 		}
 		val controls = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(10), dp(10), dp(10)) }
 		controls.addView(label("✕", 20f, Color.WHITE, true).apply {
-			background = rounded(0x99000000.toInt(), dp(18).toFloat()); gravity = Gravity.CENTER
+			background = rounded(0x99000000.toInt(), dp(22).toFloat()); gravity = Gravity.CENTER
+			contentDescription = L("Close")
 			setOnClickListener { finish() }
-		}, LinearLayout.LayoutParams(dp(36), dp(36)))
+		}, LinearLayout.LayoutParams(dp(44), dp(44)))
 		controls.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
 		controls.addView(counter)
 		controls.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-		val save = label("⤓", 20f, Color.WHITE, true).apply {
-			background = rounded(0x99000000.toInt(), dp(18).toFloat()); gravity = Gravity.CENTER
-			contentDescription = L("Save")
-			visibility = if (canSave) View.VISIBLE else View.INVISIBLE
-		}
-		controls.addView(save, LinearLayout.LayoutParams(dp(36), dp(36)))
+		val save = Media.saveButton(this)
+		save.visibility = if (canSave) View.VISIBLE else View.INVISIBLE
+		controls.addView(save, LinearLayout.LayoutParams(WRAP, dp(44)))
+		val toggle = { controls.visibility = if (controls.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
 		pager.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 			override fun getItemCount() = urls.size
-			override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = object : RecyclerView.ViewHolder(ImageView(parent.context).apply {
-				layoutParams = RecyclerView.LayoutParams(MATCH, MATCH)
-				scaleType = ImageView.ScaleType.FIT_CENTER
-				// A tap hides or shows the buttons.
-				setOnClickListener { controls.visibility = if (controls.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
-			}) {}
+			override fun getItemViewType(position: Int) = if (video(position).isEmpty()) 0 else 1
+			override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+				val page: View = if (viewType == 0) ZoomImage(parent.context).apply { setOnClickListener { toggle() } }
+				else FrameLayout(parent.context).apply {
+					addView(ImageView(parent.context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }, FrameLayout.LayoutParams(MATCH, MATCH))
+					addView(label("▶", 34f, Color.WHITE, true).apply {
+						gravity = Gravity.CENTER; background = rounded(0x99000000.toInt(), dp(36).toFloat())
+						contentDescription = L("Play")
+					}, FrameLayout.LayoutParams(dp(72), dp(72), Gravity.CENTER))
+				}
+				page.layoutParams = RecyclerView.LayoutParams(MATCH, MATCH)
+				return object : RecyclerView.ViewHolder(page) {}
+			}
 			override fun onBindViewHolder(h: RecyclerView.ViewHolder, position: Int) {
-				Img.load(h.itemView as ImageView, urls[position], null, 0)
+				val v = h.itemView
+				if (v is ZoomImage) { Img.load(v, urls[position], null, side); return }
+				Img.load((v as FrameLayout).getChildAt(0) as ImageView, urls[position].ifEmpty { null }, null, side)
+				v.setOnClickListener { startActivity(Intent(this@PhotoViewerActivity, VideoActivity::class.java).putExtra("url", video(h.adapterPosition)).putExtra("save", canSave)) }
 			}
 		}
 		fun page(): Int = (pager.layoutManager as LinearLayoutManager).findFirstCompletelyVisibleItemPosition().let { if (it < 0) (pager.layoutManager as LinearLayoutManager).findFirstVisibleItemPosition() else it }
@@ -164,6 +262,7 @@ class PhotoViewerActivity : Activity() {
 		pager.addOnScrollListener(object : RecyclerView.OnScrollListener() {
 			override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
 				counter.text = "${page() + 1} / ${urls.size}"
+				save.visibility = if (canSave && video(page()).isEmpty()) View.VISIBLE else View.INVISIBLE   // a video saves from its player
 				// At the first photo: the older ones of the conversation are put before it, as on the iPhone.
 				val ask = findOlder
 				if (ask == null || asking || page() != 0) return
@@ -173,6 +272,7 @@ class PhotoViewerActivity : Activity() {
 					if (more.isEmpty()) { findOlder = null; return@ask }   // nothing further back
 					val at = page()
 					urls.addAll(0, more)
+					if (videos.isNotEmpty()) videos.addAll(0, more.map { "" })
 					rv.adapter?.notifyItemRangeInserted(0, more.size)
 					(rv.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(at + more.size, 0)
 					counter.text = "${at + more.size + 1} / ${urls.size}"
@@ -196,37 +296,88 @@ class PhotoViewerActivity : Activity() {
 		pager.scrollToPosition(start)
 		counter.text = "${start + 1} / ${urls.size}"
 		counter.visibility = if (urls.size > 1) View.VISIBLE else View.INVISIBLE
+		save.visibility = if (canSave && video(start).isEmpty()) View.VISIBLE else View.INVISIBLE
 	}
 }
 
-/** A video: shown at once with a loading note, played when downloaded (FGVideoViewer). */
-class VideoActivity : Activity() {
+/** A video: shown at once with a loading note, played when downloaded (FGVideoViewer). Drawn on a
+ *  TextureView: VideoView's own surface stays black on some phones while the sound plays. A thin bar
+ *  at the very bottom, hidden by default: a tap shows it with the controls, and it hides again. */
+class VideoActivity : Activity(), TextureView.SurfaceTextureListener {
 	private var file: File? = null
+	private var player: MediaPlayer? = null
+	private var surface: Surface? = null
+	private lateinit var texture: TextureView
+	private lateinit var chrome: View
+	private lateinit var seek: SeekBar
+	private lateinit var playPause: TextView
+	private lateinit var time: TextView
+	private var videoW = 0
+	private var videoH = 0
+	private val tick = object : Runnable {
+		override fun run() {
+			player?.let { p -> try { if (!seeking) seek.progress = p.currentPosition; time.text = "${clock(p.currentPosition)} / ${clock(p.duration)}" } catch (e: IllegalStateException) {} }
+			Net.main.postDelayed(this, 250)
+		}
+	}
+	private val hide = Runnable { chrome.visibility = View.GONE }
+	private var seeking = false
+
+	private fun clock(ms: Int) = (ms / 1000).let { "%d:%02d".format(it / 60, it % 60) }
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		val url = intent.getStringExtra("url").orEmpty()
 		val canSave = intent.getBooleanExtra("save", false)
+		window.statusBarColor = Color.BLACK
 		val frame = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-		val video = VideoView(this)
-		frame.addView(video, FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER))
+		texture = TextureView(this).apply { surfaceTextureListener = this@VideoActivity }
+		frame.addView(texture, FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER))
 		val note = label(L("Loading…"), 15f, Color.WHITE)
 		frame.addView(note, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER))
-		val bar = LinearLayout(this).apply { setPadding(dp(10), dp(10), dp(10), dp(10)) }
-		bar.addView(label("✕", 20f, Color.WHITE, true).apply {
-			background = rounded(0x99000000.toInt(), dp(18).toFloat()); gravity = Gravity.CENTER
+		// Everything that hides together: the top bar and the thin bar with its play button.
+		val box = FrameLayout(this)
+		val top = LinearLayout(this).apply { setPadding(dp(10), dp(10), dp(10), dp(10)) }
+		top.addView(label("✕", 20f, Color.WHITE, true).apply {
+			background = rounded(0x99000000.toInt(), dp(22).toFloat()); gravity = Gravity.CENTER
+			contentDescription = L("Close")
 			setOnClickListener { finish() }
-		}, LinearLayout.LayoutParams(dp(36), dp(36)))
-		bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-		if (canSave) bar.addView(label("⤓", 20f, Color.WHITE, true).apply {
-			background = rounded(0x99000000.toInt(), dp(18).toFloat()); gravity = Gravity.CENTER
+		}, LinearLayout.LayoutParams(dp(44), dp(44)))
+		top.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+		if (canSave) top.addView(Media.saveButton(this).apply {
 			setOnClickListener {
 				val f = file ?: return@setOnClickListener
 				if (!Media.canSave(this@VideoActivity)) return@setOnClickListener
 				Net.bg { val ok = Media.save(this@VideoActivity, f.readBytes(), true); Net.ui { toast(if (ok) L("Saved to Photos") else L("Could not save")) } }
 			}
-		}, LinearLayout.LayoutParams(dp(36), dp(36)))
-		frame.addView(bar, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
+		}, LinearLayout.LayoutParams(WRAP, dp(44)))
+		box.addView(top, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
+		val bottom = LinearLayout(this).apply {
+			gravity = Gravity.CENTER_VERTICAL
+			setPadding(dp(8), dp(4), dp(12), dp(10))
+			setBackgroundColor(0x66000000)
+		}
+		playPause = label("❚❚", 16f, Color.WHITE, true).apply {
+			gravity = Gravity.CENTER
+			setOnClickListener { player?.let { p -> if (p.isPlaying) p.pause() else p.start(); paintPlay(); showChrome() } }
+		}
+		bottom.addView(playPause, LinearLayout.LayoutParams(dp(40), dp(36)))
+		seek = SeekBar(this).apply {
+			setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+				override fun onProgressChanged(s: SeekBar, v: Int, fromUser: Boolean) { if (fromUser) player?.seekTo(v) }
+				override fun onStartTrackingTouch(s: SeekBar) { seeking = true; Net.main.removeCallbacks(hide) }
+				override fun onStopTrackingTouch(s: SeekBar) { seeking = false; showChrome() }
+			})
+		}
+		bottom.addView(seek, LinearLayout.LayoutParams(0, WRAP, 1f))
+		time = label("", 12f, Color.WHITE)
+		bottom.addView(time)
+		box.addView(bottom, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
+		box.visibility = View.GONE
+		chrome = box
+		frame.addView(box, FrameLayout.LayoutParams(MATCH, MATCH))
+		// A short tap shows or hides the controls; nothing else on the picture reacts to a touch.
+		frame.setOnClickListener { if (chrome.visibility == View.VISIBLE) { Net.main.removeCallbacks(hide); chrome.visibility = View.GONE } else showChrome() }
 		setContentView(frame)
 		Net.bg {
 			val data = Media.bytes(url, true)
@@ -236,14 +387,57 @@ class VideoActivity : Activity() {
 				if (f == null) { note.text = L("Could not load the video"); return@ui }
 				file = f
 				note.visibility = View.GONE
-				video.setMediaController(MediaController(this))
-				video.setVideoURI(Uri.fromFile(f))
-				video.start()
+				play()
 			}
 		}
 	}
 
+	private fun showChrome() {
+		chrome.visibility = View.VISIBLE
+		Net.main.removeCallbacks(hide)
+		Net.main.postDelayed(hide, 3000)
+	}
+
+	private fun paintPlay() { playPause.text = if (player?.isPlaying == true) "❚❚" else "▶" }
+
+	/** Once both the file and the surface are there. */
+	private fun play() {
+		val f = file ?: return
+		val s = surface ?: return
+		if (player != null) return
+		player = MediaPlayer().apply {
+			try {
+				setDataSource(f.path)
+				setSurface(s)
+				setOnVideoSizeChangedListener { _, w, h -> videoW = w; videoH = h; fitVideo() }
+				setOnPreparedListener { p -> seek.max = p.duration; p.start(); paintPlay(); Net.main.post(tick) }
+				setOnCompletionListener { paintPlay(); showChrome() }
+				setOnErrorListener { _, _, _ -> toast(L("Could not load the video")); true }
+				prepareAsync()
+			} catch (e: Exception) { toast(L("Could not load the video")) }
+		}
+	}
+
+	/** Its own proportions, as large as the screen allows. */
+	private fun fitVideo() {
+		if (videoW <= 0 || videoH <= 0 || texture.width == 0) return
+		val vw = texture.width.toFloat(); val vh = texture.height.toFloat()
+		val s = minOf(vw / videoW, vh / videoH)
+		val m = Matrix()
+		m.setScale(videoW * s / vw, videoH * s / vh, vw / 2f, vh / 2f)
+		texture.setTransform(m)
+	}
+
+	override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) { surface = Surface(st); play() }
+	override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = fitVideo()
+	override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { player?.setSurface(null); surface?.release(); surface = null; return true }
+	override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+
+	override fun onPause() { super.onPause(); player?.let { if (it.isPlaying) it.pause(); paintPlay() } }
+
 	override fun onDestroy() {
+		Net.main.removeCallbacks(tick); Net.main.removeCallbacks(hide)
+		player?.release(); player = null
 		file?.delete()
 		super.onDestroy()
 	}
@@ -289,16 +483,44 @@ class AlbumActivity : Screen() {
 	private fun load() {
 		note.text = L("Loading…")
 		val path = if (mine) "/v2/albums/$id" else "/v3/albums/$id/view"
+		val ephemeral = intent.getBooleanExtra("ephemeral", false)
+		val expires = intent.getLongExtra("expires", 0L)
+		if (!mine) AlbumCache.sweep(this)
 		Net.req("GET", path) { first ->
 			fun show(r: Net.Res) {
-				content = r.json.objects("content").ifEmpty { r.json.objects("album.content") }
-				note.text = if (r.error != null) (if (r.status == 403) L("This album is no longer shared with you.") else r.error) else if (content.isEmpty()) L("Empty album.") else ""
+				val got = r.json.objects("content").ifEmpty { r.json.objects("album.content") }
+				val kept = if (mine) null else AlbumCache.get(this, id)
+				when {
+					// Someone else's album, seen: kept on the phone until it expires.
+					!mine && r.error == null && got.isNotEmpty() -> { content = got; AlbumCache.keep(this, id, got, expires, ephemeral) }
+					// Refused or failed after the first opening: the copy kept on the phone, until its end.
+					kept != null && (r.error != null || got.isEmpty()) -> {
+						if (r.status == 403) AlbumCache.noLongerShared(this, id)
+						content = AlbumCache.get(this, id) ?: emptyList()
+					}
+					else -> content = got
+				}
+				val fromCopy = !mine && (r.error != null || got.isEmpty()) && content.isNotEmpty()
+				note.text = when {
+					fromCopy -> keptNote()
+					r.error != null -> if (r.status == 403) L("This album is no longer shared with you.") else r.error
+					content.isEmpty() -> L("Empty album.")
+					ephemeral || expires > 0 -> keptNote()
+					else -> ""
+				}
 				note.visibility = if (note.text.isEmpty()) View.GONE else View.VISIBLE
 				grid.adapter?.notifyDataSetChanged()
 			}
 			if (mine) show(first)
 			else Net.req("GET", "/v2/albums/$id") { show(it) }
 		}
+	}
+
+	/** An ephemeral album says so, with how long it stays. */
+	private fun keptNote(): String {
+		val end = AlbumCache.expires(this, id).takeIf { it > 0 } ?: intent.getLongExtra("expires", 0L)
+		val rest = end - System.currentTimeMillis()
+		return if (rest <= 0) L("⏳ Ephemeral album") else "⏳ " + Lf("Ephemeral album: kept on this phone for %@ more", if (rest < 3600e3) Lf("%.0f min", Math.ceil(rest / 60e3)) else if (rest < 86400e3) Lf("%.0f h", rest / 3600e3) else Lf("%.0f d", rest / 86400e3))
 	}
 
 	private fun thumb(c: JSONObject) = c.str("thumbUrl").ifEmpty { c.str("coverUrl") }.ifEmpty { c.str("url") }
@@ -398,17 +620,17 @@ class AlbumActivity : Screen() {
 			box.foreground = if (selecting && cid in picked) rounded(0, dp(6).toFloat(), dp(3), T.accent) else null
 			box.setOnClickListener {
 				if (selecting) { if (!picked.add(cid)) picked.remove(cid); refreshBar(); notifyItemChanged(h.adapterPosition); return@setOnClickListener }
-				if (isVideo(c)) startActivity(Intent(this@AlbumActivity, VideoActivity::class.java).putExtra("url", c.str("url")).putExtra("save", mine))
-				else if (mine) dialog().setItems(arrayOf(L("View"), L("Remove from album"))) { _, i -> if (i == 0) view(c) else remove(listOf(cid)) }.show()
+				if (mine && !isVideo(c)) dialog().setItems(arrayOf(L("View"), L("Remove from album"))) { _, i -> if (i == 0) view(c) else remove(listOf(cid)) }.show()
 				else view(c)
 			}
 		}
 
+		/** Photos and videos in one row, swiped from one to the next. */
 		private fun view(c: JSONObject) {
-			val photos = content.filter { !isVideo(it) }
 			startActivity(Intent(this@AlbumActivity, PhotoViewerActivity::class.java)
-				.putStringArrayListExtra("urls", ArrayList(photos.map { it.str("url").ifEmpty { thumb(it) } }))
-				.putExtra("index", photos.indexOf(c).coerceAtLeast(0)).putExtra("save", mine))
+				.putStringArrayListExtra("urls", ArrayList(content.map { if (isVideo(it)) thumb(it) else it.str("url").ifEmpty { thumb(it) } }))
+				.putStringArrayListExtra("videos", ArrayList(content.map { if (isVideo(it)) it.str("url") else "" }))
+				.putExtra("index", content.indexOf(c).coerceAtLeast(0)).putExtra("save", mine))
 		}
 	}
 }

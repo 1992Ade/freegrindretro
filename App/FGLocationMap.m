@@ -37,7 +37,7 @@ static UIColor *FGRealPlace(void) { return [UIColor colorWithRed:0.04 green:0.52
 		@[@"citymapper", @"Citymapper", @"citymapper"], @[@"here", @"HERE WeGo", @"here-location"], @[@"organic", @"Organic Maps", @"om"],
 		@[@"mapsme", @"MAPS.ME", @"mapsme"], @[@"osmand", @"OsmAnd", @"osmandmaps"], @[@"magicearth", @"Magic Earth", @"magicearth"],
 		@[@"yandex", @"Yandex Maps", @"yandexmaps"], @[@"2gis", @"2GIS", @"dgis"], @[@"sygic", @"Sygic", @"com.sygic.aura"],
-		@[@"web", @"Google Maps (website)", [NSNull null]], @[@"app", @"In the app", [NSNull null]]];
+		@[@"app", @"In the app", [NSNull null]], @[@"web", @"Google Maps (website)", [NSNull null]]];   // the website last, as a backup
 }
 
 + (BOOL)installed:(NSArray *)app {

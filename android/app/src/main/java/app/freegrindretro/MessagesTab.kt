@@ -50,7 +50,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 	private var pages = 0
 	private var again = false
 	// Declared with the other fields (before init) so paintChips, reached from init, never sees it null.
-	private val quick = listOf("unreadOnly", "favoritesOnly", "onlineNowOnly", "rightNowOnly", "readByThem", "sexualPositions", "oldestFirst")
+	private val quick = listOf("unreadOnly", "favoritesOnly", "onlineNowOnly", "rightNowOnly", "readByThem", "sexualPositions", "oldestFirst", "byDistance")
 	// While the list is frozen (scrolled down, a filter, the oldest first or a selection), what came in waits here.
 	private val pendingNew = ArrayList<JSONObject>()          // conversations not in the list yet
 	private val pendingMoved = HashSet<String>()              // in the list, with a new message
@@ -101,9 +101,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 		doneZone.visibility = View.GONE
 		doneZone.setOnClickListener { toggleSelect() }
 		bar.left.addView(doneZone, LinearLayout.LayoutParams(WRAP, MATCH))
-		val seg = FrameLayout(act)
-		seg.addView(segment, FrameLayout.LayoutParams(WRAP, act.dp(34), Gravity.CENTER))
-		bar.middle = seg
+		bar.middle = act.roomy(segment)   // touched over the whole height of the bar
 		val arrows = LinearLayout(act)
 		arrows.addView(act.barIcon("up", T.accent, L("Back to top")) { current().smoothScrollToPosition(0) }.apply { setPadding(act.dp(2), act.dp(13), act.dp(2), act.dp(13)) }, LinearLayout.LayoutParams(act.dp(28), MATCH))
 		arrows.addView(act.barIcon("down", T.accent, L("To the oldest")) { val n = current().adapter?.itemCount ?: 0; if (n > 0) current().smoothScrollToPosition(n - 1) }.apply { setPadding(act.dp(2), act.dp(13), act.dp(2), act.dp(13)) },
@@ -119,6 +117,7 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 		list.layoutManager = LinearLayoutManager(act)
 		list.adapter = Adapter()
 		swipes()
+		swipeAwayBanner()
 		albumGrid.layoutManager = GridLayoutManager(act, 3)
 		albumGrid.adapter = AlbumAdapter()
 		albumGrid.setPadding(act.dp(2), act.dp(2), act.dp(2), act.dp(2))
@@ -191,7 +190,9 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 			Chip("roles", if (roles.isNotEmpty()) T.accent else T.muted, if (roles.isNotEmpty()) "${roles.size}" else "", roles.isNotEmpty(), L("Position")) {
 				Filters.positions(act, roles) { p -> Filters.put(true, "sexualPositions", if (p.isEmpty()) null else JSONArray(p)); paintChips(); reload() }
 			},
-			Chip("sort", if (on("oldestFirst")) T.accent else T.muted, "", on("oldestFirst"), L("Oldest first")) { toggle("oldestFirst") },
+			Chip("sort", if (on("oldestFirst")) T.accent else T.muted, "", on("oldestFirst"), L("Oldest first")) { Filters.put(true, "byDistance", null); toggle("oldestFirst") },
+			// Nearest first: the conversations sorted by distance (the location icon of the chat).
+			Chip("here", if (on("byDistance")) T.accent else T.muted, "", on("byDistance"), L("Nearest first")) { Filters.put(true, "oldestFirst", null); toggle("byDistance") },
 			Chip("sliders", if (more > 0) T.accent else T.muted, if (more > 0) "$more" else "", more > 0, L("Filters")) {
 				act.startActivity(Intent(act, FiltersActivity::class.java).putExtra("inbox", true))
 			}))
@@ -255,6 +256,9 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 	// What moved or came in is counted on the banner; a tap (or pulling down) puts it in order.
 
 	private fun oldestFirst() = Filters.get(true).optBoolean("oldestFirst")
+	private fun byDistance() = Filters.get(true).optBoolean("byDistance")
+	/** A sort of its own (oldest or nearest first): always sorted again as a whole, never frozen in place. */
+	private fun sorted() = oldestFirst() || byDistance()
 	private fun anyFilter(): Boolean {
 		val f = Filters.get(true)
 		return listOf("unreadOnly", "favoritesOnly", "onlineNowOnly", "rightNowOnly", "readByThem").any { f.optBoolean(it) } ||
@@ -262,17 +266,46 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 	}
 	/** Under a filter the list is not frozen: a conversation with something new (from
 	 *  them or my answer) goes up in the same filtered list, and none leaves it (see refilter). */
-	private fun frozen() = selecting || oldestFirst() || (!anyFilter() && list.canScrollVertically(-1))
+	private fun frozen() = selecting || (!sorted() && !anyFilter() && list.canScrollVertically(-1))
 
 	private fun updateBanner() {
 		val parts = ArrayList<String>()
 		if (untickedByArrival > 0) parts.add(Lf("%ld ticked conversation(s) got a new message and were unticked", untickedByArrival))
 		if (pendingMoved.isNotEmpty()) parts.add(Lf("%ld conversation(s) with a new message", pendingMoved.size))
 		if (pendingNew.isNotEmpty()) parts.add(Lf("%ld new conversation(s)", pendingNew.size))
-		banner.visibility = if (parts.isEmpty() || showAlbums) View.GONE else View.VISIBLE
 		var text = "↑ " + parts.joinToString(" · ")
 		if (!selecting && (pendingMoved.isNotEmpty() || pendingNew.isNotEmpty())) text += " — " + L("Refresh")
 		banner.text = text
+		// Swiped away: it comes back only when something new is added to it.
+		banner.visibility = if (parts.isEmpty() || showAlbums || text == dismissedBanner) View.GONE else View.VISIBLE
+		if (banner.visibility == View.VISIBLE) { banner.translationY = 0f; banner.alpha = 1f }
+	}
+
+	private var dismissedBanner = ""
+
+	/** A tap on the banner refreshes; a swipe up puts it away, like a notification. */
+	@android.annotation.SuppressLint("ClickableViewAccessibility")
+	private fun swipeAwayBanner() {
+		var downY = 0f
+		banner.setOnTouchListener { v, e ->
+			when (e.actionMasked) {
+				android.view.MotionEvent.ACTION_DOWN -> { downY = e.rawY; true }
+				android.view.MotionEvent.ACTION_MOVE -> { v.translationY = minOf(0f, e.rawY - downY); true }
+				android.view.MotionEvent.ACTION_UP -> {
+					val dy = e.rawY - downY
+					if (dy < -act.dp(18)) {
+						dismissedBanner = banner.text.toString()
+						v.animate().translationY(-v.height.toFloat() * 2).alpha(0f).setDuration(150).withEndAction { v.visibility = View.GONE; v.translationY = 0f; v.alpha = 1f }.start()
+					} else {
+						v.animate().translationY(0f).setDuration(120).start()
+						if (kotlin.math.abs(dy) < act.dp(8)) v.performClick()
+					}
+					true
+				}
+				android.view.MotionEvent.ACTION_CANCEL -> { v.animate().translationY(0f).setDuration(120).start(); true }
+				else -> false
+			}
+		}
 	}
 
 	/** Banner or pull down: what waited goes in, in order, and the list goes back to the top. */
@@ -303,7 +336,10 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 		var kept = all.filter { keeps(it, f) || it.str("conversationId") in shownNow }
 		// Oldest first: to answer the old ones in their order.
 		if (oldestFirst()) kept = kept.sortedBy { it.num("lastActivityTimestamp") }
-		if (!force && entries.isNotEmpty() && frozen()) {
+		// Nearest first; those without a distance at the end, newest first among equals.
+		if (byDistance()) kept = kept.sortedWith(compareBy<JSONObject> { metres(it.objects("participants").firstOrNull()) ?: Double.MAX_VALUE }.thenByDescending { it.num("lastActivityTimestamp") })
+		// A sort of its own is kept whole: the pages still loading take their place in it, not the end.
+		if (!force && entries.isNotEmpty() && frozen() && !sorted()) {
 			// Frozen: the rows shown stay, in their order, with what is new in them;
 			// a page loaded further down adds its rows at the end.
 			val byId = all.associateBy { it.str("conversationId") }
@@ -369,8 +405,8 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 			}
 			nextPage = (r.json.at("nextPage") as? Number)?.toInt() ?: 0
 			refilter(reset)
-			// Oldest first needs the whole inbox, the oldest being on the last page.
-			if (oldestFirst() && nextPage > 0 && pages < 60) { loadPage(false); return@req }
+			// Oldest or nearest first needs the whole inbox (the oldest are on the last page).
+			if (sorted() && nextPage > 0 && pages < 60) { loadPage(false); return@req }
 			// A filter applied here can empty a page: look further, within reason.
 			if (filtersHere(Filters.get(true)) && entries.size < 12 && nextPage > 0 && pages < 10) loadPage(false)
 		}
@@ -719,7 +755,9 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 			t.owner.setOnClickListener { if (selecting) pick(id, t.adapterPosition, albumGrid) else act.openProfile(ownerOf(a)) }
 			t.itemView.setOnClickListener {
 				if (selecting) { pick(id, t.adapterPosition, albumGrid); return@setOnClickListener }
-				act.startActivity(Intent(act, AlbumActivity::class.java).putExtra("id", id).putExtra("mine", false).putExtra("title", name).putExtra("owner", ownerOf(a)).putExtra("ownerName", name))
+				val end = a.num("expiresAt").let { if (it > 0) it else a.num("shareExpiresAt") }.toLong()
+				act.startActivity(Intent(act, AlbumActivity::class.java).putExtra("id", id).putExtra("mine", false).putExtra("title", name).putExtra("owner", ownerOf(a)).putExtra("ownerName", name)
+					.putExtra("ephemeral", end > 0).putExtra("expires", end))
 			}
 			t.itemView.setOnLongClickListener { v -> longPress(id, t.adapterPosition, albumGrid, v); true }
 		}

@@ -916,7 +916,7 @@ static UIView *FGLockCover;
 	return nil;
 }
 
-- (NSArray<NSString *> *)chatKeys { return @[@"fg.giphy.off", @"fg.reads.off", @"fg.typing.off"]; }
+- (NSArray<NSString *> *)chatKeys { return @[@"fg.giphy.off", @"fg.reads.off"]; }
 
 - (void)chatToggled:(UISwitch *)s { [[NSUserDefaults standardUserDefaults] setBool:!s.on forKey:self.chatKeys[s.tag]]; }
 

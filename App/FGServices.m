@@ -47,6 +47,10 @@
 }
 
 - (void)loadData:(NSString *)url completion:(void (^)(NSData *))completion {
+	if ([url hasPrefix:@"file://"]) {   // an album kept on the iPhone
+		dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ completion([NSData dataWithContentsOfFile:[url substringFromIndex:7]]); });
+		return;
+	}
 	NSString *path = [self diskPath:url];
 	if ([[NSFileManager defaultManager] fileExistsAtPath:path]) {
 		dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ completion([NSData dataWithContentsOfFile:path]); });
@@ -242,7 +246,86 @@ static NSString *FGQuery(NSDictionary *params) {
 	return [parts componentsJoinedByString:@"&"];
 }
 
+#pragma mark - Distant profiles
+
+// Since mid-December 2026 Grindr lets a free account favorite, tap and message only the people its
+// grid has shown in full (Open Grind #612). A refusal is answered by loading the grid filtered to that
+// person's exact age (and genders), which unlocks them if they are among the nearest; then the action
+// is tried once more. Someone still out of reach is not asked about again for 5 minutes.
+static NSMutableDictionary<NSString *, NSDate *> *FGOutOfReach(void) {
+	static NSMutableDictionary *d;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{ d = [NSMutableDictionary dictionary]; });
+	return d;
+}
+
 @implementation FGAPI
+
++ (BOOL)refusedForDistance:(id)json status:(NSInteger)status {
+	if (status != 403) return NO;
+	if (![json isKindOfClass:[NSDictionary class]]) return YES;   // empty body
+	NSDictionary *d = json;
+	return d.count == 0 || [[FGUtil str:d[@"type"]] hasSuffix:@"unauthorized_action"];
+}
+
++ (NSString *)outOfReachMessage {
+	return L(@"Too far away for a free Grindr account. It unlocks when they show in your grid, or once you have talked.");
+}
+
++ (void)unlockProfile:(NSString *)profileId done:(void (^)(BOOL unlocked))done {
+	NSDate *since = FGOutOfReach()[profileId];
+	NSString *hash = [FGLocation shared].geohash;
+	if ((since && -since.timeIntervalSinceNow < 300) || !hash.length) { done(NO); return; }
+	[self profile:profileId completion:^(id json, NSInteger s, NSError *e) {
+		NSDictionary *p = FGDicts([FGUtil value:json path:@"profiles"]).firstObject ?: ([json isKindOfClass:[NSDictionary class]] ? json : nil);
+		if (e || !p) { done(NO); return; }
+		NSInteger age = (NSInteger)FGInt(p[@"age"]);
+		NSMutableArray *genders = [NSMutableArray array];
+		for (id g in ([p[@"genders"] isKindOfClass:[NSArray class]] ? p[@"genders"] : @[])) if (FGInt(g) > 0) [genders addObject:@(FGInt(g))];
+		NSMutableDictionary *exactAge = [NSMutableDictionary dictionary];
+		if (age > 0) { exactAge[@"ageMin"] = @(age); exactAge[@"ageMax"] = @(age); }
+		// With the genders first; if that misses them (a gender the grid cannot filter by), the age alone.
+		NSMutableArray *tries = [NSMutableArray array];
+		if (genders.count) { NSMutableDictionary *t = [exactAge mutableCopy]; t[@"genders"] = genders; [tries addObject:t]; }
+		[tries addObject:exactAge];
+		[self unlockStep:profileId tries:tries done:done];
+	}];
+}
+
++ (void)unlockStep:(NSString *)profileId tries:(NSMutableArray *)tries done:(void (^)(BOOL))done {
+	if (!tries.count) { FGOutOfReach()[profileId] = [NSDate date]; done(NO); return; }
+	NSDictionary *filters = tries.firstObject;
+	[tries removeObjectAtIndex:0];
+	[self cascadePage:1 filters:filters completion:^(id json, NSInteger s, NSError *e) {
+		if (e) { done(NO); return; }
+		NSDictionary *found = nil;
+		for (NSDictionary *item in FGDicts([FGUtil value:json path:@"items"]))
+			if ([[FGUtil str:[FGUtil value:item path:@"data.profileId"]] isEqualToString:profileId]) { found = item; break; }
+		if ([[FGUtil str:found[@"type"]] isEqualToString:@"full_profile_v1"]) { [FGOutOfReach() removeObjectForKey:profileId]; done(YES); return; }
+		// Shown in part, or more pages after this one: too far, a wider grid would not help.
+		if (found || [[FGUtil value:json path:@"nextPage"] isKindOfClass:[NSNumber class]]) { FGOutOfReach()[profileId] = [NSDate date]; done(NO); return; }
+		[self unlockStep:profileId tries:tries done:done];
+	}];
+}
+
+// Runs the request; on a refusal for distance, unlocks the profile and runs it once more. A last
+// refusal comes back with the plain explanation as its error.
++ (void)reach:(NSString *)profileId request:(void (^)(FGJSONBlock done))request completion:(FGJSONBlock)completion {
+	FGJSONBlock finish = ^(id json, NSInteger status, NSError *error) {
+		if ([self refusedForDistance:json status:status])
+			error = [NSError errorWithDomain:@"FG" code:403 userInfo:@{NSLocalizedDescriptionKey: [self outOfReachMessage]}];
+		if (completion) completion(json, status, error);
+	};
+	request(^(id json, NSInteger status, NSError *error) {
+		if (![self refusedForDistance:json status:status]) { if (completion) completion(json, status, error); return; }
+		[self unlockProfile:profileId done:^(BOOL unlocked) {
+			dispatch_async(dispatch_get_main_queue(), ^{
+				if (!unlocked) { finish(json, status, error); return; }
+				request(finish);
+			});
+		}];
+	});
+}
 
 + (void)updateLocation:(NSString *)geohash {
 	[self updateLocation:geohash completion:nil];
@@ -346,10 +429,6 @@ static NSString *FGQuery(NSDictionary *params) {
 }
 
 // Body read in Grindr 26.28.0 (TypingRequest, TranslationRequest).
-+ (void)typing:(NSString *)conversationId status:(NSString *)status {
-	FGReq(@"POST", @"/v4/chatstatus/typing", @{@"conversationId": conversationId, @"status": status}, nil);
-}
-
 + (void)translate:(NSString *)conversationId messageId:(NSString *)messageId to:(NSString *)language completion:(FGJSONBlock)completion {
 	FGReq(@"POST", @"/v5/chat/translate", @{@"conversationId": conversationId, @"messageId": messageId, @"targetLanguageCode": language}, completion);
 }
@@ -362,7 +441,7 @@ static NSString *FGQuery(NSDictionary *params) {
 		@"body": message[@"body"],
 		@"ref": ref,
 	};
-	FGReq(@"POST", @"/v4/chat/message/send", body, completion);
+	[self reach:profileId request:^(FGJSONBlock done) { FGReq(@"POST", @"/v4/chat/message/send", body, done); } completion:completion];
 }
 
 + (void)deleteConversation:(NSString *)cid completion:(FGJSONBlock)completion {
@@ -396,7 +475,9 @@ static NSString *FGQuery(NSDictionary *params) {
 + (void)taps:(FGJSONBlock)completion { FGReq(@"GET", @"/v2/taps/received", nil, completion); }
 
 + (void)sendTap:(NSString *)profileId type:(NSInteger)tapType completion:(FGJSONBlock)completion {
-	FGReq(@"POST", @"/v2/taps/add", @{@"recipientId": @(profileId.longLongValue), @"tapType": @(tapType)}, completion);
+	[self reach:profileId request:^(FGJSONBlock done) {
+		FGReq(@"POST", @"/v2/taps/add", @{@"recipientId": @(profileId.longLongValue), @"tapType": @(tapType)}, done);
+	} completion:completion];
 }
 
 // [{senderId, receiverId, tapType, sentOn, readOn, deleted}], as Grindr's own app reads them.
@@ -405,7 +486,9 @@ static NSString *FGQuery(NSDictionary *params) {
 + (void)views:(FGJSONBlock)completion { FGReq(@"GET", @"/v7/views/list", nil, completion); }
 
 + (void)favorite:(NSString *)profileId on:(BOOL)on completion:(FGJSONBlock)completion {
-	FGReq(on ? @"POST" : @"DELETE", [NSString stringWithFormat:@"/v3/me/favorites/%@", profileId], nil, completion);
+	[self reach:profileId request:^(FGJSONBlock done) {
+		FGReq(on ? @"POST" : @"DELETE", [NSString stringWithFormat:@"/v3/me/favorites/%@", profileId], nil, done);
+	} completion:completion];
 }
 
 + (void)block:(NSString *)profileId on:(BOOL)on completion:(FGJSONBlock)completion {

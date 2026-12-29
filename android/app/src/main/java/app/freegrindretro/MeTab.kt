@@ -199,6 +199,7 @@ class SettingsActivity : Screen() {
 	private fun notifications() {
 		form.gap()
 		kept("Notifications", "fg.notify.off") { on -> if (!on) { RealtimeService.setEnabled(this, false); if (Fcm.isEnabled()) Fcm.disable(this) }; rebuild() }
+		kept("New versions", "fg.updates.off", L("A notification when an update is out (checked on GitHub once a day)"))
 		if (!Prefs.p.getBoolean("fg.notify.off", false)) form.row(L("Delivery method"), notifyMethodName()) { chooseNotifyMethod() }
 		// The companion was just installed from here: on at once.
 		if (Prefs.p.getBoolean("fg.fcm.wanted", false) && Fcm.companionInstalled(this)) {
@@ -319,7 +320,6 @@ class SettingsActivity : Screen() {
 		group("Profile and views")
 		form.header(L("Messages"))
 		kept("Send read receipts", "fg.reads.off")
-		kept("Show when I'm typing", "fg.typing.off")
 		kept("GIF search (GIPHY)", "fg.giphy.off")
 		form.toggle(L("Unsend for everyone (Honduras)"), L("Bypasses Grindr's paywall"), Honduras.enabled) { on ->
 			if (!on) { Honduras.enabled = false; return@toggle }

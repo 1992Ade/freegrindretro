@@ -937,3 +937,26 @@
 "Messages arrive at once and the battery is spared. Grindr sends its notifications through Google to the companion app; your Grindr session stays on this phone." = "Les messages arrivent tout de suite, en ménageant la batterie. Grindr envoie ses notifications par Google à l'app compagnon ; ta session Grindr reste sur ce téléphone.";
 "Install the companion app, then come back here: it turns itself on. It also needs Google Play Services or microG (with microG, turn on Cloud Messaging in its settings). Your Grindr session stays on this phone." = "Installe l'app compagnon, puis reviens ici : elle s'active toute seule. Il faut aussi les services Google Play ou microG (avec microG, active Cloud Messaging dans ses réglages). Ta session Grindr reste sur ce téléphone.";
 "Network error" = "Erreur réseau";
+
+/* 1.4.0 */
+"A notification when an update is out (checked on GitHub once a day)" = "Une notification quand une mise à jour sort (vérifié sur GitHub une fois par jour)";
+"Allow installing the update" = "Autoriser l'installation de la mise à jour";
+"Android asks once to allow Free Grind Retro to install apps. Allow it, come back, then tap Download again." = "Android demande une fois d'autoriser Free Grind Retro à installer des applications. Autorise-le, reviens, puis appuie à nouveau sur Télécharger.";
+"Could not download the update" = "Impossible de télécharger la mise à jour";
+"Download the .ipa" = "Télécharger le .ipa";
+"Downloading…" = "Téléchargement…";
+"Ephemeral album: kept on this phone for %@ more" = "Album éphémère : gardé sur ce téléphone encore %@";
+"Free Grind Retro %@ is available" = "Free Grind Retro %@ est disponible";
+"Install with TrollStore" = "Installer avec TrollStore";
+"Nearest first" = "Les plus proches d'abord";
+"New versions" = "Nouvelles versions";
+"Open the app to install it." = "Ouvre l'app pour l'installer.";
+"Play" = "Lire";
+"Release page" = "Page de la release";
+"Tap it again to try once more." = "Touche-la à nouveau pour réessayer.";
+"Tap to download and install it." = "Touche pour la télécharger et l'installer.";
+"The .apk for this phone is downloaded, then Android asks you to install it. Your data stays." = "Le .apk adapté à ce téléphone est téléchargé, puis Android te propose de l'installer. Tes données sont conservées.";
+"Too far away for a free Grindr account. It unlocks when they show in your grid, or once you have talked." = "Trop loin pour un compte Grindr gratuit. Ça se débloque quand il apparaît dans ta grille, ou une fois que vous avez discuté.";
+"Updates" = "Mises à jour";
+"⏳ Ephemeral album" = "⏳ Album éphémère";
+"⏳ Ephemeral album — tap to open" = "⏳ Album éphémère — touche pour l'ouvrir";

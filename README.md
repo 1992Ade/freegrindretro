@@ -95,7 +95,7 @@ No real hardware identifier is ever sent: no IMEI, no Android ID, no Apple IDFV/
 
 ## Notifications
 
-Grindr only sends push notifications to its own app. What Free Grind Retro offers instead, in *Me → Notifications and sounds* (state in December 2026, version 1.3.8):
+Grindr only sends push notifications to its own app. What Free Grind Retro offers instead, in *Me → Notifications and sounds* (state in December 2026, version 1.4.0):
 
 | | How | Battery | Delay | iPhone | Android |
 |---|---|---|---|---|---|

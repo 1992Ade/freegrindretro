@@ -42,6 +42,7 @@ open class MainActivity : Screen() {
 			finish()
 			return
 		}
+		Updates.opened(this, intent)   // the notification of a new version
 		content = FrameLayout(this)
 		root.addView(content, LinearLayout.LayoutParams(MATCH, 0, 1f))
 		navBorder = View(this).apply { setBackgroundColor(T.border) }
@@ -120,7 +121,8 @@ open class MainActivity : Screen() {
 
 	fun show(i: Int) {
 		if (i == current) {
-			tabs[i]?.again()
+			// The Explorer stays where it is: the arrow at its top goes back up.
+			if (i != 0) tabs[i]?.again()
 			return
 		}
 		current = i
@@ -149,11 +151,22 @@ open class MainActivity : Screen() {
 		if (!App.hasSession) return
 		Net.bg { try { Core.setActive(true) } catch (e: Throwable) {} }   // just signed in: nothing said so before
 		Phrases.syncIfDue()   // phrases added or removed on another device
+		Net.bg { Updates.auto(this) }   // a new version on GitHub: at most once a day
 		if (current >= 0) tabs[current]?.shown()
 		Notify.countUnread()
 	}
 
 	fun reloadGrid() { (tabs[0] as? ExplorerTab)?.reload() }
+
+	override fun onNewIntent(intent: Intent) {
+		super.onNewIntent(intent)
+		Updates.opened(this, intent)
+	}
+
+	override fun onPause() {
+		super.onPause()
+		(tabs[0] as? ExplorerTab)?.save()   // found again where it was, even if Android closes the app meanwhile
+	}
 
 	/** Hide the bottom tab bar during a selection, so a tab's action bar sits flush at the very bottom (like iOS). */
 	fun showBottomBar(show: Boolean) {
@@ -184,6 +197,7 @@ open class MainActivity : Screen() {
 	@Deprecated("Still the one called before Android 13")
 	override fun onBackPressed() {
 		if (current >= 0 && tabs[current]?.back() == true) return
-		@Suppress("DEPRECATION") super.onBackPressed()
+		// Back leads to the Explorer, and never out of the app: only Home leaves it.
+		if (current != 0) show(0)
 	}
 }

@@ -288,17 +288,19 @@ class ProfilePage(private val act: ProfileActivity, private val id: String, priv
 	private fun sendTap(type: Int, v: View) {
 		if (explainTapWait()) return
 		v.isEnabled = false
-		Net.req("POST", "/v2/taps/add", mapOf("recipientId" to (id.toLongOrNull() ?: 0L), "tapType" to type)) { r ->
+		// Too far for a free account: unlocked through the grid, then sent again (Reach).
+		Reach.act(id, { cb -> Net.req("POST", "/v2/taps/add", mapOf("recipientId" to (id.toLongOrNull() ?: 0L), "tapType" to type), done = cb) }) { r, far ->
 			v.isEnabled = true
+			if (far) { alert(L("Tap failed"), Reach.message()); return@act }
 			if (r.status == 425) {
 				// Sent from elsewhere (Grindr, another device): light it now, then ask Grindr which one.
 				SentTaps.sent(type, id)
 				paintTaps()
 				SentTaps.refresh(true) { paintTaps() }
 				explainTapWait()
-				return@req
+				return@act
 			}
-			if (r.error != null) { alert(L("Tap failed"), r.error); return@req }
+			if (r.error != null) { alert(L("Tap failed"), r.error); return@act }
 			SentTaps.sent(type, id)
 			paintTaps()
 			toast(if (r.json.flag("isMutual")) L("It's mutual!") else L("Tap sent"))
@@ -456,8 +458,8 @@ class ProfilePage(private val act: ProfileActivity, private val id: String, priv
 
 	private fun toggleFavorite() {
 		val on = !favorite
-		Net.req(if (on) "POST" else "DELETE", "/v3/me/favorites/$id") { r ->
-			if (r.error != null) { alert(L("Could not update favorites"), r.error); return@req }
+		Reach.act(id, { cb -> Net.req(if (on) "POST" else "DELETE", "/v3/me/favorites/$id", done = cb) }) { r, far ->
+			if (r.error != null) { alert(L("Could not update favorites"), if (far) Reach.message() else r.error); return@act }
 			favorite = on
 			People.setFavorite(id, on)
 			if (!on) note = null

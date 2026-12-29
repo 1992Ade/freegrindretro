@@ -77,7 +77,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		return groups;
 	}
 	if ([self.menu isEqualToString:@"notifications"])
-		return @[@[@"Notifications", @"Real-time notifications", @"Notification sound"],
+		return @[@[@"Notifications", @"Real-time notifications", @"Notification sound", @"New versions"],
 			@[@"Sound in the app", @"Sound when sending", @"Sound when receiving", @"Call ringtone", @"Vibration in the app"]];
 	if ([self.menu isEqualToString:@"display"])
 		return @[@[@"Theme", @"Language", @"Units", @"Grid columns", @"App icon", @"Maps app"],
@@ -103,7 +103,6 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		@[@"incognito", @"Incognito", @"Hide your profile from the grid", @"Profile and views", @"grindr"],
 		@[@"hideViewedMe", @"Hide my views", @"Others don't see you in Viewed Me", @"Profile and views", @"grindr"],
 		@[@"fg.reads.off", @"Send read receipts", @"", @"Messages", @"device"],
-		@[@"fg.typing.off", @"Show when I'm typing", @"", @"Messages", @"device"],
 		@[@"fg.giphy.off", @"GIF search (GIPHY)", @"", @"Messages", @"device"],
 		// Keeps a Honduras geohash on the session's refresh, which Grindr maps
 		// to a region where Unsend for everyone is free of charge.
@@ -213,6 +212,12 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		[s addTarget:self action:@selector(inAppToggled:) forControlEvents:UIControlEventValueChanged];
 		cell.accessoryView = s;
 		cell.selectionStyle = UITableViewCellSelectionStyleNone;
+	} else if ([title isEqualToString:@"New versions"]) {
+		UISwitch *s = [UISwitch new];
+		s.on = ![[NSUserDefaults standardUserDefaults] boolForKey:@"fg.updates.off"];
+		[s addTarget:self action:@selector(updatesToggled:) forControlEvents:UIControlEventValueChanged];
+		cell.accessoryView = s;
+		cell.selectionStyle = UITableViewCellSelectionStyleNone;
 	} else if ([title isEqualToString:@"Notifications"]) {
 		UISwitch *s = [UISwitch new];
 		s.on = [FGNotifier shared].enabled;
@@ -297,6 +302,8 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	[FGActions present:a from:self];
 }
 
+- (void)updatesToggled:(UISwitch *)s { [[NSUserDefaults standardUserDefaults] setBool:!s.on forKey:@"fg.updates.off"]; }
+
 - (void)inAppToggled:(UISwitch *)s { [[NSUserDefaults standardUserDefaults] setBool:!s.on forKey:s.tag == 1 ? @"fg.inapp.sound.off" : @"fg.inapp.vibration.off"]; }
 
 - (void)lockToggled:(UISwitch *)s { [FGAppLock setEnabled:s.on]; }
@@ -320,7 +327,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 }
 
 - (NSDictionary<NSString *, NSString *> *)chatSwitches {
-	return @{@"GIF search (GIPHY)": @"fg.giphy.off", @"Send read receipts": @"fg.reads.off", @"Show when I'm typing": @"fg.typing.off"};
+	return @{@"GIF search (GIPHY)": @"fg.giphy.off", @"Send read receipts": @"fg.reads.off"};
 }
 - (void)chatToggled:(UISwitch *)s { [[NSUserDefaults standardUserDefaults] setBool:!s.on forKey:s.accessibilityIdentifier]; }
 
@@ -371,34 +378,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 }
 
 // Compares with the .ipa of the latest release on GitHub.
-- (void)checkUpdates {
-	NSURL *api = [NSURL URLWithString:@"https://api.github.com/repos/1992Ade/freegrindretro/releases/latest"];
-	NSString *current = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-	[[[NSURLSession sharedSession] dataTaskWithURL:api completionHandler:^(NSData *data, NSURLResponse *r, NSError *e) {
-		NSDictionary *json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
-		NSString *latest = nil;
-		for (NSDictionary *asset in FGDicts(json[@"assets"])) {
-			NSString *name = asset[@"name"];
-			if ([name hasPrefix:@"FreeGrindRetro-"] && [name hasSuffix:@".ipa"]) {
-				latest = [[name stringByReplacingOccurrencesOfString:@"FreeGrindRetro-" withString:@""] stringByReplacingOccurrencesOfString:@".ipa" withString:@""];
-			}
-		}
-		dispatch_async(dispatch_get_main_queue(), ^{
-			if (!latest) { [FGUtil alert:self title:L(@"Could not check") message:e.localizedDescription]; return; }
-			if ([latest isEqualToString:current]) {
-				[FGUtil alert:self title:L(@"Up to date") message:[NSString stringWithFormat:L(@"Version %@"), current]];
-				return;
-			}
-			UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Update available")
-				message:[NSString stringWithFormat:L(@"Version %@ is available (you have %@)."), latest, current] preferredStyle:UIAlertControllerStyleAlert];
-			[a addAction:[UIAlertAction actionWithTitle:L(@"Later") style:UIAlertActionStyleCancel handler:nil]];
-			[a addAction:[UIAlertAction actionWithTitle:L(@"Open release") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-				[[UIApplication sharedApplication] openURL:[NSURL URLWithString:json[@"html_url"]] options:@{} completionHandler:nil];
-			}]];
-			[self presentViewController:a animated:YES completion:nil];
-		});
-	}] resume];
-}
+- (void)checkUpdates { [FGUpdates checkFrom:self]; }
 
 - (void)notifyToggled:(UISwitch *)s {
 	[FGNotifier shared].enabled = s.on;
@@ -738,6 +718,106 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 @property (nonatomic, strong) UIDocumentInteractionController *doc;
 @end
 
+#pragma mark - Albums kept until they expire
+
+// Someone else's album, kept on the iPhone from its first opening until it expires, so that a failed
+// load (or Grindr counting an opening that showed nothing) does not cost the one look the sender
+// gave. Nothing is kept past the end of the share: an expired album is deleted, and one without a
+// known end is deleted when Grindr says it is no longer shared.
+@interface FGAlbumCache : NSObject
+@end
+
+@implementation FGAlbumCache
+
++ (NSString *)dir {
+	NSString *d = [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject stringByAppendingPathComponent:@"albums"];
+	[[NSFileManager defaultManager] createDirectoryAtPath:d withIntermediateDirectories:YES attributes:nil error:nil];
+	return d;
+}
++ (NSString *)meta:(NSString *)albumId { return [[self dir] stringByAppendingPathComponent:[albumId stringByAppendingString:@".json"]]; }
++ (NSString *)files:(NSString *)albumId { return [[self dir] stringByAppendingPathComponent:albumId]; }
+
++ (nullable NSDictionary *)read:(NSString *)albumId {
+	NSData *d = [NSData dataWithContentsOfFile:[self meta:albumId]];
+	id j = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+	return [j isKindOfClass:[NSDictionary class]] ? j : nil;
+}
+
++ (double)nowMs { return [[NSDate date] timeIntervalSince1970] * 1000; }
+
+// An ephemeral album whose end Grindr did not give is kept one day after its first opening.
++ (void)keep:(NSString *)albumId content:(NSArray<NSDictionary *> *)content expires:(double)expires ephemeral:(BOOL)ephemeral {
+	double end = expires > 0 ? expires : (ephemeral ? [self nowMs] + 24 * 3600e3 : 0);
+	double kept = FGDbl([self read:albumId][@"expires"]);
+	if (kept > 0) end = kept;   // the first opening's end stays
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+		NSString *folder = [self files:albumId];
+		[[NSFileManager defaultManager] createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
+		NSMutableArray *list = [NSMutableArray array];
+		dispatch_semaphore_t wait = dispatch_semaphore_create(0);
+		for (NSUInteger n = 0; n < content.count; n++) {
+			NSMutableDictionary *c = [content[n] mutableCopy];
+			BOOL video = [[FGUtil str:c[@"contentType"]] hasPrefix:@"video"];
+			NSDictionary *wanted = @{@"url": [NSString stringWithFormat:@"%lu%@", (unsigned long)n, video ? @".mp4" : @".jpg"],
+				@"thumbUrl": [NSString stringWithFormat:@"%lu-thumb.jpg", (unsigned long)n]};
+			for (NSString *key in wanted) {
+				NSString *remote = [FGUtil str:c[key]];
+				if ([key isEqualToString:@"thumbUrl"] && !video) continue;
+				NSString *local = [folder stringByAppendingPathComponent:wanted[key]];
+				if (![[NSFileManager defaultManager] fileExistsAtPath:local] && remote.length) {
+					[[FGCore shared] fetchMedia:remote video:video && [key isEqualToString:@"url"] completion:^(NSData *data) {
+						if (data) [data writeToFile:local atomically:YES];
+						dispatch_semaphore_signal(wait);
+					}];
+					dispatch_semaphore_wait(wait, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(120 * NSEC_PER_SEC)));
+				}
+				if ([[NSFileManager defaultManager] fileExistsAtPath:local]) c[key] = [@"file://" stringByAppendingString:local];
+			}
+			[list addObject:c];
+		}
+		NSData *d = [NSJSONSerialization dataWithJSONObject:@{@"expires": @(end), @"ephemeral": @(ephemeral), @"content": list} options:0 error:nil];
+		[d writeToFile:[self meta:albumId] atomically:YES];
+	});
+}
+
+// The kept copy, if any and not expired.
++ (nullable NSArray<NSDictionary *> *)get:(NSString *)albumId {
+	NSDictionary *j = [self read:albumId];
+	if (!j) return nil;
+	double end = FGDbl(j[@"expires"]);
+	if (end > 0 && end < [self nowMs]) { [self forget:albumId]; return nil; }
+	NSArray *c = FGDicts(j[@"content"]);
+	return c.count ? c : nil;
+}
+
++ (double)expires:(NSString *)albumId { return FGDbl([self read:albumId][@"expires"]); }
+
+// Grindr says it is no longer shared: kept only if its known end is still ahead (an ephemeral album).
++ (void)noLongerShared:(NSString *)albumId {
+	NSDictionary *j = [self read:albumId];
+	if (j && FGDbl(j[@"expires"]) <= [self nowMs]) [self forget:albumId];
+}
+
++ (void)forget:(NSString *)albumId {
+	[[NSFileManager defaultManager] removeItemAtPath:[self meta:albumId] error:nil];
+	[[NSFileManager defaultManager] removeItemAtPath:[self files:albumId] error:nil];
+}
+
+// Expired albums go.
++ (void)sweep {
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+		for (NSString *f in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:[self dir] error:nil]) {
+			if (![f hasSuffix:@".json"]) continue;
+			NSString *albumId = [f stringByDeletingPathExtension];
+			NSDictionary *j = [self read:albumId];
+			double end = FGDbl(j[@"expires"]);
+			if (!j || (end > 0 && end < [self nowMs])) [self forget:albumId];
+		}
+	});
+}
+
+@end
+
 @implementation FGAlbumViewController
 
 - (instancetype)initWithAlbumId:(NSString *)albumId title:(NSString *)title mine:(BOOL)mine {
@@ -832,17 +912,44 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 }
 
 - (void)load {
+	if (!self.mine) [FGAlbumCache sweep];
 	FGJSONBlock done = ^(id json, NSInteger s, NSError *e) {
 		// Taken back or expired: the shared albums list must drop it.
 		if (!self.mine && (s == 403 || s == 404)) [[NSNotificationCenter defaultCenter] postNotificationName:FGAlbumsChangedNotification object:nil];
-		NSArray *content = [FGUtil value:json path:@"content"];
-		self.content = FGDicts(content);
-		if (e) self.empty.text = s == 403 ? L(@"This album is no longer shared with you.") : e.localizedDescription;
-		else self.empty.text = self.content.count ? nil : L(@"Empty album.");
+		NSArray *got = FGDicts([FGUtil value:json path:@"content"]);
+		NSArray *kept = self.mine ? nil : [FGAlbumCache get:self.albumId];
+		BOOL fromCopy = NO;
+		if (!self.mine && !e && got.count) {
+			// Someone else's album, seen: kept on the iPhone until it expires.
+			self.content = got;
+			[FGAlbumCache keep:self.albumId content:got expires:self.expires ephemeral:self.ephemeral];
+		} else if (kept && (e || !got.count)) {
+			// Refused or failed after the first opening: the copy kept on the iPhone, until its end.
+			if (s == 403) [FGAlbumCache noLongerShared:self.albumId];
+			self.content = [FGAlbumCache get:self.albumId] ?: @[];
+			fromCopy = self.content.count > 0;
+		} else {
+			self.content = got;
+		}
+		if (fromCopy) self.empty.text = [self keptNote];
+		else if (e) self.empty.text = s == 403 ? L(@"This album is no longer shared with you.") : e.localizedDescription;
+		else if (!self.content.count) self.empty.text = L(@"Empty album.");
+		else self.empty.text = (self.ephemeral || self.expires > 0) ? [self keptNote] : nil;
 		[self.collectionView reloadData];
 	};
 	if (self.mine) [[FGCore shared] request:@"GET" path:[NSString stringWithFormat:@"/v2/albums/%@", self.albumId] body:nil completion:done];
 	else [FGAPI openAlbum:self.albumId completion:done];
+}
+
+// An ephemeral album says so, with how long it stays.
+- (NSString *)keptNote {
+	double end = [FGAlbumCache expires:self.albumId];
+	if (end <= 0) end = self.expires;
+	double rest = end - [[NSDate date] timeIntervalSince1970] * 1000;
+	if (rest <= 0) return L(@"⏳ Ephemeral album");
+	NSString *left = rest < 3600e3 ? [NSString stringWithFormat:L(@"%.0f min"), ceil(rest / 60e3)]
+		: rest < 86400e3 ? [NSString stringWithFormat:L(@"%.0f h"), rest / 3600e3] : [NSString stringWithFormat:L(@"%.0f d"), rest / 86400e3];
+	return [@"⏳ " stringByAppendingString:[NSString stringWithFormat:L(@"Ephemeral album: kept on this phone for %@ more"), left]];
 }
 
 - (NSString *)thumb:(NSDictionary *)c {
@@ -891,18 +998,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 		[UIView performWithoutAnimation:^{ [cv reloadItemsAtIndexPaths:@[ip]]; }];
 		return;
 	}
-	if ([[FGUtil str:c[@"contentType"]] hasPrefix:@"video"]) {
-		NSString *url = [FGUtil str:c[@"url"]];
-		if (!url.length) return;
-		// Someone else's album stays in the app: no share button.
-		[self presentViewController:[[FGVideoViewer alloc] initWithLoader:^(void (^done)(NSURL *)) {
-			[[FGImageLoader shared] loadData:url completion:^(NSData *data) {
-				NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"fg-%@.mp4", [FGUtil uuid]]];
-				done(data && [data writeToFile:path atomically:YES] ? [NSURL fileURLWithPath:path] : nil);
-			}];
-		} allowShare:self.mine] animated:YES completion:nil];
-		return;
-	}
+	if ([[FGUtil str:c[@"contentType"]] hasPrefix:@"video"]) { [self showPhotosFrom:ip.item]; return; }   // swiped with the photos
 	if (self.mine) {
 		UIAlertController *a = [UIAlertController alertControllerWithTitle:nil message:nil preferredStyle:UIAlertControllerStyleActionSheet];
 		[a addAction:[UIAlertAction actionWithTitle:L(@"View") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self showPhotosFrom:ip.item]; }]];
@@ -960,18 +1056,18 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	}];
 }
 
+// Photos and videos in one row, swiped from one to the next.
 - (void)showPhotosFrom:(NSInteger)index {
-	NSMutableArray *urls = [NSMutableArray array];
-	NSInteger start = 0;
-	for (NSInteger i = 0; i < (NSInteger)self.content.count; i++) {
-		NSDictionary *c = self.content[i];
-		if ([[FGUtil str:c[@"contentType"]] hasPrefix:@"video"]) continue;
-		if (i == index) start = urls.count;
+	NSMutableArray *urls = [NSMutableArray array], *videos = [NSMutableArray array];
+	for (NSDictionary *c in self.content) {
+		BOOL video = [[FGUtil str:c[@"contentType"]] hasPrefix:@"video"];
 		NSString *url = [FGUtil str:c[@"url"]];
-		[urls addObject:url.length ? url : [self thumb:c]];
+		[urls addObject:video || !url.length ? [self thumb:c] : url];
+		[videos addObject:video ? url : @""];
 	}
 	// Saving only for my own albums; someone else's album stays in the app.
-	FGPhotoViewer *viewer = [[FGPhotoViewer alloc] initWithURLs:urls index:start allowSave:self.mine];
+	FGPhotoViewer *viewer = [[FGPhotoViewer alloc] initWithURLs:urls index:index allowSave:self.mine];
+	viewer.videos = videos;
 	[self presentViewController:viewer animated:YES completion:nil];
 }
 
@@ -1133,12 +1229,37 @@ static UIButton *FGPill(NSString *title, UIColor *color) {
 		if (self.image) iv.image = self.image;
 		else [iv fg_setURL:self.urls[i] placeholder:nil];
 		[z addSubview:iv];
+		// A video among the photos (album): its picture with a play button, the player on a tap.
+		if (i < (NSInteger)self.videos.count && self.videos[i].length) {
+			z.maximumZoomScale = 1;
+			UIButton *play = [UIButton buttonWithType:UIButtonTypeCustom];
+			[play setTitle:@"▶" forState:UIControlStateNormal];
+			play.titleLabel.font = [UIFont systemFontOfSize:34];
+			play.backgroundColor = [UIColor colorWithWhite:0 alpha:0.6];
+			play.layer.cornerRadius = 36;
+			play.frame = CGRectMake(s.width / 2 - 36, s.height / 2 - 36, 72, 72);
+			play.tag = i;
+			play.accessibilityLabel = L(@"Play");
+			[play addTarget:self action:@selector(playVideo:) forControlEvents:UIControlEventTouchUpInside];
+			[z addSubview:play];
+		}
 		[self.pages addSubview:z];
 		self.zooms[@(i)] = z;
 	}
 	[self.count setTitle:[NSString stringWithFormat:@"%ld / %lu", (long)index + 1, (unsigned long)self.urls.count] forState:UIControlStateNormal];
 	self.count.hidden = self.urls.count < 2;
 	if (index <= 1) [self askOlder];
+}
+
+- (void)playVideo:(UIButton *)b {
+	NSString *url = b.tag < (NSInteger)self.videos.count ? self.videos[b.tag] : @"";
+	if (!url.length) return;
+	[self presentViewController:[[FGVideoViewer alloc] initWithLoader:^(void (^done)(NSURL *)) {
+		[[FGImageLoader shared] loadData:url completion:^(NSData *data) {
+			NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"fg-%@.mp4", [FGUtil uuid]]];
+			done(data && [data writeToFile:path atomically:YES] ? [NSURL fileURLWithPath:path] : nil);
+		}];
+	} allowShare:self.allowSave] animated:YES completion:nil];
 }
 
 - (void)askOlder {
@@ -1162,6 +1283,11 @@ static UIButton *FGPill(NSString *title, UIColor *color) {
 	}
 	self.asking = NO;
 	self.urls = [urls arrayByAddingObjectsFromArray:self.urls];
+	if (self.videos.count) {
+		NSMutableArray *none = [NSMutableArray array];
+		for (NSUInteger k = 0; k < urls.count; k++) [none addObject:@""];
+		self.videos = [none arrayByAddingObjectsFromArray:self.videos];
+	}
 	self.index += urls.count;
 	if (self.laidOut.width > 0) [self rebuild];
 }
@@ -1530,6 +1656,128 @@ static UIButton *FGPill(NSString *title, UIColor *color) {
 	};
 	if (self.forEmail) [FGAPI changeEmail:email password:next completion:done];
 	else [FGAPI changePassword:self.fields[1].text to:next completion:done];
+}
+
+@end
+
+#pragma mark - New versions
+
+// New versions on GitHub: checked by hand in Me, and by itself at most once a day (at opening, and
+// with the periodic background check, which notifies) unless turned off in Me. The .ipa goes straight
+// to TrollStore when it is there; otherwise it is downloaded and offered to Filza or another app.
+@implementation FGUpdates
+
+static NSString *const FGReleaseAPI = @"https://api.github.com/repos/1992Ade/freegrindretro/releases/latest";
+static NSString *const FGReleasePage = @"https://github.com/1992Ade/freegrindretro/releases/latest";
+
++ (NSString *)current { return [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"0"; }
+
+// "1.10.0" is newer than "1.9.2".
++ (BOOL)version:(NSString *)a newerThan:(NSString *)b {
+	NSArray *x = [a componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@".-"]];
+	NSArray *y = [b componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@".-"]];
+	for (NSUInteger i = 0; i < MAX(x.count, y.count); i++) {
+		NSInteger p = i < x.count ? [x[i] integerValue] : 0, q = i < y.count ? [y[i] integerValue] : 0;
+		if (p != q) return p > q;
+	}
+	return NO;
+}
+
+// {version, ipa (download address, may be nil)} or nil.
++ (void)fetch:(void (^)(NSDictionary *_Nullable release))done {
+	NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:FGReleaseAPI]];
+	req.timeoutInterval = 15;
+	[[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *r, NSError *e) {
+		NSDictionary *json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+		NSString *version = [[FGUtil str:json[@"tag_name"]] stringByReplacingOccurrencesOfString:@"v" withString:@"" options:NSAnchoredSearch range:NSMakeRange(0, [FGUtil str:json[@"tag_name"]].length)];
+		NSString *ipa = nil;
+		for (NSDictionary *asset in FGDicts(json[@"assets"])) if ([[FGUtil str:asset[@"name"]] hasSuffix:@".ipa"]) ipa = [FGUtil str:asset[@"browser_download_url"]];
+		dispatch_async(dispatch_get_main_queue(), ^{ done(version.length ? @{@"version": version, @"ipa": ipa ?: @""} : nil); });
+	}] resume];
+}
+
++ (void)checkFrom:(UIViewController *)vc {
+	[self fetch:^(NSDictionary *release) {
+		if (!release) { [FGUtil alert:vc title:L(@"Could not check") message:nil]; return; }
+		if (![self version:release[@"version"] newerThan:[self current]]) {
+			[FGUtil alert:vc title:L(@"Up to date") message:[NSString stringWithFormat:L(@"Version %@"), [self current]]];
+			return;
+		}
+		[self offer:release from:vc];
+	}];
+}
+
++ (void)offer:(NSDictionary *)release from:(UIViewController *)vc {
+	[[NSUserDefaults standardUserDefaults] setObject:release[@"version"] forKey:@"fg.updates.offered"];
+	NSString *ipa = release[@"ipa"];
+	NSURL *troll = ipa.length ? [NSURL URLWithString:[@"apple-magnifier://install?url=" stringByAppendingString:[ipa stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet alphanumericCharacterSet]]]] : nil;
+	BOOL trollStore = troll && [[UIApplication sharedApplication] canOpenURL:troll];
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Update available")
+		message:[NSString stringWithFormat:L(@"Version %@ is available (you have %@)."), release[@"version"], [self current]] preferredStyle:UIAlertControllerStyleAlert];
+	if (trollStore) [a addAction:[UIAlertAction actionWithTitle:L(@"Install with TrollStore") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+		[[UIApplication sharedApplication] openURL:troll options:@{} completionHandler:nil];
+	}]];
+	if (ipa.length) [a addAction:[UIAlertAction actionWithTitle:L(@"Download the .ipa") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self download:ipa from:vc]; }]];
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Open release") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+		[[UIApplication sharedApplication] openURL:[NSURL URLWithString:FGReleasePage] options:@{} completionHandler:nil];
+	}]];
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Later") style:UIAlertActionStyleCancel handler:nil]];
+	[vc presentViewController:a animated:YES completion:nil];
+}
+
+// Jailbreak + AppSync: the file, offered to Filza (or any app that installs it).
++ (void)download:(NSString *)ipa from:(UIViewController *)vc {
+	[FGUtil alert:vc title:L(@"Downloading…") message:nil];
+	[[[NSURLSession sharedSession] downloadTaskWithURL:[NSURL URLWithString:ipa] completionHandler:^(NSURL *tmp, NSURLResponse *r, NSError *e) {
+		NSURL *file = tmp ? [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:r.suggestedFilename ?: @"FreeGrindRetro.ipa"]] : nil;
+		if (file) { [[NSFileManager defaultManager] removeItemAtURL:file error:nil]; [[NSFileManager defaultManager] moveItemAtURL:tmp toURL:file error:nil]; }
+		dispatch_async(dispatch_get_main_queue(), ^{
+			[vc dismissViewControllerAnimated:YES completion:^{
+				if (!file || e) { [FGUtil alert:vc title:L(@"Could not download the update") message:e.localizedDescription]; return; }
+				UIActivityViewController *share = [[UIActivityViewController alloc] initWithActivityItems:@[file] applicationActivities:nil];
+				share.popoverPresentationController.sourceView = vc.view;
+				share.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(vc.view.bounds), CGRectGetMidY(vc.view.bounds), 1, 1);
+				[vc presentViewController:share animated:YES completion:nil];
+			}];
+		});
+	}] resume];
+}
+
+// Looked up at most once a day; the newest version found is kept for the next opening.
++ (void)lookUp:(void (^)(void))done {
+	NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+	if ([d boolForKey:@"fg.updates.off"] || [[NSDate date] timeIntervalSince1970] - [d doubleForKey:@"fg.updates.checked"] < 20 * 3600) { done(); return; }
+	[d setDouble:[[NSDate date] timeIntervalSince1970] forKey:@"fg.updates.checked"];
+	[self fetch:^(NSDictionary *release) {
+		if (release) [d setObject:release forKey:@"fg.updates.latest"];
+		done();
+	}];
+}
+
++ (void)autoFrom:(UIViewController *)vc {
+	[self lookUp:^{
+		NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+		NSDictionary *latest = [d dictionaryForKey:@"fg.updates.latest"];
+		if ([d boolForKey:@"fg.updates.off"] || !latest || ![self version:latest[@"version"] newerThan:[self current]]) return;
+		if ([latest[@"version"] isEqualToString:[d stringForKey:@"fg.updates.offered"]]) return;   // said once per version
+		UIViewController *top = vc;
+		while (top.presentedViewController) top = top.presentedViewController;
+		[self offer:latest from:top];
+	}];
+}
+
++ (void)backgroundCheck:(void (^)(void))done {
+	[self lookUp:^{
+		NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+		NSDictionary *latest = [d dictionaryForKey:@"fg.updates.latest"];
+		if ([d boolForKey:@"fg.updates.off"] || !latest || ![self version:latest[@"version"] newerThan:[self current]]
+			|| [latest[@"version"] isEqualToString:[d stringForKey:@"fg.updates.notified"]]) { done(); return; }
+		[d setObject:latest[@"version"] forKey:@"fg.updates.notified"];
+		UNMutableNotificationContent *c = [UNMutableNotificationContent new];
+		c.title = [NSString stringWithFormat:L(@"Free Grind Retro %@ is available"), latest[@"version"]];
+		c.body = L(@"Open the app to install it.");
+		[[UNUserNotificationCenter currentNotificationCenter] addNotificationRequest:[UNNotificationRequest requestWithIdentifier:@"fg.update" content:c trigger:nil] withCompletionHandler:^(NSError *e) { done(); }];
+	}];
 }
 
 @end

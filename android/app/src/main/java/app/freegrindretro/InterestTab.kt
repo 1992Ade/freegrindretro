@@ -32,7 +32,7 @@ class InterestTab(act: MainActivity) : Tab(act) {
 	init {
 		val column = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
 		val bar = NavBar(act)
-		bar.middle = Segment(act, listOf(L("Taps"), L("Viewed me"))) { showViews = it == 1; paint() }
+		bar.middle = act.roomy(Segment(act, listOf(L("Taps"), L("Viewed me"))) { showViews = it == 1; paint() })
 		column.addView(bar, LinearLayout.LayoutParams(MATCH, act.dp(NavBar.HEIGHT)))
 		column.addView(View(act).apply { setBackgroundColor(T.border) }, LinearLayout.LayoutParams(MATCH, 1))
 		list.layoutManager = LinearLayoutManager(act)

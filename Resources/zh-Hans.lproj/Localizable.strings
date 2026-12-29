@@ -937,3 +937,26 @@
 "Messages arrive at once and the battery is spared. Grindr sends its notifications through Google to the companion app; your Grindr session stays on this phone." = "消息立即送达且省电。Grindr 通过 Google 将通知发送给配套应用；你的 Grindr 会话保留在此手机上。";
 "Install the companion app, then come back here: it turns itself on. It also needs Google Play Services or microG (with microG, turn on Cloud Messaging in its settings). Your Grindr session stays on this phone." = "安装配套应用后回到这里，它会自动开启。还需要 Google Play 服务或 microG（使用 microG 时请在其设置中开启 Cloud Messaging）。你的 Grindr 会话保留在此手机上。";
 "Network error" = "网络错误";
+
+/* 1.4.0 */
+"A notification when an update is out (checked on GitHub once a day)" = "有更新时发送通知（每天在 GitHub 上检查一次）";
+"Allow installing the update" = "允许安装更新";
+"Android asks once to allow Free Grind Retro to install apps. Allow it, come back, then tap Download again." = "Android 会请求一次允许 Free Grind Retro 安装应用。允许后返回，再点一次“下载”。";
+"Could not download the update" = "无法下载更新";
+"Download the .ipa" = "下载 .ipa";
+"Downloading…" = "正在下载…";
+"Ephemeral album: kept on this phone for %@ more" = "限时相册：在本机再保留 %@";
+"Free Grind Retro %@ is available" = "Free Grind Retro %@ 已推出";
+"Install with TrollStore" = "用 TrollStore 安装";
+"Nearest first" = "最近的优先";
+"New versions" = "新版本";
+"Open the app to install it." = "打开应用以安装。";
+"Play" = "播放";
+"Release page" = "发布页面";
+"Tap it again to try once more." = "再点一次即可重试。";
+"Tap to download and install it." = "点按以下载并安装。";
+"The .apk for this phone is downloaded, then Android asks you to install it. Your data stays." = "将下载适合本机的 .apk，然后 Android 会请你安装。你的数据会保留。";
+"Too far away for a free Grindr account. It unlocks when they show in your grid, or once you have talked." = "距离太远，免费 Grindr 账号无法操作。对方出现在你的网格中或你们聊过后即可解锁。";
+"Updates" = "更新";
+"⏳ Ephemeral album" = "⏳ 限时相册";
+"⏳ Ephemeral album — tap to open" = "⏳ 限时相册 — 点按打开";

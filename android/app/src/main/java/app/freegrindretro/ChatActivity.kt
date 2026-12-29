@@ -64,9 +64,7 @@ class ChatActivity : Screen() {
 	private var lastRead = 0.0                 // the other person read up to here (ms)
 	// Typing indicator, both directions (like iOS).
 	private var theyType = false
-	private var typingSentAt = 0L
 	private val clearTheirTyping = Runnable { setTheyTyping(false) }
-	private val clearMyTyping = Runnable { sendTyping(false) }
 	private val live: (String, JSONObject) -> Unit = { type, payload -> event(type, payload) }
 	// Grindr announces "read" only to its subscribers; asked again, the conversation always says it.
 	private val askRead = object : Runnable {
@@ -230,7 +228,7 @@ class ChatActivity : Screen() {
 			background = rounded(T.field, dp(18).toFloat(), dp(1), T.border)
 			setPadding(dp(14), dp(8), dp(14), dp(8))
 			// Announce typing to the other person (throttled), unless turned off.
-			addTextChangedListener(typed { t -> sendButton.alpha = if (t.isEmpty()) 0.45f else 1f; sendTyping(t.isNotEmpty()) })
+			addTextChangedListener(typed { t -> sendButton.alpha = if (t.isEmpty()) 0.45f else 1f })
 		}
 		row.addView(input, LinearLayout.LayoutParams(0, WRAP, 1f))
 		sendButton = ImageView(this).apply {
@@ -257,7 +255,6 @@ class ChatActivity : Screen() {
 
 	override fun onPause() {
 		super.onPause()
-		sendTyping(false)
 		Net.main.removeCallbacks(askRead)
 		if (open == conversation) open = ""
 	}
@@ -347,21 +344,7 @@ class ChatActivity : Screen() {
 		paintHead()
 	}
 
-	/** Announce my own typing to Grindr, at most one request every 5 seconds. */
-	private fun sendTyping(typing: Boolean) {
-		Net.main.removeCallbacks(clearMyTyping)
-		if (typing) {
-			if (Prefs.p.getBoolean("fg.typing.off", false) || messages.isEmpty()) return
-			Net.main.postDelayed(clearMyTyping, 6_000L)
-			val now = System.currentTimeMillis()
-			if (now - typingSentAt < 5_000L) return
-			typingSentAt = now
-		} else {
-			if (typingSentAt == 0L) return
-			typingSentAt = 0L
-		}
-		Net.req("POST", "/v4/chatstatus/typing", mapOf("conversationId" to conversation, "status" to if (typing) "Typing" else "Cleared"))
-	}
+	// My own typing is not announced: Grindr refuses it in many conversations (403), and it told the other side what I was doing.
 
 	private fun event(type: String, payload: JSONObject) {
 		if (type == "chat.v1.message.send.response") { answered(payload); return }
@@ -392,9 +375,9 @@ class ChatActivity : Screen() {
 	private fun toggleFavorite() {
 		val on = !favorite
 		star.isEnabled = false
-		Net.req(if (on) "POST" else "DELETE", "/v3/me/favorites/$profile") { r ->
+		Reach.act(profile, { cb -> Net.req(if (on) "POST" else "DELETE", "/v3/me/favorites/$profile", done = cb) }) { r, far ->
 			star.isEnabled = true
-			if (r.error != null) { alert(L("Could not update favorites"), r.error); return@req }
+			if (r.error != null) { alert(L("Could not update favorites"), if (far) Reach.message() else r.error); return@act }
 			favorite = on
 			People.setFavorite(profile, on)
 			paintStar()
@@ -407,7 +390,6 @@ class ChatActivity : Screen() {
 		val text = input.text.toString().trim()
 		if (text.isEmpty() || profile.isEmpty()) return
 		input.setText("")
-		sendTyping(false)   // the message is on its way: stop announcing typing
 		send("Text", mapOf("text" to text))
 	}
 
@@ -455,11 +437,16 @@ class ChatActivity : Screen() {
 	/** What went over the real-time connection, until it is answered (402 on a view-once is offered again). */
 	private val outbounds = HashMap<String, HashMap<String, Any>>()
 
-	private fun post(ref: String, type: String, outbound: HashMap<String, Any>) = Net.req("POST", "/v4/chat/message/send", outbound) { r ->
-		// 402 on a view-once: Grindr limits them on free accounts since Sep 2026.
-		// Offer the Honduras bypass for this send only (mirrors iOS).
-		if (r.status == 402 && type == "ExpiringImage") offerHondurasForViewOnce(ref, outbound) else sent(ref, r)
-	}
+	private fun post(ref: String, type: String, outbound: HashMap<String, Any>) =
+		Reach.act(profile, { cb -> Net.req("POST", "/v4/chat/message/send", outbound, done = cb) }) { r, far ->
+			// 402 on a view-once: Grindr limits them on free accounts since Sep 2026.
+			// Offer the Honduras bypass for this send only (mirrors iOS).
+			when {
+				far -> failed(ref, Reach.message())
+				r.status == 402 && type == "ExpiringImage" -> offerHondurasForViewOnce(ref, outbound)
+				else -> sent(ref, r)
+			}
+		}
 
 	/** No answer after 15 seconds: look at the conversation before calling it lost. */
 	private fun checkSent(ref: String) {
@@ -492,6 +479,12 @@ class ChatActivity : Screen() {
 		if (status >= 400) {
 			// 402 on a view-once: the Honduras bypass is offered, as for a normal request (iOS too).
 			if (status == 402 && i >= 0 && out?.get("type") == "ExpiringImage") { offerHondurasForViewOnce(ref, out); return }
+			// Too far for a free account: unlocked through the grid, then sent again as a normal request.
+			val payload = answer.optJSONObject("payload")
+			if (status == 403 && i >= 0 && out != null && (payload == null || payload.length() == 0 || payload.optString("type").endsWith("unauthorized_action"))) {
+				Reach.unlock(profile) { ok -> if (ok) post(ref, out["type"] as String, out) else failed(ref, Reach.message()) }
+				return
+			}
 			failed(ref, answer.str("payload.message").ifEmpty { "HTTP $status" }); return
 		}
 		val stored = answer.optJSONObject("payload") ?: return
@@ -626,7 +619,11 @@ class ChatActivity : Screen() {
 			}
 			type == "AlbumContentReply" -> "🗂 " + m.str("body.albumContentReply")
 			type == "AlbumContentReaction" -> L("🔥 Reacted to an album photo")
-			isAlbum(type) -> if (m.given("body.isViewable") && !m.flag("body.isViewable")) L("🗂 Album (no longer shared)") else L("🗂 Album — tap to open")
+			isAlbum(type) -> when {
+				type.startsWith("ExpiringAlbum") -> L("⏳ Ephemeral album — tap to open")
+				m.given("body.isViewable") && !m.flag("body.isViewable") -> L("🗂 Album (no longer shared)")
+				else -> L("🗂 Album — tap to open")
+			}
 			type == "Location" -> L("📍 Location — tap to open in Maps")
 			type == "Audio" -> L("🎤 Voice message — tap to play")
 			type == "Video" || type == "NonExpiringVideo" -> L("🎬 Video — tap to play")
@@ -932,7 +929,8 @@ class ChatActivity : Screen() {
 			type == "Audio" -> toggleVoice(m)
 			type == "Video" || type == "NonExpiringVideo" -> openVideo(m)
 			isAlbum(type) -> m.str("body.albumId").takeIf { it.isNotEmpty() }?.let {
-				startActivity(Intent(this, AlbumActivity::class.java).putExtra("id", it).putExtra("mine", mine).putExtra("title", if (mine) L("Album") else idle()).putExtra("owner", if (mine) "" else profile).putExtra("ownerName", name))
+				startActivity(Intent(this, AlbumActivity::class.java).putExtra("id", it).putExtra("mine", mine).putExtra("title", if (mine) L("Album") else idle()).putExtra("owner", if (mine) "" else profile).putExtra("ownerName", name)
+					.putExtra("ephemeral", type.startsWith("ExpiringAlbum")).putExtra("expires", m.num("body.expiresAt").toLong()))
 			}
 		}
 	}
@@ -980,13 +978,15 @@ class ChatActivity : Screen() {
 		Net.req("GET", "/v4/chat/conversation/$conversation/message/$mid") { r ->
 			val url = r.json.str("message.body.url").ifEmpty { r.json.str("body.url") }
 			if (r.error != null || url.isEmpty()) { busy(null); alert(L("Could not load the photo"), r.error ?: L("It was already opened.")); return@req }
+			// Grindr counts the opening as soon as it gives the address: kept at once, so that a
+			// photo that fails to load can still be tried again while the conversation is open.
+			openedOnce[mid] = url
+			list.adapter?.notifyDataSetChanged()
 			Net.bg {
 				val got = Img.fetch(url)
 				Net.ui {
 					busy(null)
-					if (got == null) { alert(L("Could not load the photo")); return@ui }
-					openedOnce[mid] = url
-					list.adapter?.notifyDataSetChanged()
+					if (got == null) { alert(L("Could not load the photo"), L("Tap it again to try once more.")); return@ui }
 					showOnce(url)
 				}
 			}

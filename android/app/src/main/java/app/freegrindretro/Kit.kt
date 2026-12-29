@@ -274,12 +274,38 @@ class Segment(ctx: Context, names: List<String>, private val picked: (Int) -> Un
 		for (t in items) addView(t, LayoutParams(WRAP, dp(30)))
 		paint()
 	}
+	/** The part under [x] (in this view's coordinates), the nearest one outside it. */
+	fun pickAt(x: Float) {
+		val i = items.indexOfFirst { x < it.right }.let { if (it < 0) items.size - 1 else it }
+		if (selected != i) { selected = i; picked(i) }
+	}
+
 	private fun paint() {
 		for ((i, t) in items.withIndex()) {
 			t.background = if (i == selected) rounded(T.accent, dp(15).toFloat()) else null
 			t.setTextColor(if (i == selected) T.accentText else T.text)
 			t.isSelected = i == selected
 		}
+	}
+}
+
+/** A Segment in a bar, drawn the same but touched over the whole height of the bar and a little
+ *  on each side: a quick touch just beside the pill still picks the nearest part. */
+fun Context.roomy(seg: Segment): View = object : FrameLayout(this) {
+	init {
+		setPadding(dp(14), 0, dp(14), 0)
+		addView(seg, LayoutParams(WRAP, dp(34), Gravity.CENTER))
+	}
+	override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+		super.onMeasure(widthSpec, heightSpec)
+		val h = MeasureSpec.getSize(heightSpec)
+		if (MeasureSpec.getMode(heightSpec) != MeasureSpec.UNSPECIFIED && h > measuredHeight) setMeasuredDimension(measuredWidth, h)
+	}
+	override fun onInterceptTouchEvent(e: android.view.MotionEvent) = true
+	@android.annotation.SuppressLint("ClickableViewAccessibility")
+	override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+		if (e.action == android.view.MotionEvent.ACTION_UP) seg.pickAt(e.x - seg.left)
+		return true
 	}
 }
 

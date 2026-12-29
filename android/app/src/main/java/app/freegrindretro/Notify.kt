@@ -197,6 +197,7 @@ class NotifyJob : JobService() {
 	override fun onStartJob(params: JobParameters): Boolean {
 		Net.bg {
 			try { Notify.check(this) } catch (e: Throwable) {}
+			try { Updates.auto(this) } catch (e: Throwable) {}   // a new version, at most once a day
 			jobFinished(params, false)
 		}
 		return true
