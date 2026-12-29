@@ -184,6 +184,8 @@ Download `FreeGrindRetro-<version>.ipa` from the [latest release](../../releases
 
 **TrollStore**: open or share the `.ipa` with [TrollStore](https://github.com/opa334/TrollStore) → **Install**. To update, open the new `.ipa` the same way: it installs over the old one and you stay signed in.
 
+**AltStore / SideStore source**: add `https://github.com/1992Ade/freegrindretro/releases/latest/download/altstore.json` in *Sources → +*. Free Grind Retro then shows up in the store, and new versions arrive there as updates. The source is written from each release's `.ipa`.
+
 **Sideload**: [SideStore](https://sidestore.io) is the one I recommend on iOS 14 and later. You need a computer only once, to install it; after that it signs the app again **on the iPhone itself**, without a computer. Its companion app LocalDevVPN must be on while it does so. Then open the `.ipa` in SideStore.
 
 On iOS 12 and 13, or if you prefer a computer: [Plume Impactor](https://github.com/khcrysalis/PlumeImpactor/releases) (or Sideloadly, AltStore) with your Apple ID, then trust it in *Settings → General → Device Management*. Install the new signature **over** the app, without deleting it, to stay signed in.

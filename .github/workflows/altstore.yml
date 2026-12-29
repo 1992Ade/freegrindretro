@@ -1,0 +1,32 @@
+name: AltStore / SideStore source
+
+# Beside each .ipa, a source for AltStore and SideStore, always at the same address:
+# https://github.com/1992Ade/freegrindretro/releases/latest/download/altstore.json
+# Written on Linux once the iPhone build has published (or by hand), from the .ipa itself.
+on:
+  workflow_run:
+    workflows: ['Build the .ipa']
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  source:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Write altstore.json and attach it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python3 -c "import plistlib; print(plistlib.load(open('Resources/Info.plist','rb'))['CFBundleShortVersionString'])")
+          gh release download "v$version" --pattern "FreeGrindRetro-$version.ipa" --dir /tmp/ipa --repo "$GITHUB_REPOSITORY"
+          python3 tools/altstore-source.py "/tmp/ipa/FreeGrindRetro-$version.ipa" > altstore.json
+          cat altstore.json
+          gh release upload "v$version" altstore.json --clobber --repo "$GITHUB_REPOSITORY"
