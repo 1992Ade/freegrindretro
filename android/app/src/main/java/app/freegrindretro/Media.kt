@@ -45,7 +45,7 @@ object Media {
 	/** The viewers' download button: an icon and "Save" on a dark pill, big enough for a thumb. */
 	fun saveButton(act: Activity): TextView = act.label(L("Save"), 15f, Color.WHITE, true).apply {
 		gravity = Gravity.CENTER_VERTICAL
-		background = act.rounded(0x99000000.toInt(), act.dp(22).toFloat())
+		background = rounded(0x99000000.toInt(), act.dp(22).toFloat())
 		setPadding(act.dp(14), 0, act.dp(16), 0)
 		setCompoundDrawablesWithIntrinsicBounds(act.icon("download", Color.WHITE), null, null, null)
 		compoundDrawablePadding = act.dp(8)
