@@ -2,7 +2,7 @@
 
 # Free Grind Retro: Grindr on old phones
 
-**[Download](../../releases/latest)**
+**[Download](../../releases/latest)** · **AltStore / SideStore source**: `https://github.com/1992Ade/freegrindretro/releases/latest/download/altstore.json`
 
 Native, unofficial Grindr client made to **keep old phones working**: the official app and the web-based clients (Free Grind, Open Grind) need recent systems. It also runs on recent phones.
 
@@ -179,14 +179,21 @@ Download `FreeGrindRetro-<version>.ipa` from the [latest release](../../releases
 | **Jailbreak + AppSync Unified** (recommended on iOS 12–13) | Jailbroken devices | ✅ Permanent (the device must be jailbroken when you open the app) |
 | **TrollStore** (recommended from iOS 14) | iOS 14.0 – 16.6.1, 16.7 RC, 17.0 | ✅ Permanent, no jailbreak |
 | **Sideload** with an Apple ID | Any other device or version | ⏳ 7 days with a free Apple ID, then sign it again (SideStore does it without a computer); 1 year with a paid developer account |
+| **AltStore / SideStore source** | Sideloading with AltStore or SideStore | ⏳ Same as sideloading, with new versions offered as updates in the store |
 
 **Jailbreak + AppSync**: follow the [iOS 12 tutorial](https://github.com/1992Ade/Versions_for_iOS12_Jailbreak_and_AppSync#readme) (jailbreak, AppSync Unified, Filza), then open the `.ipa` in Filza → **Install**.
 
 **TrollStore**: open or share the `.ipa` with [TrollStore](https://github.com/opa334/TrollStore) → **Install**. To update, open the new `.ipa` the same way: it installs over the old one and you stay signed in.
 
-**AltStore / SideStore source**: add `https://github.com/1992Ade/freegrindretro/releases/latest/download/altstore.json` in *Sources → +*. Free Grind Retro then shows up in the store, and new versions arrive there as updates. The source is written from each release's `.ipa`.
+**AltStore / SideStore source**: rather than opening the `.ipa` by hand, add the source once and install from the store:
 
-**Sideload**: [SideStore](https://sidestore.io) is the one I recommend on iOS 14 and later. You need a computer only once, to install it; after that it signs the app again **on the iPhone itself**, without a computer. Its companion app LocalDevVPN must be on while it does so. Then open the `.ipa` in SideStore.
+1. In AltStore or SideStore, open **Sources** and tap **+**.
+2. Paste `https://github.com/1992Ade/freegrindretro/releases/latest/download/altstore.json` and confirm.
+3. Free Grind Retro appears in the source: tap **Free** (or **Get**) to install it.
+
+New versions then show up in the store's **Updates**, and install over the app (you stay signed in). The source is written automatically from each release's `.ipa`, so it always offers the latest version. SideStore needs iOS 14 or later; on iOS 12 and 13, jailbreak + AppSync stays the simplest.
+
+**Sideload**: [SideStore](https://sidestore.io) is the one I recommend on iOS 14 and later. You need a computer only once, to install it; after that it signs the app again **on the iPhone itself**, without a computer. Its companion app LocalDevVPN must be on while it does so. Then add the source above, or open the `.ipa` in SideStore.
 
 On iOS 12 and 13, or if you prefer a computer: [Plume Impactor](https://github.com/khcrysalis/PlumeImpactor/releases) (or Sideloadly, AltStore) with your Apple ID, then trust it in *Settings → General → Device Management*. Install the new signature **over** the app, without deleting it, to stay signed in.
 
