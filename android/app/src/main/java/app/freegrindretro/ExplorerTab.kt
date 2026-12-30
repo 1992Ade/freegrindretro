@@ -23,6 +23,7 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 	private var loading = false
 	private var pagesLoaded = 0      // pages in the grid, asked again by a quiet refresh
 	private var quiet = false        // a quiet refresh on its way
+	private var walked = -1          // Reach.foreign when the pages were last asked from the first one; -1: to ask again
 	private var refreshedAt = 0L     // the grid's last full answer
 	private var pendingSwap: (() -> Unit)? = null   // a refreshed list waiting for the grid to stop
 	private val refresh = SwipeRefreshLayout(act)
@@ -78,7 +79,7 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 		grid.addOnScrollListener(object : RecyclerView.OnScrollListener() {
 			override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
 				val lm = rv.layoutManager as GridLayoutManager
-				if (!loading && nextPage > 0 && lm.findLastVisibleItemPosition() > profiles.size - 10) load(false)
+				if (!loading && !quiet && nextPage > 0 && lm.findLastVisibleItemPosition() > profiles.size - 10) more()
 				val down = rv.computeVerticalScrollOffset() > rv.height * 0.8
 				if (down != scrolled) { scrolled = down; paintSides() }
 			}
@@ -114,6 +115,7 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 		shownFilters = s.optString("filters")
 		nextPage = s.optInt("nextPage")
 		pagesLoaded = s.optInt("pages", 1)
+		walked = -1   // pages of an older grid: asked again from the first one before the next batch
 		refreshedAt = s.optLong("at")   // the next batch loaded brings it up to date if it is old
 		setColumns()
 		grid.adapter?.notifyDataSetChanged()
@@ -150,7 +152,20 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 	 *  in the grid are asked again in the background, then the list is swapped under the same profile
 	 *  at the top of the screen, once the grid stands still. Online dots, distances and newcomers
 	 *  stay current without the grid going back to the top. */
-	private fun quietRefresh() {
+	/** The next batch. If another grid query came in between (a distant profile being unlocked) or the
+	 *  list comes back from a saved state, the pages already shown are first asked again from the first
+	 *  one, then the next batch follows, so it continues this grid and not another one. */
+	private fun more() {
+		if (walked == Reach.foreign) { load(false); return }
+		quietRefresh(resync = true)
+	}
+
+	private fun nearBottom(): Boolean {
+		val lm = grid.layoutManager as? GridLayoutManager ?: return false
+		return lm.findLastVisibleItemPosition() > profiles.size - 10
+	}
+
+	private fun quietRefresh(resync: Boolean = false) {
 		if (loading || quiet || profiles.isEmpty()) return
 		val hash = Geo.hash() ?: return
 		val filters = Filters.cascadeQuery()
@@ -161,15 +176,19 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 		val fresh = ArrayList<JSONObject>()
 		val seen = HashSet<String>()
 		quiet = true
+		val stamp = Reach.foreign
+		// Could not be asked again: the grid carries on as it is rather than asking forever.
+		fun giveUp() { quiet = false; if (resync) walked = stamp }
 		fun page(n: Int) {
 			Net.req("GET", "/v4/cascade?nearbyGeoHash=${Geo.coarse(hash)}&pageNumber=$n" + (if (filters.isNotEmpty()) "&$filters" else "")) { r ->
 				// A reload, more pages or an error meanwhile: this refresh is dropped, the grid stays as it is.
-				if (asked != round || loading || profiles.size != before || r.error != null) { quiet = false; return@req }
+				if (asked != round || loading || profiles.size != before || r.error != null) { giveUp(); return@req }
 				addItems(r.json, fresh, seen)
 				val next = (r.json.at("nextPage") as? Number)?.toInt() ?: 0
 				if (n < pages && next > 0) { page(n + 1); return@req }
+				if (fresh.isEmpty()) { giveUp(); return@req }
 				quiet = false
-				if (fresh.isEmpty()) return@req
+				walked = stamp
 				refreshedAt = System.currentTimeMillis()
 				val swap = {
 					// Still the same grid (no reload, no new batch meanwhile): swapped in place.
@@ -178,6 +197,8 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 						nextPage = next; pagesLoaded = n
 						grid.adapter?.notifyDataSetChanged()
 					}
+					// Asked again on the way to the next batch: it follows now.
+					if (resync && asked == round && !loading && nextPage > 0 && nearBottom()) load(false)
 				}
 				if (grid.scrollState == RecyclerView.SCROLL_STATE_IDLE) swap() else pendingSwap = swap
 			}
@@ -262,7 +283,8 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 		if (reset) nextPage = 1
 		if (nextPage <= 0) return
 		loading = true
-		if (reset) round++
+		if (reset) { round++; walked = Reach.foreign }
+		val pageAsked = nextPage
 		val asked = round
 		val filters = Filters.cascadeQuery()
 		shownFilters = filters
@@ -283,6 +305,8 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 			pagesLoaded++
 			if (reset) { refreshedAt = System.currentTimeMillis(); pendingSwap = null }
 			nextPage = (r.json.at("nextPage") as? Number)?.toInt() ?: 0
+			// In the journal, so that a grid ending early can be told apart: where it ended and with how many.
+			if (nextPage <= 0 && pageAsked > 1) Journal.record("explorer.end", mapOf("page" to pageAsked, "items" to r.json.objects("items").size, "profiles" to profiles.size))
 			empty.text = L("Nobody around with these filters.")
 			empty.visibility = if (profiles.isEmpty()) View.VISIBLE else View.GONE
 			grid.adapter?.notifyDataSetChanged()

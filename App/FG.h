@@ -339,6 +339,7 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 @interface FGAPI : NSObject
 + (void)updateLocation:(NSString *)geohash;
 + (void)updateLocation:(NSString *)geohash completion:(nullable FGJSONBlock)completion;
++ (NSInteger)foreignCascades;   // grid queries of our own so far (see FGServices.m)
 + (void)cascadePage:(NSInteger)page filters:(NSDictionary *)filters completion:(FGJSONBlock)completion;
 + (void)profile:(NSString *)profileId completion:(FGJSONBlock)completion;
 + (void)recordView:(NSString *)profileId;

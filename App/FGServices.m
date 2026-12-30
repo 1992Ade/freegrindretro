@@ -259,7 +259,13 @@ static NSMutableDictionary<NSString *, NSDate *> *FGOutOfReach(void) {
 	return d;
 }
 
+// Goes up at each grid query of our own (exact age, genders): Grindr may build the following pages
+// of the Explorer from the last first page asked, so the Explorer walks its pages again.
+static NSInteger FGForeignCascades;
+
 @implementation FGAPI
+
++ (NSInteger)foreignCascades { return FGForeignCascades; }
 
 + (BOOL)refusedForDistance:(id)json status:(NSInteger)status {
 	if (status != 403) return NO;
@@ -296,6 +302,7 @@ static NSMutableDictionary<NSString *, NSDate *> *FGOutOfReach(void) {
 	if (!tries.count) { FGOutOfReach()[profileId] = [NSDate date]; done(NO); return; }
 	NSDictionary *filters = tries.firstObject;
 	[tries removeObjectAtIndex:0];
+	FGForeignCascades++;
 	[self cascadePage:1 filters:filters completion:^(id json, NSInteger s, NSError *e) {
 		if (e) { done(NO); return; }
 		NSDictionary *found = nil;

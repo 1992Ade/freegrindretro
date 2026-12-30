@@ -7,6 +7,9 @@ import org.json.JSONObject
  *  person's exact age (and genders), which unlocks them if they are among the nearest; then the action
  *  is tried once more. Someone still out of reach is not asked about again for 5 minutes. */
 object Reach {
+	/** Goes up at each grid query of our own (exact age, genders): Grindr may build the following
+	 *  pages of the Explorer from the last first page asked, so the Explorer walks its pages again. */
+	@Volatile var foreign = 0
 	private const val RETRY_AFTER_MS = 5 * 60_000L
 	private val outOfReachSince = HashMap<String, Long>()
 
@@ -54,6 +57,7 @@ object Reach {
 	private fun step(id: String, hash: String, tries: MutableList<String>, done: (Boolean) -> Unit) {
 		if (tries.isEmpty()) { outOfReachSince[id] = System.currentTimeMillis(); done(false); return }
 		val filters = tries.removeAt(0)
+		foreign++
 		Net.req("GET", "/v4/cascade?nearbyGeoHash=${Geo.coarse(hash)}&pageNumber=1$filters") { r ->
 			if (r.error != null) { done(false); return@req }
 			val found = r.json.objects("items").firstOrNull { it.optJSONObject("data")?.str("profileId") == id }

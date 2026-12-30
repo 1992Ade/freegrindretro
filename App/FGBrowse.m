@@ -137,6 +137,7 @@
 @property (nonatomic) BOOL loading;
 @property (nonatomic) NSInteger pagesLoaded;      // pages in the grid, asked again by a quiet refresh
 @property (nonatomic) BOOL quiet;                 // a quiet refresh on its way
+@property (nonatomic) NSInteger walked;           // +[FGAPI foreignCascades] when the pages were last asked from the first one
 @property (nonatomic) NSInteger generation;       // goes up at each reload: a quiet refresh from before is dropped
 @property (nonatomic) CFAbsoluteTime refreshedAt; // the grid's last full answer
 @property (nonatomic, copy, nullable) void (^pendingSwap)(void);   // a refreshed list waiting for the grid to stop
@@ -279,8 +280,12 @@
 // the grid are asked again in the background, then the list is swapped under the same profile at the
 // top of the screen, once the grid stands still. Online dots, distances and newcomers stay current
 // without the grid going back to the top.
-- (void)quietRefresh {
+- (void)quietRefresh { [self quietRefresh:NO]; }
+
+// resync: asked again on the way to the next batch, because another grid query came in between.
+- (void)quietRefresh:(BOOL)resync {
 	if (self.loading || self.quiet || !self.profiles.count) return;
+	NSInteger stamp = [FGAPI foreignCascades];
 	NSInteger pages = MAX(1, self.pagesLoaded), asked = self.generation, before = self.profiles.count;
 	NSDictionary *filters = [FGFiltersViewController currentFilters];
 	NSMutableArray *fresh = [NSMutableArray array];
@@ -292,12 +297,14 @@
 		[FGAPI cascadePage:n filters:filters completion:^(id json, NSInteger status, NSError *error) {
 			typeof(self) me = weakSelf;
 			// A reload, more pages or an error meanwhile: this refresh is dropped, the grid stays as it is.
-			if (!me || asked != me.generation || me.loading || (NSInteger)me.profiles.count != before || error) { me.quiet = NO; page = nil; return; }
+			// Could not be asked again: the grid carries on as it is rather than asking forever.
+			if (!me || asked != me.generation || me.loading || (NSInteger)me.profiles.count != before || error) { me.quiet = NO; if (resync) me.walked = stamp; page = nil; return; }
 			[me addItems:json into:fresh seen:seen];
 			id next = [FGUtil value:json path:@"nextPage"];
 			NSInteger nextPage = [next isKindOfClass:[NSNumber class]] ? FGInt(next) : 0;
 			if (n < pages && nextPage > 0) { page(n + 1); return; }
 			me.quiet = NO;
+			me.walked = stamp;
 			page = nil;
 			if (!fresh.count) return;
 			me.refreshedAt = CFAbsoluteTimeGetCurrent();
@@ -310,6 +317,8 @@
 					me2.nextPage = nextPage;
 					me2.pagesLoaded = n;
 				}];
+				// Asked again on the way to the next batch: it follows now.
+				if (resync && me2.nextPage > 0 && [me2 nearBottom]) [me2 loadMore:NO];
 			};
 			if (me.grid.isDragging || me.grid.isDecelerating) me.pendingSwap = swap; else swap();
 		}];
@@ -416,9 +425,22 @@
 	[self loadMore:YES];
 }
 
+- (BOOL)nearBottom {
+	NSInteger last = -1;
+	for (NSIndexPath *ip in self.grid.indexPathsForVisibleItems) last = MAX(last, ip.item);
+	return last > (NSInteger)self.profiles.count - 9;
+}
+
 - (void)loadMore:(BOOL)reset {
 	if (self.loading || self.nextPage <= 0) { [self.grid.refreshControl endRefreshing]; return; }
+	if (!reset) {
+		if (self.quiet) return;   // the pages are being asked again: the next batch follows them
+		// Another grid query came in between (a distant profile being unlocked): the pages shown are
+		// asked again from the first one, then the next batch follows, so it continues this grid.
+		if (self.walked != [FGAPI foreignCascades]) { [self quietRefresh:YES]; return; }
+	} else self.walked = [FGAPI foreignCascades];
 	self.loading = YES;
+	NSInteger pageAsked = self.nextPage;
 	[FGAPI cascadePage:self.nextPage filters:[FGFiltersViewController currentFilters] completion:^(id json, NSInteger status, NSError *error) {
 		self.loading = NO;
 		if (self.reloadAfter) { self.reloadAfter = NO; [self reload]; return; }
@@ -435,6 +457,8 @@
 		self.pagesLoaded++;
 		id next = [FGUtil value:json path:@"nextPage"];
 		self.nextPage = [next isKindOfClass:[NSNumber class]] ? FGInt(next) : 0;
+		// In the journal, so that a grid ending early can be told apart: where it ended and with how many.
+		if (self.nextPage <= 0 && pageAsked > 1) [FGJournal record:@"explorer.end" payload:@{@"page": @(pageAsked), @"items": @(FGDicts([FGUtil value:json path:@"items"]).count), @"profiles": @(self.profiles.count)}];
 		self.empty.text = L(@"Nobody around with these filters.");
 		self.empty.hidden = self.profiles.count > 0;
 		[self.grid reloadData];
