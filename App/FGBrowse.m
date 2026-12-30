@@ -139,7 +139,7 @@
 @property (nonatomic) BOOL quiet;                 // a quiet refresh on its way
 @property (nonatomic) NSInteger generation;       // goes up at each reload: a quiet refresh from before is dropped
 @property (nonatomic) CFAbsoluteTime refreshedAt; // the grid's last full answer
-@property (nonatomic, strong, nullable) NSTimer *tick;
+@property (nonatomic, copy, nullable) void (^pendingSwap)(void);   // a refreshed list waiting for the grid to stop
 @property (nonatomic, strong) UILabel *empty;
 @property (nonatomic) BOOL topShown;
 @property (nonatomic, strong) UIButton *pinButton, *topButton, *slidersButton;
@@ -245,22 +245,15 @@
 	[self refreshLeft];
 	[self refreshQuickFilters];
 	if (self.grid.indexPathsForVisibleItems.count) [self.grid reloadItemsAtIndexPaths:self.grid.indexPathsForVisibleItems];   // stars changed on a profile
-	// Back from a profile or a conversation after a while: brought up to date where it stands.
-	if (self.refreshedAt > 0 && CFAbsoluteTimeGetCurrent() - self.refreshedAt > 60) [self quietRefresh];
 }
 
-// Every 2 minutes while the Explorer is on screen: people come, go and move, the grid follows where it stands.
-- (void)viewDidAppear:(BOOL)animated {
-	[super viewDidAppear:animated];
-	[self.tick invalidate];
-	__weak typeof(self) weakSelf = self;
-	self.tick = [NSTimer scheduledTimerWithTimeInterval:120 repeats:YES block:^(NSTimer *t) { if (weakSelf.view.window) [weakSelf quietRefresh]; }];
-}
-
-- (void)viewWillDisappear:(BOOL)animated {
-	[super viewWillDisappear:animated];
-	[self.tick invalidate];
-	self.tick = nil;
+// A refreshed list is swapped in only once the grid stands still.
+- (void)scrollViewDidEndDragging:(UIScrollView *)scrollView willDecelerate:(BOOL)decelerate { if (!decelerate) [self runPendingSwap]; }
+- (void)scrollViewDidEndDecelerating:(UIScrollView *)scrollView { [self runPendingSwap]; }
+- (void)runPendingSwap {
+	void (^swap)(void) = self.pendingSwap;
+	self.pendingSwap = nil;
+	if (swap) swap();
 }
 
 // Runs the change and puts back on screen the profile that was at the top, at the same height.
@@ -282,11 +275,12 @@
 	self.grid.contentOffset = CGPointMake(0, MIN(MAX(y, top), bottom));
 }
 
-// The pages already in the grid asked again in the background, then the list swapped under the
-// same profile at the top of the screen: online dots, distances and newcomers stay current without
-// the grid going back to the top. Never while a finger moves it or pages load.
+// Called when scrolling down has loaded a new batch, at most every 2 minutes: the pages already in
+// the grid are asked again in the background, then the list is swapped under the same profile at the
+// top of the screen, once the grid stands still. Online dots, distances and newcomers stay current
+// without the grid going back to the top.
 - (void)quietRefresh {
-	if (self.loading || self.quiet || !self.profiles.count || self.grid.isDragging || self.grid.isDecelerating) return;
+	if (self.loading || self.quiet || !self.profiles.count) return;
 	NSInteger pages = MAX(1, self.pagesLoaded), asked = self.generation, before = self.profiles.count;
 	NSDictionary *filters = [FGFiltersViewController currentFilters];
 	NSMutableArray *fresh = [NSMutableArray array];
@@ -305,13 +299,19 @@
 			if (n < pages && nextPage > 0) { page(n + 1); return; }
 			me.quiet = NO;
 			page = nil;
-			if (!fresh.count || me.grid.isDragging || me.grid.isDecelerating) return;
+			if (!fresh.count) return;
 			me.refreshedAt = CFAbsoluteTimeGetCurrent();
-			[me keepingPlace:^{
-				[me.profiles setArray:fresh];
-				me.nextPage = nextPage;
-				me.pagesLoaded = n;
-			}];
+			void (^swap)(void) = ^{
+				typeof(self) me2 = weakSelf;
+				// Still the same grid (no reload, no new batch meanwhile): swapped in place.
+				if (!me2 || asked != me2.generation || me2.loading || (NSInteger)me2.profiles.count != before) return;
+				[me2 keepingPlace:^{
+					[me2.profiles setArray:fresh];
+					me2.nextPage = nextPage;
+					me2.pagesLoaded = n;
+				}];
+			};
+			if (me.grid.isDragging || me.grid.isDecelerating) me.pendingSwap = swap; else swap();
 		}];
 	};
 	page = step;
@@ -427,7 +427,7 @@
 			if (reset) { self.empty.text = error.localizedDescription; self.empty.hidden = NO; }
 			return;
 		}
-		if (reset) { [self.profiles removeAllObjects]; self.pagesLoaded = 0; self.refreshedAt = CFAbsoluteTimeGetCurrent(); }
+		if (reset) { [self.profiles removeAllObjects]; self.pagesLoaded = 0; self.refreshedAt = CFAbsoluteTimeGetCurrent(); self.pendingSwap = nil; }
 		// People move between two pages: nobody twice in the grid.
 		NSMutableSet *there = [NSMutableSet set];
 		for (NSDictionary *p in self.profiles) [there addObject:[FGUtil str:p[@"profileId"]] ?: @""];
@@ -438,6 +438,8 @@
 		self.empty.text = L(@"Nobody around with these filters.");
 		self.empty.hidden = self.profiles.count > 0;
 		[self.grid reloadData];
+		// A new batch reached by scrolling down: the grid is brought up to date, at most every 2 minutes.
+		if (!reset && CFAbsoluteTimeGetCurrent() - self.refreshedAt > 120) [self quietRefresh];
 	}];
 }
 

@@ -24,14 +24,7 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 	private var pagesLoaded = 0      // pages in the grid, asked again by a quiet refresh
 	private var quiet = false        // a quiet refresh on its way
 	private var refreshedAt = 0L     // the grid's last full answer
-	/** Every 2 minutes while the Explorer is on screen: people come, go and move, the grid follows where it stands. */
-	private val tick = object : Runnable {
-		override fun run() {
-			Net.main.removeCallbacks(this)
-			if (grid.isShown && act.hasWindowFocus()) quietRefresh()
-			Net.main.postDelayed(this, 120_000L)
-		}
-	}
+	private var pendingSwap: (() -> Unit)? = null   // a refreshed list waiting for the grid to stop
 	private val refresh = SwipeRefreshLayout(act)
 	private val grid = RecyclerView(act)
 	private val empty = act.label("", 15f, T.muted).apply {
@@ -89,6 +82,9 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 				val down = rv.computeVerticalScrollOffset() > rv.height * 0.8
 				if (down != scrolled) { scrolled = down; paintSides() }
 			}
+			override fun onScrollStateChanged(rv: RecyclerView, state: Int) {
+				if (state == RecyclerView.SCROLL_STATE_IDLE) pendingSwap?.let { pendingSwap = null; it() }
+			}
 		})
 		paint()
 		restore()
@@ -118,7 +114,7 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 		shownFilters = s.optString("filters")
 		nextPage = s.optInt("nextPage")
 		pagesLoaded = s.optInt("pages", 1)
-		refreshedAt = s.optLong("at")   // a refresh follows on showing it if it is old
+		refreshedAt = s.optLong("at")   // the next batch loaded brings it up to date if it is old
 		setColumns()
 		grid.adapter?.notifyDataSetChanged()
 		(grid.layoutManager as GridLayoutManager).scrollToPositionWithOffset(s.optInt("first"), s.optInt("top"))
@@ -134,14 +130,9 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 	override fun shown() {
 		setColumns()
 		paint()
-		Net.main.removeCallbacks(tick); Net.main.postDelayed(tick, 120_000L)
 		if ((profiles.isEmpty() && !loading) || Filters.cascadeQuery() != shownFilters || Geo.manual() != shownPlace) { reload(); return }
 		keepingPlace { grid.adapter?.notifyDataSetChanged() }   // stars changed on a profile
-		// Back from a profile or a conversation after a while: brought up to date where it stands.
-		if (System.currentTimeMillis() - refreshedAt > 60_000L) quietRefresh()
 	}
-
-	override fun closed() { Net.main.removeCallbacks(tick) }
 
 	/** Runs [change] and puts back on screen the profile that was at the top, at the same height. */
 	private fun keepingPlace(change: () -> Unit) {
@@ -155,11 +146,12 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 		if (at >= 0) lm.scrollToPositionWithOffset(at, top)
 	}
 
-	/** The pages already in the grid asked again in the background, then the list swapped under the
-	 *  same profile at the top of the screen: online dots, distances and newcomers stay current
-	 *  without the grid going back to the top. Never while a finger moves it or pages load. */
+	/** Called when scrolling down has loaded a new batch, at most every 2 minutes: the pages already
+	 *  in the grid are asked again in the background, then the list is swapped under the same profile
+	 *  at the top of the screen, once the grid stands still. Online dots, distances and newcomers
+	 *  stay current without the grid going back to the top. */
 	private fun quietRefresh() {
-		if (loading || quiet || profiles.isEmpty() || grid.scrollState != RecyclerView.SCROLL_STATE_IDLE) return
+		if (loading || quiet || profiles.isEmpty()) return
 		val hash = Geo.hash() ?: return
 		val filters = Filters.cascadeQuery()
 		if (filters != shownFilters || Geo.manual() != shownPlace) return
@@ -177,13 +169,17 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 				val next = (r.json.at("nextPage") as? Number)?.toInt() ?: 0
 				if (n < pages && next > 0) { page(n + 1); return@req }
 				quiet = false
-				if (fresh.isEmpty() || grid.scrollState != RecyclerView.SCROLL_STATE_IDLE) return@req
+				if (fresh.isEmpty()) return@req
 				refreshedAt = System.currentTimeMillis()
-				keepingPlace {
-					profiles.clear(); profiles.addAll(fresh)
-					nextPage = next; pagesLoaded = n
-					grid.adapter?.notifyDataSetChanged()
+				val swap = {
+					// Still the same grid (no reload, no new batch meanwhile): swapped in place.
+					if (asked == round && !loading && profiles.size == before) keepingPlace {
+						profiles.clear(); profiles.addAll(fresh)
+						nextPage = next; pagesLoaded = n
+						grid.adapter?.notifyDataSetChanged()
+					}
 				}
+				if (grid.scrollState == RecyclerView.SCROLL_STATE_IDLE) swap() else pendingSwap = swap
 			}
 		}
 		page(1)
@@ -285,12 +281,14 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 			// People move between two pages: nobody twice in the grid.
 			addItems(r.json, profiles, profiles.map { it.str("profileId") }.toHashSet())
 			pagesLoaded++
-			if (reset) refreshedAt = System.currentTimeMillis()
+			if (reset) { refreshedAt = System.currentTimeMillis(); pendingSwap = null }
 			nextPage = (r.json.at("nextPage") as? Number)?.toInt() ?: 0
 			empty.text = L("Nobody around with these filters.")
 			empty.visibility = if (profiles.isEmpty()) View.VISIBLE else View.GONE
 			grid.adapter?.notifyDataSetChanged()
 			if (reset) grid.scrollToPosition(0)
+			// A new batch reached by scrolling down: the grid is brought up to date, at most every 2 minutes.
+			else if (System.currentTimeMillis() - refreshedAt > 120_000L) quietRefresh()
 		}
 	}
 
