@@ -21,7 +21,7 @@ Distant profiles reachable again, a new core, update notifications, and a long l
 **Android**
 - Back no longer leaves the app: it goes back to the Explorer, then stays there (Home leaves).
 - Explorer: no more jumps to the top by itself, coming back from a profile or a conversation included. The list and its position come back after the app was closed in the background. Tapping the Explorer tab no longer scrolls (the arrow at the top does).
-- Photo viewer: pinch and double-tap zoom, a bigger save button (the icon alone, so the counter stays centred), and no more crash on very large photos ("trying to draw too large bitmap").
+- Photo viewer: pinch and double-tap zoom, the same bar on iOS and Android (round close button, counter centred at the top, save icon alone on the right; on iOS a video now goes straight into Photos too), and no more crash on very large photos ("trying to draw too large bitmap").
 - Messages: Back ends a selection.
 - Videos: new player, for videos that stayed black with sound playing; a thin bar at the bottom, hidden until you tap.
 - Maps apps were not found on Android 11 and later (only the website was offered).

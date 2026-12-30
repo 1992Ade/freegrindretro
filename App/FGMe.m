@@ -1097,6 +1097,21 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 #pragma mark - Photo and video viewers
 
 // White text on a dark rounded label: readable on any photo or video.
+// A 44 pt round button on a dark disc, a glyph or an icon: the close and save buttons of the viewers, as on Android.
+static UIButton *FGRound(NSString *glyph, NSString *icon, NSString *label) {
+	UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+	b.translatesAutoresizingMaskIntoConstraints = NO;
+	if (icon) { [b setImage:[FGIcons named:icon color:[UIColor whiteColor]] forState:UIControlStateNormal]; b.imageView.contentMode = UIViewContentModeScaleAspectFit; b.imageEdgeInsets = UIEdgeInsetsMake(11, 11, 11, 11); }
+	else { [b setTitle:glyph forState:UIControlStateNormal]; [b setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal]; b.titleLabel.font = [UIFont systemFontOfSize:20 weight:UIFontWeightBold]; }
+	b.backgroundColor = [UIColor colorWithWhite:0 alpha:0.6];
+	b.layer.cornerRadius = 22;
+	b.clipsToBounds = YES;
+	b.accessibilityLabel = label;
+	[b.widthAnchor constraintEqualToConstant:44].active = YES;
+	[b.heightAnchor constraintEqualToConstant:44].active = YES;
+	return b;
+}
+
 static UIButton *FGPill(NSString *title, UIColor *color) {
 	UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
 	b.translatesAutoresizingMaskIntoConstraints = NO;
@@ -1145,6 +1160,13 @@ static UIButton *FGPill(NSString *title, UIColor *color) {
 
 - (BOOL)prefersStatusBarHidden { return YES; }
 
+- (UIButton *)chromed:(UIButton *)b action:(SEL)action {
+	[b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+	[self.view addSubview:b];
+	[self.chrome addObject:b];
+	return b;
+}
+
 - (UIButton *)pill:(NSString *)title color:(UIColor *)color action:(SEL)action {
 	UIButton *b = FGPill(title, color);
 	if (action) [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
@@ -1167,14 +1189,15 @@ static UIButton *FGPill(NSString *title, UIColor *color) {
 	[self.view addSubview:self.pages];
 
 	UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
-	UIButton *close = [self pill:L(@"Close") color:[UIColor whiteColor] action:@selector(close)];
-	[NSLayoutConstraint activateConstraints:@[[close.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:14], [close.topAnchor constraintEqualToAnchor:safe.topAnchor constant:12]]];
+	// Same bar as on Android: close on the left, the counter in the middle, the save icon on the right.
+	UIButton *close = [self chromed:FGRound(@"✕", nil, L(@"Close")) action:@selector(close)];
+	[NSLayoutConstraint activateConstraints:@[[close.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:10], [close.topAnchor constraintEqualToAnchor:safe.topAnchor constant:10]]];
 	if (self.allowSave) {
-		UIButton *save = [self pill:L(@"Save") color:[FGTheme accent] action:@selector(save)];
-		[NSLayoutConstraint activateConstraints:@[[save.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-14], [save.topAnchor constraintEqualToAnchor:safe.topAnchor constant:12]]];
+		UIButton *save = [self chromed:FGRound(nil, @"download", L(@"Save")) action:@selector(save)];
+		[NSLayoutConstraint activateConstraints:@[[save.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-10], [save.centerYAnchor constraintEqualToAnchor:close.centerYAnchor]]];
 	}
 	self.count = [self pill:@"" color:[UIColor whiteColor] action:nil];
-	[NSLayoutConstraint activateConstraints:@[[self.count.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor], [self.count.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-14]]];
+	[NSLayoutConstraint activateConstraints:@[[self.count.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor], [self.count.centerYAnchor constraintEqualToAnchor:close.centerYAnchor]]];
 
 	// One tap hides the buttons, another one shows them again.
 	[self.view addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toggleChrome)]];
@@ -1420,10 +1443,10 @@ static UIButton *FGPill(NSString *title, UIColor *color) {
 	self.player.view.backgroundColor = [UIColor blackColor];
 	[self.view addSubview:self.player.view];
 	[self.player didMoveToParentViewController:self];
-	UIButton *close = FGPill(L(@"Close"), [UIColor whiteColor]);
+	UIButton *close = FGRound(@"✕", nil, L(@"Close"));
 	[close addTarget:self action:@selector(close) forControlEvents:UIControlEventTouchUpInside];
-	self.share = FGPill(L(@"Share"), [FGTheme accent]);
-	[self.share addTarget:self action:@selector(shareFile) forControlEvents:UIControlEventTouchUpInside];
+	self.share = FGRound(nil, @"download", L(@"Save"));
+	[self.share addTarget:self action:@selector(saveFile) forControlEvents:UIControlEventTouchUpInside];
 	self.share.hidden = YES;
 	self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhiteLarge];
 	self.spinner.translatesAutoresizingMaskIntoConstraints = NO;
@@ -1434,8 +1457,8 @@ static UIButton *FGPill(NSString *title, UIColor *color) {
 	self.note.text = L(@"Loading…");
 	for (UIView *v in @[close, self.share, self.spinner, self.note]) [self.view addSubview:v];
 	[NSLayoutConstraint activateConstraints:@[
-		[close.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:14], [close.topAnchor constraintEqualToAnchor:safe.topAnchor constant:10],
-		[self.share.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-14], [self.share.topAnchor constraintEqualToAnchor:safe.topAnchor constant:10],
+		[close.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:10], [close.topAnchor constraintEqualToAnchor:safe.topAnchor constant:10],
+		[self.share.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-10], [self.share.topAnchor constraintEqualToAnchor:safe.topAnchor constant:10],
 		[self.player.view.topAnchor constraintEqualToAnchor:close.bottomAnchor constant:10], [self.player.view.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
 		[self.player.view.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor], [self.player.view.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
 		[self.spinner.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor], [self.spinner.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
@@ -1460,12 +1483,21 @@ static UIButton *FGPill(NSString *title, UIColor *color) {
 	[self dismissViewControllerAnimated:YES completion:nil];
 }
 
-- (void)shareFile {
-	if (!self.file) return;
-	UIActivityViewController *a = [[UIActivityViewController alloc] initWithActivityItems:@[self.file] applicationActivities:nil];
-	a.popoverPresentationController.sourceView = self.share;
-	a.popoverPresentationController.sourceRect = self.share.bounds;
-	[self presentViewController:a animated:YES completion:nil];
+// Straight into Photos, as on Android.
+- (void)saveFile {
+	NSURL *file = self.file;
+	if (!file) return;
+	[PHPhotoLibrary requestAuthorization:^(PHAuthorizationStatus status) {
+		if (status != PHAuthorizationStatusAuthorized) {
+			dispatch_async(dispatch_get_main_queue(), ^{ [FGUtil alert:self title:L(@"No access to Photos") message:L(@"Allow it in Settings → Privacy → Photos.")]; });
+			return;
+		}
+		[[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
+			[[PHAssetCreationRequest creationRequestForAsset] addResourceWithType:PHAssetResourceTypeVideo fileURL:file options:nil];
+		} completionHandler:^(BOOL success, NSError *error) {
+			dispatch_async(dispatch_get_main_queue(), ^{ [FGUtil alert:self title:success ? L(@"Saved to Photos") : L(@"Could not save") message:error.localizedDescription]; });
+		}];
+	}];
 }
 
 @end
