@@ -1,14 +1,12 @@
 name: Build the Android .apk
 
 # Same Rust core as the iPhone app, built for the four Android processor
-# types, plus a native Kotlin app for Android 5.0 and later. Every build
-# keeps the .apk files as an artifact. They join the release of the same
-# version (v<version>) only when run by hand with "publish" ticked, so an
-# iPhone release never brings a half-finished Android version with it.
+# types, plus a native Kotlin app for Android 5.0 and later. Run by hand only
+# (a check on any branch, or the release): every build keeps the .apk files as
+# an artifact, and they join the release of the same version (v<version>) only
+# with "publish" ticked, so an iPhone release never brings a half-finished
+# Android version with it.
 on:
-  push:
-    branches: [main]
-    paths: ['android/**', 'core/**', 'Resources/**', '.github/workflows/android.yml']
   workflow_dispatch:
     inputs:
       publish:
