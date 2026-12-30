@@ -9,7 +9,8 @@ Distant profiles reachable again, a new core, update notifications, and a long l
 - **Core**: Open Grind's grindr.rs 0.39 (Grindr 26.29).
 - **Update notifications**: the app checks GitHub at most once a day and says when a new version is out. Android downloads the .apk of the phone's kind and opens Android's installer (data kept). iPhone installs through TrollStore when it is there, or downloads the .ipa for Filza. Can be turned off in *Me > Notifications and sounds > New versions*.
 - **Typing indicator**: your own typing is no longer sent (Grindr refused it in many conversations). The other person's is still shown.
-- **Ephemeral albums**: shown as such ("Ephemeral album") with the time left. Once opened, the album is kept on the phone until it expires, so that a failed load no longer costs the one look you were given. It is deleted when it expires or when the share ends.
+- **Ephemeral albums**: shown as such ("Ephemeral album") with the time left. Once opened, the album is kept on the phone until it expires, so that a failed load no longer costs the one look you were given. It is deleted when it expires or when the share ends. View-once albums (no timer) open again: their content is now asked before the view is recorded, as Grindr refuses everything after it.
+- **Explorer**: the grid refreshes itself quietly every 2 minutes while on screen, and when you come back to it after a while, without moving: the profile at the top of the screen stays there while online dots, distances and newcomers update.
 - **View-once photos**: a photo that failed to load can be tried again while the conversation is open.
 - **Albums**: swipe from one photo or video to the next.
 - **Messages**: new "Nearest first" sort (location icon), next to "Oldest first". "Oldest first" now sorts the whole list properly while the pages load. The "Refresh" banner can be swiped away upwards.
@@ -19,8 +20,9 @@ Distant profiles reachable again, a new core, update notifications, and a long l
 
 **Android**
 - Back no longer leaves the app: it goes back to the Explorer, then stays there (Home leaves).
-- Explorer: no more jumps to the top by itself. The list and its position come back after the app was closed in the background. Tapping the Explorer tab no longer scrolls (the arrow at the top does).
-- Photo viewer: pinch and double-tap zoom, a bigger "Save" button, and no more crash on very large photos ("trying to draw too large bitmap").
+- Explorer: no more jumps to the top by itself, coming back from a profile or a conversation included. The list and its position come back after the app was closed in the background. Tapping the Explorer tab no longer scrolls (the arrow at the top does).
+- Photo viewer: pinch and double-tap zoom, a bigger save button (the icon alone, so the counter stays centred), and no more crash on very large photos ("trying to draw too large bitmap").
+- Messages: Back ends a selection.
 - Videos: new player, for videos that stayed black with sound playing; a thin bar at the bottom, hidden until you tap.
 - Maps apps were not found on Android 11 and later (only the website was offered).
 - Messages / Albums, Taps / Viewed me, and the four Explorer filters react on the whole height of the bar.

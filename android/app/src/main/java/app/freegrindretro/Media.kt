@@ -42,13 +42,13 @@ import java.util.UUID
 
 /** Photos and videos: picking, uploading, saving to the gallery. */
 object Media {
-	/** The viewers' download button: an icon and "Save" on a dark pill, big enough for a thumb. */
-	fun saveButton(act: Activity): TextView = act.label(L("Save"), 15f, Color.WHITE, true).apply {
-		gravity = Gravity.CENTER_VERTICAL
+	/** The viewers' download button: the icon alone on a dark circle, as wide as Close on the
+	 *  other side, so that the counter between them stays in the middle. */
+	fun saveButton(act: Activity): ImageView = ImageView(act).apply {
+		setImageDrawable(act.icon("download", Color.WHITE))
+		scaleType = ImageView.ScaleType.CENTER
 		background = rounded(0x99000000.toInt(), act.dp(22).toFloat())
-		setPadding(act.dp(14), 0, act.dp(16), 0)
-		setCompoundDrawablesWithIntrinsicBounds(act.icon("download", Color.WHITE), null, null, null)
-		compoundDrawablePadding = act.dp(8)
+		contentDescription = L("Save")
 	}
 
 	/** A JPEG of at most 1600 px from a picked file. */
@@ -233,7 +233,7 @@ class PhotoViewerActivity : Activity() {
 		controls.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
 		val save = Media.saveButton(this)
 		save.visibility = if (canSave) View.VISIBLE else View.INVISIBLE
-		controls.addView(save, LinearLayout.LayoutParams(WRAP, dp(44)))
+		controls.addView(save, LinearLayout.LayoutParams(dp(44), dp(44)))
 		val toggle = { controls.visibility = if (controls.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
 		pager.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 			override fun getItemCount() = urls.size
@@ -350,7 +350,7 @@ class VideoActivity : Activity(), TextureView.SurfaceTextureListener {
 				if (!Media.canSave(this@VideoActivity)) return@setOnClickListener
 				Net.bg { val ok = Media.save(this@VideoActivity, f.readBytes(), true); Net.ui { toast(if (ok) L("Saved to Photos") else L("Could not save")) } }
 			}
-		}, LinearLayout.LayoutParams(WRAP, dp(44)))
+		}, LinearLayout.LayoutParams(dp(44), dp(44)))
 		box.addView(top, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
 		val bottom = LinearLayout(this).apply {
 			gravity = Gravity.CENTER_VERTICAL
@@ -482,11 +482,12 @@ class AlbumActivity : Screen() {
 
 	private fun load() {
 		note.text = L("Loading…")
-		val path = if (mine) "/v2/albums/$id" else "/v3/albums/$id/view"
 		val ephemeral = intent.getBooleanExtra("ephemeral", false)
 		val expires = intent.getLongExtra("expires", 0L)
 		if (!mine) AlbumCache.sweep(this)
-		Net.req("GET", path) { first ->
+		// Someone else's album: its content first, then the view recorded. After the view of a
+		// view-once album, Grindr refuses everything else (403): asked the other way round, it showed nothing.
+		Net.req("GET", "/v2/albums/$id") { first ->
 			fun show(r: Net.Res) {
 				val got = r.json.objects("content").ifEmpty { r.json.objects("album.content") }
 				val kept = if (mine) null else AlbumCache.get(this, id)
@@ -511,8 +512,8 @@ class AlbumActivity : Screen() {
 				note.visibility = if (note.text.isEmpty()) View.GONE else View.VISIBLE
 				grid.adapter?.notifyDataSetChanged()
 			}
-			if (mine) show(first)
-			else Net.req("GET", "/v2/albums/$id") { show(it) }
+			show(first)
+			if (!mine && first.error == null) Net.req("GET", "/v3/albums/$id/view") {}
 		}
 	}
 

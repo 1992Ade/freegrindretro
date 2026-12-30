@@ -550,10 +550,13 @@ static NSMutableDictionary<NSString *, NSDate *> *FGOutOfReach(void) {
 	FGReq(@"PUT", [NSString stringWithFormat:@"/v1/albums/%@/shares/remove", albumId], nil, completion);
 }
 
-// Marks the album as opened (the server counts views), then loads its content.
+// Loads the album's content, then marks it as opened (the server counts views). In that order:
+// after the view of a view-once album, Grindr refuses everything else (403), so the other way
+// round showed nothing.
 + (void)openAlbum:(NSString *)albumId completion:(FGJSONBlock)completion {
-	FGReq(@"GET", [NSString stringWithFormat:@"/v3/albums/%@/view", albumId], nil, ^(id j, NSInteger s, NSError *e) {
-		FGReq(@"GET", [NSString stringWithFormat:@"/v2/albums/%@", albumId], nil, completion);
+	FGReq(@"GET", [NSString stringWithFormat:@"/v2/albums/%@", albumId], nil, ^(id j, NSInteger s, NSError *e) {
+		if (completion) completion(j, s, e);
+		if (!e) FGReq(@"GET", [NSString stringWithFormat:@"/v3/albums/%@/view", albumId], nil, nil);
 	});
 }
 

@@ -27,6 +27,9 @@ class MessagesTab(act: MainActivity) : Tab(act) {
 	private var loading = false
 	private var showAlbums = false
 	private var selecting = false
+
+	/** Back while selecting ends the selection, like Done. */
+	override fun back(): Boolean { if (!selecting) return false; toggleSelect(); return true }
 	private val picked = LinkedHashSet<String>()     // conversation or album ids
 	private var waiting = false                      // an update that waits for the selection to end
 	private val refresh = SwipeRefreshLayout(act)

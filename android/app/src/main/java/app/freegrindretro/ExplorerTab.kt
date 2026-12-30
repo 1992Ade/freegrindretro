@@ -21,6 +21,17 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 	private val profiles = ArrayList<JSONObject>()
 	private var nextPage = 1
 	private var loading = false
+	private var pagesLoaded = 0      // pages in the grid, asked again by a quiet refresh
+	private var quiet = false        // a quiet refresh on its way
+	private var refreshedAt = 0L     // the grid's last full answer
+	/** Every 2 minutes while the Explorer is on screen: people come, go and move, the grid follows where it stands. */
+	private val tick = object : Runnable {
+		override fun run() {
+			Net.main.removeCallbacks(this)
+			if (grid.isShown && act.hasWindowFocus()) quietRefresh()
+			Net.main.postDelayed(this, 120_000L)
+		}
+	}
 	private val refresh = SwipeRefreshLayout(act)
 	private val grid = RecyclerView(act)
 	private val empty = act.label("", 15f, T.muted).apply {
@@ -69,7 +80,7 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 		view = box
 		grid.setPadding(act.dp(1), act.dp(1), act.dp(1), act.dp(1))
 		grid.clipToPadding = false
-		grid.adapter = Adapter()
+		grid.adapter = Adapter().apply { setHasStableIds(true) }   // rows found again by profile, not by place
 		setColumns()
 		grid.addOnScrollListener(object : RecyclerView.OnScrollListener() {
 			override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
@@ -91,7 +102,7 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 		if (profiles.isEmpty() || loading) return
 		val first = maxOf(0, lm.findFirstVisibleItemPosition())
 		val state = JSONObject().put("at", System.currentTimeMillis()).put("filters", shownFilters).put("place", shownPlace ?: "")
-			.put("nextPage", nextPage).put("first", first).put("top", lm.findViewByPosition(first)?.top ?: 0)
+			.put("nextPage", nextPage).put("pages", pagesLoaded).put("first", first).put("top", lm.findViewByPosition(first)?.top ?: 0)
 			.put("profiles", JSONArray(profiles)).toString()
 		Net.bg { saved.writeText(state) }
 	}
@@ -106,6 +117,8 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 		if (profiles.isEmpty()) return
 		shownFilters = s.optString("filters")
 		nextPage = s.optInt("nextPage")
+		pagesLoaded = s.optInt("pages", 1)
+		refreshedAt = s.optLong("at")   // a refresh follows on showing it if it is old
 		setColumns()
 		grid.adapter?.notifyDataSetChanged()
 		(grid.layoutManager as GridLayoutManager).scrollToPositionWithOffset(s.optInt("first"), s.optInt("top"))
@@ -121,8 +134,70 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 	override fun shown() {
 		setColumns()
 		paint()
-		if ((profiles.isEmpty() && !loading) || Filters.cascadeQuery() != shownFilters || Geo.manual() != shownPlace) reload()
-		else grid.adapter?.notifyDataSetChanged()   // stars changed on a profile
+		Net.main.removeCallbacks(tick); Net.main.postDelayed(tick, 120_000L)
+		if ((profiles.isEmpty() && !loading) || Filters.cascadeQuery() != shownFilters || Geo.manual() != shownPlace) { reload(); return }
+		keepingPlace { grid.adapter?.notifyDataSetChanged() }   // stars changed on a profile
+		// Back from a profile or a conversation after a while: brought up to date where it stands.
+		if (System.currentTimeMillis() - refreshedAt > 60_000L) quietRefresh()
+	}
+
+	override fun closed() { Net.main.removeCallbacks(tick) }
+
+	/** Runs [change] and puts back on screen the profile that was at the top, at the same height. */
+	private fun keepingPlace(change: () -> Unit) {
+		val lm = grid.layoutManager as? GridLayoutManager ?: return change()
+		val first = lm.findFirstVisibleItemPosition()
+		val id = profiles.getOrNull(first)?.str("profileId")
+		val top = lm.findViewByPosition(first)?.top ?: 0
+		change()
+		if (first < 0 || id == null) return
+		val at = profiles.indexOfFirst { it.str("profileId") == id }.let { if (it >= 0) it else minOf(first, profiles.size - 1) }
+		if (at >= 0) lm.scrollToPositionWithOffset(at, top)
+	}
+
+	/** The pages already in the grid asked again in the background, then the list swapped under the
+	 *  same profile at the top of the screen: online dots, distances and newcomers stay current
+	 *  without the grid going back to the top. Never while a finger moves it or pages load. */
+	private fun quietRefresh() {
+		if (loading || quiet || profiles.isEmpty() || grid.scrollState != RecyclerView.SCROLL_STATE_IDLE) return
+		val hash = Geo.hash() ?: return
+		val filters = Filters.cascadeQuery()
+		if (filters != shownFilters || Geo.manual() != shownPlace) return
+		val pages = maxOf(1, pagesLoaded)
+		val asked = round
+		val before = profiles.size
+		val fresh = ArrayList<JSONObject>()
+		val seen = HashSet<String>()
+		quiet = true
+		fun page(n: Int) {
+			Net.req("GET", "/v4/cascade?nearbyGeoHash=${Geo.coarse(hash)}&pageNumber=$n" + (if (filters.isNotEmpty()) "&$filters" else "")) { r ->
+				// A reload, more pages or an error meanwhile: this refresh is dropped, the grid stays as it is.
+				if (asked != round || loading || profiles.size != before || r.error != null) { quiet = false; return@req }
+				addItems(r.json, fresh, seen)
+				val next = (r.json.at("nextPage") as? Number)?.toInt() ?: 0
+				if (n < pages && next > 0) { page(n + 1); return@req }
+				quiet = false
+				if (fresh.isEmpty() || grid.scrollState != RecyclerView.SCROLL_STATE_IDLE) return@req
+				refreshedAt = System.currentTimeMillis()
+				keepingPlace {
+					profiles.clear(); profiles.addAll(fresh)
+					nextPage = next; pagesLoaded = n
+					grid.adapter?.notifyDataSetChanged()
+				}
+			}
+		}
+		page(1)
+	}
+
+	/** The profiles of one answer, nobody twice (people move between two pages). */
+	private fun addItems(json: Any?, into: MutableList<JSONObject>, there: MutableSet<String>) {
+		for (item in json.objects("items")) {
+			var data = item.optJSONObject("data") ?: continue
+			if (item.optString("type") == "sponsored_profile_v1") data = data.optJSONObject("alternativeProfile") ?: continue
+			if (data.str("profileId").isEmpty() || !there.add(data.str("profileId"))) continue
+			into.add(data)
+			People.learn(data)
+		}
 	}
 
 	/** Grey when it would do nothing, in the main colour when it is of use. The terminal always is. */
@@ -206,16 +281,11 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 				} else if (reset) act.toast(r.error)
 				return@req
 			}
-			if (reset) profiles.clear()
+			if (reset) { profiles.clear(); pagesLoaded = 0 }
 			// People move between two pages: nobody twice in the grid.
-			val there = profiles.map { it.str("profileId") }.toHashSet()
-			for (item in r.json.objects("items")) {
-				var data = item.optJSONObject("data") ?: continue
-				if (item.optString("type") == "sponsored_profile_v1") data = data.optJSONObject("alternativeProfile") ?: continue
-				if (data.str("profileId").isEmpty() || !there.add(data.str("profileId"))) continue
-				profiles.add(data)
-				People.learn(data)
-			}
+			addItems(r.json, profiles, profiles.map { it.str("profileId") }.toHashSet())
+			pagesLoaded++
+			if (reset) refreshedAt = System.currentTimeMillis()
 			nextPage = (r.json.at("nextPage") as? Number)?.toInt() ?: 0
 			empty.text = L("Nobody around with these filters.")
 			empty.visibility = if (profiles.isEmpty()) View.VISIBLE else View.GONE
@@ -266,6 +336,7 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 
 	private inner class Adapter : RecyclerView.Adapter<Tile>() {
 		override fun getItemCount() = profiles.size
+		override fun getItemId(position: Int) = profiles[position].str("profileId").toLongOrNull() ?: position.toLong()
 		override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Tile {
 			val t = Tile(parent.context)
 			// One tap opens the profile, two taps the conversation.

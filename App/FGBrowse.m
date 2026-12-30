@@ -135,6 +135,11 @@
 @property (nonatomic) NSInteger nextPage;
 @property (nonatomic) BOOL reloadAfter;   // filters changed while a page was loading
 @property (nonatomic) BOOL loading;
+@property (nonatomic) NSInteger pagesLoaded;      // pages in the grid, asked again by a quiet refresh
+@property (nonatomic) BOOL quiet;                 // a quiet refresh on its way
+@property (nonatomic) NSInteger generation;       // goes up at each reload: a quiet refresh from before is dropped
+@property (nonatomic) CFAbsoluteTime refreshedAt; // the grid's last full answer
+@property (nonatomic, strong, nullable) NSTimer *tick;
 @property (nonatomic, strong) UILabel *empty;
 @property (nonatomic) BOOL topShown;
 @property (nonatomic, strong) UIButton *pinButton, *topButton, *slidersButton;
@@ -240,6 +245,93 @@
 	[self refreshLeft];
 	[self refreshQuickFilters];
 	if (self.grid.indexPathsForVisibleItems.count) [self.grid reloadItemsAtIndexPaths:self.grid.indexPathsForVisibleItems];   // stars changed on a profile
+	// Back from a profile or a conversation after a while: brought up to date where it stands.
+	if (self.refreshedAt > 0 && CFAbsoluteTimeGetCurrent() - self.refreshedAt > 60) [self quietRefresh];
+}
+
+// Every 2 minutes while the Explorer is on screen: people come, go and move, the grid follows where it stands.
+- (void)viewDidAppear:(BOOL)animated {
+	[super viewDidAppear:animated];
+	[self.tick invalidate];
+	__weak typeof(self) weakSelf = self;
+	self.tick = [NSTimer scheduledTimerWithTimeInterval:120 repeats:YES block:^(NSTimer *t) { if (weakSelf.view.window) [weakSelf quietRefresh]; }];
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+	[super viewWillDisappear:animated];
+	[self.tick invalidate];
+	self.tick = nil;
+}
+
+// Runs the change and puts back on screen the profile that was at the top, at the same height.
+- (void)keepingPlace:(void (^)(void))change {
+	NSIndexPath *first = [[self.grid.indexPathsForVisibleItems sortedArrayUsingSelector:@selector(compare:)] firstObject];
+	NSString *pid = first && first.item < (NSInteger)self.profiles.count ? [FGUtil str:self.profiles[first.item][@"profileId"]] : nil;
+	CGFloat delta = first ? [self.grid layoutAttributesForItemAtIndexPath:first].frame.origin.y - self.grid.contentOffset.y : 0;
+	change();
+	[self.grid reloadData];
+	if (!pid) return;
+	NSInteger at = NSNotFound;
+	for (NSInteger i = 0; i < (NSInteger)self.profiles.count; i++) if ([[FGUtil str:self.profiles[i][@"profileId"]] isEqualToString:pid]) { at = i; break; }
+	if (at == NSNotFound) at = MIN(first.item, (NSInteger)self.profiles.count - 1);
+	if (at < 0) return;
+	[self.grid layoutIfNeeded];
+	CGFloat y = [self.grid layoutAttributesForItemAtIndexPath:[NSIndexPath indexPathForItem:at inSection:0]].frame.origin.y - delta;
+	CGFloat top = -self.grid.adjustedContentInset.top;
+	CGFloat bottom = MAX(top, self.grid.contentSize.height - self.grid.bounds.size.height + self.grid.adjustedContentInset.bottom);
+	self.grid.contentOffset = CGPointMake(0, MIN(MAX(y, top), bottom));
+}
+
+// The pages already in the grid asked again in the background, then the list swapped under the
+// same profile at the top of the screen: online dots, distances and newcomers stay current without
+// the grid going back to the top. Never while a finger moves it or pages load.
+- (void)quietRefresh {
+	if (self.loading || self.quiet || !self.profiles.count || self.grid.isDragging || self.grid.isDecelerating) return;
+	NSInteger pages = MAX(1, self.pagesLoaded), asked = self.generation, before = self.profiles.count;
+	NSDictionary *filters = [FGFiltersViewController currentFilters];
+	NSMutableArray *fresh = [NSMutableArray array];
+	NSMutableSet *seen = [NSMutableSet set];
+	self.quiet = YES;
+	__weak typeof(self) weakSelf = self;
+	__block void (^page)(NSInteger);
+	void (^step)(NSInteger) = ^(NSInteger n) {
+		[FGAPI cascadePage:n filters:filters completion:^(id json, NSInteger status, NSError *error) {
+			typeof(self) me = weakSelf;
+			// A reload, more pages or an error meanwhile: this refresh is dropped, the grid stays as it is.
+			if (!me || asked != me.generation || me.loading || (NSInteger)me.profiles.count != before || error) { me.quiet = NO; page = nil; return; }
+			[me addItems:json into:fresh seen:seen];
+			id next = [FGUtil value:json path:@"nextPage"];
+			NSInteger nextPage = [next isKindOfClass:[NSNumber class]] ? FGInt(next) : 0;
+			if (n < pages && nextPage > 0) { page(n + 1); return; }
+			me.quiet = NO;
+			page = nil;
+			if (!fresh.count || me.grid.isDragging || me.grid.isDecelerating) return;
+			me.refreshedAt = CFAbsoluteTimeGetCurrent();
+			[me keepingPlace:^{
+				[me.profiles setArray:fresh];
+				me.nextPage = nextPage;
+				me.pagesLoaded = n;
+			}];
+		}];
+	};
+	page = step;
+	page(1);
+}
+
+// The profiles of one answer, nobody twice (people move between two pages).
+- (void)addItems:(id)json into:(NSMutableArray *)into seen:(NSMutableSet *)there {
+	for (NSDictionary *item in FGDicts([FGUtil value:json path:@"items"])) {
+		NSString *type = item[@"type"];
+		NSDictionary *data = item[@"data"];
+		if (![data isKindOfClass:[NSDictionary class]]) continue;
+		if ([type isEqualToString:@"sponsored_profile_v1"]) data = data[@"alternativeProfile"];
+		if (![data isKindOfClass:[NSDictionary class]] || !data[@"profileId"]) continue;
+		NSString *pid = [FGUtil str:data[@"profileId"]];
+		if ([there containsObject:pid ?: @""]) continue;
+		[there addObject:pid ?: @""];
+		[into addObject:data];
+		[FGPeople learn:@[data]];   // so a star changed later on a profile shows here
+	}
 }
 
 // Quick filters: favorites (star), online (green dot), Right Now (splash), roles.
@@ -319,6 +411,7 @@
 
 - (void)reload {
 	if (self.loading) { self.reloadAfter = YES; return; }
+	self.generation++;
 	self.nextPage = 1;
 	[self loadMore:YES];
 }
@@ -334,22 +427,12 @@
 			if (reset) { self.empty.text = error.localizedDescription; self.empty.hidden = NO; }
 			return;
 		}
-		if (reset) [self.profiles removeAllObjects];
+		if (reset) { [self.profiles removeAllObjects]; self.pagesLoaded = 0; self.refreshedAt = CFAbsoluteTimeGetCurrent(); }
 		// People move between two pages: nobody twice in the grid.
 		NSMutableSet *there = [NSMutableSet set];
 		for (NSDictionary *p in self.profiles) [there addObject:[FGUtil str:p[@"profileId"]] ?: @""];
-		for (NSDictionary *item in FGDicts([FGUtil value:json path:@"items"])) {
-			NSString *type = item[@"type"];
-			NSDictionary *data = item[@"data"];
-			if (![data isKindOfClass:[NSDictionary class]]) continue;
-			if ([type isEqualToString:@"sponsored_profile_v1"]) data = data[@"alternativeProfile"];
-			if (![data isKindOfClass:[NSDictionary class]] || !data[@"profileId"]) continue;
-			NSString *pid = [FGUtil str:data[@"profileId"]];
-			if ([there containsObject:pid ?: @""]) continue;
-			[there addObject:pid ?: @""];
-			[self.profiles addObject:data];
-			[FGPeople learn:@[data]];   // so a star changed later on a profile shows here
-		}
+		[self addItems:json into:self.profiles seen:there];
+		self.pagesLoaded++;
 		id next = [FGUtil value:json path:@"nextPage"];
 		self.nextPage = [next isKindOfClass:[NSNumber class]] ? FGInt(next) : 0;
 		self.empty.text = L(@"Nobody around with these filters.");
