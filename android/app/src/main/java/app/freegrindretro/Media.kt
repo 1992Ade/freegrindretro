@@ -445,7 +445,22 @@ class VideoActivity : Activity(), TextureView.SurfaceTextureListener {
 				}
 			}
 			override fun onPlayerError(error: PlaybackException) {
-				Journal.record("video.error", mapOf("code" to error.errorCodeName, "message" to error.message.orEmpty()))
+				// In the journal: the error, the video's format and this phone's decoders for it,
+				// so that what fails can be looked at.
+				val fmt = p.videoFormat ?: p.currentTracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO }?.getTrackFormat(0)
+				val mime = fmt?.sampleMimeType.orEmpty()
+				Journal.record("video.error", mapOf("code" to error.errorCodeName, "message" to (error.cause?.toString() ?: error.message.orEmpty()).take(300),
+					"mime" to mime, "codecs" to fmt?.codecs.orEmpty(), "size" to "${fmt?.width}x${fmt?.height}", "decoders" to decoders(mime)))
+				// The picture cannot be decoded: the sound at least, as before, and it says so.
+				val decoding = error.errorCode in PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
+				if (decoding && !soundOnly) {
+					soundOnly = true
+					p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
+					p.prepare(); p.play()
+					note.text = L("This phone cannot show this video's picture.")
+					note.visibility = View.VISIBLE
+					return
+				}
 				toast(L("Could not load the video"))
 			}
 		})
@@ -454,6 +469,14 @@ class VideoActivity : Activity(), TextureView.SurfaceTextureListener {
 		p.play()
 		Net.main.post(tick)
 	}
+
+	private var soundOnly = false
+
+	/** This phone's decoders for [mime] (for the journal). */
+	private fun decoders(mime: String): String = if (mime.isEmpty()) "" else try {
+		android.media.MediaCodecList(android.media.MediaCodecList.ALL_CODECS).codecInfos
+			.filter { !it.isEncoder && it.supportedTypes.any { t -> t.equals(mime, true) } }.joinToString(",") { it.name }
+	} catch (e: Throwable) { "" }
 
 	/** Its own proportions, as large as the screen allows. */
 	private fun fitVideo() {

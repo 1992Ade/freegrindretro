@@ -12,10 +12,10 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 RES = os.path.join(HERE, "..", "Resources")
 MASK = os.path.join(HERE, "..", "android", "app", "src", "main", "res", "drawable-xxxhdpi", "ic_notify.png")
-ICONS = ["heart", "bubble", "pin", "star", "plane", "tab-fire", "note", "splash", "camera-turn", "gif"]
+ICONS = ["heart", "bubble", "pin", "sticker", "star", "plane", "image", "tab-fire", "note", "splash", "camera-turn"]
 SCALE = 3
 TILE = 360 * SCALE       # points × scale
-CELLS = 6                # per side: the spacing of the preview
+CELLS = 8                # per side: 45 pt apart
 
 
 def shape(path, size):
@@ -33,14 +33,14 @@ def main():
     for r in range(CELLS):
         for c in range(CELLS):
             logo = (r + c) % 3 == 0
-            # Smaller than the first try: about 30 pt for an icon, 38 pt for the mask, ±15 %.
-            size = (38 if logo else 30) * SCALE * rnd.uniform(0.85, 1.15)
+            # About 23 pt for an icon, 29 pt for the mask, ±15 %.
+            size = (29 if logo else 23) * SCALE * rnd.uniform(0.85, 1.15)
             m = shape(MASK, size) if logo else shape(os.path.join(RES, "ic-%s@3x.png" % ICONS[k % len(ICONS)]), size)
             if not logo:
                 k += 1
             m = m.rotate(rnd.uniform(-25, 25), expand=True, resample=Image.BICUBIC)
-            x = c * step + (step // 2 if r % 2 else 0) + rnd.randint(-6, 6) * SCALE + (step - m.width) // 2
-            y = r * step + rnd.randint(-6, 6) * SCALE + (step - m.height) // 2
+            x = c * step + (step // 2 if r % 2 else 0) + rnd.randint(-4, 4) * SCALE + (step - m.width) // 2
+            y = r * step + rnd.randint(-4, 4) * SCALE + (step - m.height) // 2
             for dx in (-TILE, 0, TILE):          # what goes past an edge comes back on the other side
                 for dy in (-TILE, 0, TILE):
                     tile.paste(255, (x + dx, y + dy), m)
