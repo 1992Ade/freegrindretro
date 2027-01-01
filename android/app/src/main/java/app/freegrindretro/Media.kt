@@ -422,6 +422,11 @@ class VideoActivity : Activity(), TextureView.SurfaceTextureListener {
 		val s = surface ?: return
 		if (player != null) return
 		val renderers = DefaultRenderersFactory(this).setEnableDecoderFallback(true)
+		// After the phone's own decoder failed: Android's software decoder first. Slower, but it
+		// decodes what an old chip cannot (1080p at 50 fps, H.264 level 4.2 on a Redmi 4X).
+		if (software) renderers.setMediaCodecSelector { mime, secure, tunneling ->
+			androidx.media3.exoplayer.mediacodec.MediaCodecUtil.getDecoderInfos(mime, secure, tunneling).sortedBy { if (it.softwareOnly) 0 else 1 }
+		}
 		val p = ExoPlayer.Builder(this, renderers).build()
 		player = p
 		p.setVideoSurface(s)
@@ -453,6 +458,15 @@ class VideoActivity : Activity(), TextureView.SurfaceTextureListener {
 					"mime" to mime, "codecs" to fmt?.codecs.orEmpty(), "size" to "${fmt?.width}x${fmt?.height}", "decoders" to decoders(mime)))
 				// The picture cannot be decoded: the sound at least, as before, and it says so.
 				val decoding = error.errorCode in PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
+				if (decoding && !software) {
+					// Once more with the software decoder, from where it stopped.
+					software = true
+					val at = p.currentPosition
+					p.release(); player = null
+					play()
+					player?.seekTo(at)
+					return
+				}
 				if (decoding && !soundOnly) {
 					soundOnly = true
 					p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
@@ -471,6 +485,7 @@ class VideoActivity : Activity(), TextureView.SurfaceTextureListener {
 	}
 
 	private var soundOnly = false
+	private var software = false
 
 	/** This phone's decoders for [mime] (for the journal). */
 	private fun decoders(mime: String): String = if (mime.isEmpty()) "" else try {

@@ -6,7 +6,7 @@
 - **Textured background** in conversations: small drawings behind the messages (the app's mask and icons), in the background's own colour, a little darker on a light background and a little lighter on a dark one, so that it follows any colour chosen. On by default; *Me > Theme > Conversations > Textured background* turns it off.
 
 **Android**
-- **Videos**: some videos played with sound over a black picture (often videos filmed on an iPhone, in HDR). The video player now uses ExoPlayer, which tries another decoder when the first one cannot show the picture. If the phone really cannot decode the picture, the sound still plays and the video says so, instead of "Could not load the video"; the format and the phone's decoders are noted in the journal (`video.error`).
+- **Videos**: some videos played with sound over a black picture (often videos filmed on an iPhone, in HDR). The video player now uses ExoPlayer; when the phone's own decoder fails (for example 1080p at 50 fps on an older chip), the video plays again with Android's software decoder, from where it stopped. If the phone really cannot decode the picture, the sound still plays and the video says so, instead of "Could not load the video"; the format and the phone's decoders are noted in the journal (`video.error`).
 
 ## 1.4.2
 
