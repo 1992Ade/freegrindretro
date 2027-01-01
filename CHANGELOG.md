@@ -3,6 +3,7 @@
 ## 1.4.3
 
 **iPhone and Android**
+- **Update downloads**: the file is checked against the size GitHub announces (and tried once more on Android) before it is handed to the installer, so a download cut short no longer ends in "package invalid".
 - **Textured background** in conversations: small drawings behind the messages (the app's mask and icons), in the background's own colour, a little darker on a light background and a little lighter on a dark one, so that it follows any colour chosen. On by default; *Me > Theme > Conversations > Textured background* turns it off.
 
 **Android**

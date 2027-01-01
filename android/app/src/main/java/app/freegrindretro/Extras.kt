@@ -281,7 +281,7 @@ object Updates {
 	private const val CHANNEL = "updates"
 	private const val NOTIFICATION = 7_000_001
 
-	class Release(val version: String, val apk: String?, val apkName: String)
+	class Release(val version: String, val apk: String?, val apkName: String, val size: Long = 0)
 
 	/** Background thread. */
 	private fun fetch(): Release? {
@@ -298,7 +298,7 @@ object Updates {
 		val apks = j.objects("assets").filter { it.optString("name").contains("-android-") && it.optString("name").endsWith(".apk") }
 		val abis = (if (Build.VERSION.SDK_INT >= 21) Build.SUPPORTED_ABIS.toList() else emptyList()) + "universal"
 		val pick = abis.firstNotNullOfOrNull { abi -> apks.firstOrNull { it.optString("name").endsWith("-android-$abi.apk") } }
-		return Release(version, pick?.optString("browser_download_url"), pick?.optString("name").orEmpty())
+		return Release(version, pick?.optString("browser_download_url"), pick?.optString("name").orEmpty(), pick?.optLong("size") ?: 0L)
 	}
 
 	/** "1.10.0" is newer than "1.9.2". */
@@ -345,7 +345,11 @@ object Updates {
 		Net.bg {
 			val dir = File(act.cacheDir, "updates").apply { deleteRecursively(); mkdirs() }
 			val file = File(dir, r.apkName.ifEmpty { "FreeGrindRetro.apk" })
-			val ok = try {
+			// A download cut short (the connection, or the file being replaced on GitHub at that moment)
+			// gave Android an incomplete file, refused as "package invalid": the size is checked against
+			// what GitHub announces, and the download tried once more before giving up.
+			fun once(): Boolean = try {
+				file.delete()
 				var c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
 				c.connectTimeout = 15000; c.readTimeout = 60000; c.instanceFollowRedirects = true
 				// GitHub sends the file from another host: the redirect is followed by hand when Java does not.
@@ -355,11 +359,15 @@ object Updates {
 					c = java.net.URL(next).openConnection() as java.net.HttpURLConnection
 					c.connectTimeout = 15000; c.readTimeout = 60000
 				}
+				val announced = c.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
 				c.inputStream.use { input -> file.outputStream().use { input.copyTo(it) } }
-				file.length() > 0
+				val got = file.length()
+				got > 0 && (r.size <= 0 || got == r.size) && (announced <= 0 || got == announced)
 			} catch (e: Exception) { false }
+			val ok = once() || once()
+			if (!ok) file.delete()
 			Net.ui {
-				if (!ok) { act.alert(L("Could not download the update"), null); return@ui }
+				if (!ok) { act.alert(L("Could not download the update"), L("The file arrived incomplete. Try again in a moment.")); return@ui }
 				install(act, file)
 			}
 		}

@@ -1763,6 +1763,13 @@ static NSString *const FGReleasePage = @"https://github.com/1992Ade/freegrindret
 	[[[NSURLSession sharedSession] downloadTaskWithURL:[NSURL URLWithString:ipa] completionHandler:^(NSURL *tmp, NSURLResponse *r, NSError *e) {
 		NSURL *file = tmp ? [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:r.suggestedFilename ?: @"FreeGrindRetro.ipa"]] : nil;
 		if (file) { [[NSFileManager defaultManager] removeItemAtURL:file error:nil]; [[NSFileManager defaultManager] moveItemAtURL:tmp toURL:file error:nil]; }
+		// A download cut short gave an incomplete file, refused when installing: its size is checked.
+		long long got = file ? [[[NSFileManager defaultManager] attributesOfItemAtPath:file.path error:nil] fileSize] : 0;
+		if (file && (got <= 0 || (r.expectedContentLength > 0 && got != r.expectedContentLength))) {
+			[[NSFileManager defaultManager] removeItemAtURL:file error:nil];
+			file = nil;
+			if (!e) e = [NSError errorWithDomain:@"FG" code:1 userInfo:@{NSLocalizedDescriptionKey: L(@"The file arrived incomplete. Try again in a moment.")}];
+		}
 		dispatch_async(dispatch_get_main_queue(), ^{
 			[vc dismissViewControllerAnimated:YES completion:^{
 				if (!file || e) { [FGUtil alert:vc title:L(@"Could not download the update") message:e.localizedDescription]; return; }
