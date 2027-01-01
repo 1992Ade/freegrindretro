@@ -132,7 +132,7 @@ static UIColor *FGMix(UIColor *c, CGFloat toward, CGFloat amount) {
 	CGFloat r = 0, g = 0, b = 0, a = 1;
 	if (![base getRed:&r green:&g blue:&b alpha:&a]) { CGFloat w = 0; [base getWhite:&w alpha:&a]; r = g = b = w; }
 	BOOL light = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.5;
-	CGFloat to = light ? 0 : 1, amount = light ? 0.055 : 0.05;
+	CGFloat to = light ? 0 : 1, amount = light ? 0.03 : 0.027;
 	UIColor *ink = [UIColor colorWithRed:r + (to - r) * amount green:g + (to - g) * amount blue:b + (to - b) * amount alpha:a];
 	CGRect all = CGRectMake(0, 0, mask.size.width, mask.size.height);
 	// The drawings in the ink (their shape kept, their white replaced)…

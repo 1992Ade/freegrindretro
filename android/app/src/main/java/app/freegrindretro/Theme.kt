@@ -53,7 +53,7 @@ object T {
 		val plain = android.graphics.drawable.ColorDrawable(background)
 		if (!chatPattern) return plain
 		val base = background
-		val ink = if (luma(base) > 0.5) mix(base, 0, 0.055) else mix(base, 255, 0.05)
+		val ink = if (luma(base) > 0.5) mix(base, 0, 0.03) else mix(base, 255, 0.027)
 		val id = ctx.resources.getIdentifier("chat_pattern", "drawable", ctx.packageName)
 		val tile = (if (id != 0) ctx.getDrawable(id) else null) as? android.graphics.drawable.BitmapDrawable ?: return plain
 		tile.mutate()
