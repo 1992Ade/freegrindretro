@@ -160,13 +160,20 @@ class CallActivity : Activity() {
 		setOnClickListener { click() }
 	}
 
-	private fun addButton(v: View) = buttons.addView(v, LinearLayout.LayoutParams(dp(64), dp(64)).apply { setMargins(dp(14), 0, dp(14), 0) })
+	/** [gap]: the space between two buttons, as on the iPhone (80 while ringing, 22, or 12 on a narrow screen). */
+	private fun addButton(v: View, gap: Int) = buttons.addView(v, LinearLayout.LayoutParams(dp(64), dp(64)).apply { setMargins(dp(gap) / 2, 0, dp(gap) / 2, 0) })
+
+	private fun callGap() = if (resources.configuration.screenWidthDp <= 340) 12 else 22
+
+	private var ringing = false
 
 	private fun ringingButtons() {
 		status.text = L("Incoming video call")
+		ringing = true
 		buttons.removeAllViews()
-		addButton(round("call", 0xFFDC2626.toInt(), L("Decline")) { decline() })
-		addButton(round("call", 0xFF16A34A.toInt(), L("Answer")) { withPermissions { answer() } })
+		// As on the iPhone: decline (the phone put down) on the left, answer with the camera on the right.
+		addButton(round("phone-off", 0xFFDC2626.toInt(), L("Decline")) { decline() }, 80)
+		addButton(round("video", 0xFF16A34A.toInt(), L("Answer")) { withPermissions { answer() } }, 80)
 		try {
 			Sounds.ring(this)
 		} catch (e: Exception) {}
@@ -176,15 +183,18 @@ class CallActivity : Activity() {
 
 	private fun callingButtons() {
 		status.text = L("Calling…")
+		ringing = false
 		buttons.removeAllViews()
-		val mic = round("mic", 0x66FFFFFF, L("Microphone")) {}
+		// As on the iPhone: microphone, camera, switch camera, then hang up (red, the phone put down) last.
+		val gap = callGap()
+		val mic = round("mic", 0xBF4D4D4D.toInt(), L("Microphone")) {}
 		mic.setOnClickListener { toggleMic(mic) }
-		addButton(mic)
-		addButton(round("call", 0xFFDC2626.toInt(), L("Hang up")) { end(L("Call ended")) })
-		val cam = round("video", 0x66FFFFFF, L("Camera")) {}
+		addButton(mic, gap)
+		val cam = round("video", 0xBF4D4D4D.toInt(), L("Camera")) {}
 		cam.setOnClickListener { toggleCamera(cam) }
-		addButton(cam)
-		addButton(round("camera-turn", 0x66FFFFFF, L("Switch camera")) { engine?.switchCamera() })
+		addButton(cam, gap)
+		addButton(round("camera-turn", 0xBF4D4D4D.toInt(), L("Switch camera")) { engine?.switchCamera() }, gap)
+		addButton(round("phone-off", 0xFFDC2626.toInt(), L("Hang up")) { end(L("Call ended")) }, gap)
 	}
 
 	private fun toggleMic(v: ImageView) {
@@ -354,8 +364,15 @@ class CallActivity : Activity() {
 		Net.main.postDelayed({ finish() }, 1800)
 	}
 
+	/** Back no longer ends the call by surprise: it asks first (the red button hangs up at once). */
 	@Deprecated("Back")
-	override fun onBackPressed() { end(L("Call ended")) }
+	override fun onBackPressed() {
+		if (over) { finish(); return }
+		dialog().setTitle(if (ringing) L("Decline the call?") else L("Hang up?"))
+			.setNegativeButton(L("Cancel"), null)
+			.setPositiveButton(if (ringing) L("Decline") else L("Hang up")) { _, _ -> if (ringing) decline() else end(L("Call ended")) }
+			.show()
+	}
 
 	override fun onDestroy() {
 		if (!over) { over = true; Sounds.stop(); if (channel.isNotEmpty()) leave(channel); engine?.leaveChannel(); try { RtcEngine.destroy() } catch (e: Throwable) {}; Calls.current = null }

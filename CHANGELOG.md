@@ -8,6 +8,9 @@ Messages that wait for the network, the maps list in a clearer order, and a fix 
 - **Messages on their way**: a message being sent keeps going after you leave the conversation. If the phone was offline (or Grindr did not answer), it stays in the conversation as "Waiting for the network" and leaves by itself as soon as it can: when the app opens, when the connection comes back, and with the background check. You can also send it right away or delete it. A message that Grindr refused (too far, a limit of free accounts…) still waits for you with "Not sent, tap to try again". Messages on their way are kept on the phone, even if the app is closed.
 - **Maps app**: the list in *Me* now starts with "Ask each time" and "In the app", then the maps apps installed, with the Google Maps website last. "Ask each time" shows that same list at each place opened, on iPhone too (Android used to show the system chooser).
 
+**Android**
+- **Video calls**: the same buttons as on the iPhone. While it rings: decline (a red phone put down) and answer (green, with the camera). During the call: microphone, camera, switch camera, then hang up in red, last. Back no longer ends the call without asking.
+
 **iPhone**
 - **Videos**: videos whose link has no extension no longer stay black (the file was saved as sound only).
 
