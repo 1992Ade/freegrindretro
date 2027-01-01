@@ -66,6 +66,10 @@ class ChatActivity : Screen() {
 	private var theyType = false
 	private val clearTheirTyping = Runnable { setTheyTyping(false) }
 	private val live: (String, JSONObject) -> Unit = { type, payload -> event(type, payload) }
+	/** A message of this conversation on its way changed in the outbox, or left (stored: what Grindr kept). */
+	private val outbox: (String, String, JSONObject?) -> Unit = { c, ref, stored -> if (c == conversation) fromOutbox(ref, stored) }
+	/** Messages on their way already replaced by what Grindr kept (it can arrive before the answer). */
+	private val settled = HashSet<String>()
 	// Grindr announces "read" only to its subscribers; asked again, the conversation always says it.
 	private val askRead = object : Runnable {
 		override fun run() {
@@ -115,6 +119,8 @@ class ChatActivity : Screen() {
 		root.addView(list, LinearLayout.LayoutParams(MATCH, 0, 1f))
 		composer()
 		Events.add(live)
+		Outbox.add(outbox)
+		showOutbox()
 		load()
 	}
 
@@ -261,6 +267,7 @@ class ChatActivity : Screen() {
 
 	override fun onDestroy() {
 		Events.remove(live)
+		Outbox.remove(outbox)
 		for (url in openedOnce.values) Img.forget(url)
 		super.onDestroy()
 	}
@@ -276,7 +283,7 @@ class ChatActivity : Screen() {
 			val mid = m.str("messageId")
 			if (mid.isEmpty()) continue
 			if (settle && !byId.containsKey(mid) && m.str("senderId") == me)
-				messages.firstOrNull { state(it) != null && byId.containsKey(it.str("messageId")) && it.str("type") == m.str("type") && m.num("timestamp") >= it.num("timestamp") - 60000 }?.let { byId.remove(it.str("messageId")) }
+				messages.firstOrNull { state(it) == "sending" && byId.containsKey(it.str("messageId")) && it.str("type") == m.str("type") && m.num("timestamp") >= it.num("timestamp") - 60000 }?.let { settled.add(it.str("messageId")); byId.remove(it.str("messageId")) }
 			byId[mid] = m
 		}
 		messages.clear()
@@ -347,7 +354,6 @@ class ChatActivity : Screen() {
 	// My own typing is not announced: Grindr refuses it in many conversations (403), and it told the other side what I was doing.
 
 	private fun event(type: String, payload: JSONObject) {
-		if (type == "chat.v1.message.send.response") { answered(payload); return }
 		val m = Events.message(payload)
 		if (m.str("conversationId") != conversation) return
 		val fromMe = m.str("profileId") == me
@@ -393,142 +399,80 @@ class ChatActivity : Screen() {
 		send("Text", mapOf("text" to text))
 	}
 
-	/** Shown at once as "Sending…"; the stored one takes its place. Over the real-time
-	 *  connection when there is a quote (only it takes one), otherwise as a normal request. */
+	/** Shown at once as "Sending…", then handed to the outbox: it goes on after the conversation is
+	 *  closed, and a message that could not leave (offline) leaves by itself later. The stored one
+	 *  takes its place. */
 	private fun send(type: String, body: Map<String, Any>, preview: JSONObject? = null) {
-		val ref = UUID.randomUUID().toString()
 		val quoted = replyingTo
 		cancelReply()
 		Sounds.play(this, "sent")
-		val shown = JSONObject().put("messageId", ref).put("senderId", me).put("type", type).put("body", preview ?: JSONObject(body))
-			.put("timestamp", System.currentTimeMillis()).put("fgState", "sending").put("fgBody", JSONObject(body))
-		if (preview != null) shown.put("fgPreview", preview)
-		if (quoted != null) shown.put("replyToMessage", quoted)
-		messages.add(shown)
-		list.adapter?.notifyDataSetChanged()
+		val item = JSONObject().put("ref", UUID.randomUUID().toString()).put("conversation", conversation).put("profile", profile)
+			.put("type", type).put("body", JSONObject(body)).put("timestamp", System.currentTimeMillis())
+		if (preview != null) item.put("preview", preview)
+		if (quoted != null) item.put("quoted", quoted)
+		Outbox.send(item)
 		atBottom()
-		val outbound = HashMap<String, Any>(mapOf(
-			"type" to type,
-			"target" to mapOf("type" to "Direct", "targetId" to (profile.toLongOrNull() ?: 0L)),
-			"body" to body,
-			"ref" to ref,
-		))
-		if (quoted != null) outbound["replyToMessageId"] = quoted.str("messageId")
-		// As on the iPhone: over the real-time connection while it is up (the only way that
-		// takes a quote), otherwise as a normal request.
-		if (Events.connected) {
-			outbounds[ref] = outbound
-			Net.bg {
-				val ok = try { Core.wsSend("chat.v1.message.send", ref, Json.write(outbound)) } catch (e: Throwable) { false }
-				Net.ui {
-					when {
-						ok -> Net.main.postDelayed({ checkSent(ref) }, 15_000)
-						quoted != null -> failed(ref, L("Answering a message needs the real-time connection. Try again in a moment."))
-						else -> { outbounds.remove(ref); post(ref, type, outbound) }
-					}
-				}
-			}
-			return
-		}
-		if (quoted != null) { failed(ref, L("Answering a message needs the real-time connection. Try again in a moment.")); return }
-		post(ref, type, outbound)
 	}
 
-	/** What went over the real-time connection, until it is answered (402 on a view-once is offered again). */
-	private val outbounds = HashMap<String, HashMap<String, Any>>()
-
-	private fun post(ref: String, type: String, outbound: HashMap<String, Any>) =
-		Reach.act(profile, { cb -> Net.req("POST", "/v4/chat/message/send", outbound, done = cb) }) { r, far ->
-			// 402 on a view-once: Grindr limits them on free accounts since Sep 2026.
-			// Offer the Honduras bypass for this send only (mirrors iOS).
-			when {
-				far -> failed(ref, Reach.message())
-				r.status == 402 && type == "ExpiringImage" -> offerHondurasForViewOnce(ref, outbound)
-				else -> sent(ref, r)
-			}
+	/** The outbox's messages for this conversation, as rows (in place of those shown before). */
+	private fun showOutbox() {
+		messages.removeAll { state(it) != null }
+		for (o in Outbox.of(conversation)) {
+			val ref = o.optString("ref")
+			if (ref in settled) continue
+			val body = o.optJSONObject("body") ?: JSONObject()
+			val row = JSONObject().put("messageId", ref).put("senderId", me).put("type", o.optString("type"))
+				.put("body", o.optJSONObject("preview") ?: body).put("timestamp", o.optLong("timestamp"))
+				.put("fgState", o.optString("state", "sending")).put("fgBody", body)
+			o.optJSONObject("preview")?.let { row.put("fgPreview", it) }
+			o.optJSONObject("quoted")?.let { row.put("replyToMessage", it) }
+			if (o.has("why")) row.put("fgWhy", o.optString("why"))
+			if (o.has("status")) row.put("fgStatus", o.optInt("status"))
+			messages.add(row)
 		}
-
-	/** No answer after 15 seconds: look at the conversation before calling it lost. */
-	private fun checkSent(ref: String) {
-		if (isFinishing || row(ref) < 0) return
-		Net.req("GET", "/v5/chat/conversation/$conversation/message?profile=true") { r ->
-			if (r.error == null) ingest(r.json.objects("messages"))
-			failed(ref, null)
-			list.adapter?.notifyDataSetChanged()
-		}
+		messages.sortBy { it.num("timestamp") }
+		list.adapter?.notifyDataSetChanged()
 	}
 
-	private fun row(messageId: String) = messages.indexOfFirst { it.str("messageId") == messageId }
-
-	private fun sent(ref: String, r: Net.Res) {
-		if (r.error != null) { failed(ref, r.error); return }
-		val stored = r.json as? JSONObject
-		if (stored == null || stored.str("messageId").isEmpty()) { load(); return }
+	private fun fromOutbox(ref: String, stored: JSONObject?) {
+		if (stored == null) { showOutbox(); return }
+		settled.remove(ref)
 		val i = row(ref); if (i >= 0) messages.removeAt(i)
+		if (stored.str("messageId").isEmpty()) { load(); return }
 		ingest(listOf(stored), false)
 		list.adapter?.notifyDataSetChanged()
 		atBottom()
 	}
 
-	/** Answer to a message sent over the real-time connection. */
-	private fun answered(answer: JSONObject) {
-		val ref = answer.str("ref")
-		val i = row(ref)
-		val status = answer.num("status").toInt()
-		val out = outbounds.remove(ref)
-		if (status >= 400) {
-			// 402 on a view-once: the Honduras bypass is offered, as for a normal request (iOS too).
-			if (status == 402 && i >= 0 && out?.get("type") == "ExpiringImage") { offerHondurasForViewOnce(ref, out); return }
-			// Too far for a free account: unlocked through the grid, then sent again as a normal request.
-			val payload = answer.optJSONObject("payload")
-			if (status == 403 && i >= 0 && out != null && (payload == null || payload.length() == 0 || payload.optString("type").endsWith("unauthorized_action"))) {
-				Reach.unlock(profile) { ok -> if (ok) post(ref, out["type"] as String, out) else failed(ref, Reach.message()) }
-				return
-			}
-			failed(ref, answer.str("payload.message").ifEmpty { "HTTP $status" }); return
-		}
-		val stored = answer.optJSONObject("payload") ?: return
-		if (stored.str("conversationId") != conversation) return
-		if (i >= 0) messages.removeAt(i)
-		ingest(listOf(stored), i < 0)
-		list.adapter?.notifyDataSetChanged()
-		atBottom()
-	}
+	private fun row(messageId: String) = messages.indexOfFirst { it.str("messageId") == messageId }
 
-	private fun offerHondurasForViewOnce(ref: String, outbound: HashMap<String, Any>) {
+	private fun offerHondurasForViewOnce(ref: String) {
 		val alreadyOn = Honduras.enabled
 		dialog()
 			.setTitle(L("View-once limited"))
 			.setMessage(if (alreadyOn) L("Grindr returned 402 even with Honduras on. Retry?")
 				else L("Grindr limits view-once photos on free accounts. Turn on \"Unsend for everyone (Honduras)\" for this send and retry? It violates Grindr's Terms of Service; the switch warns about it in Me → Privacy."))
-			.setNegativeButton(L("Cancel")) { _, _ -> failed(ref, L("View-once refused by Grindr (free limit).")) }
-			.setOnCancelListener { failed(ref, L("View-once refused by Grindr (free limit).")) }
+			.setNegativeButton(L("Cancel"), null)
 			.setPositiveButton(if (alreadyOn) L("Retry") else L("Turn on and retry")) { _, _ ->
 				if (!alreadyOn) Honduras.enabled = true
-				// Re-send wrapped: refresh(Honduras) → send → refresh(nil). Reuse the same ref/row.
-				Honduras.wrap({ done -> Net.req("POST", "/v4/chat/message/send", outbound) { r -> sent(ref, r); done() } }, then = {})
+				// Re-sent wrapped: refresh(Honduras) → send → refresh(nil), the same message in the outbox.
+				Honduras.wrap({ done -> Outbox.retry(ref) { done() } }, then = {})
 			}
 			.show()
 	}
 
-	/** Not sent: the message stays, with the way to send it again. */
-	private fun failed(ref: String, why: String?) {
-		val m = messages.getOrNull(row(ref)) ?: return
-		m.put("fgState", "failed")
-		if (!why.isNullOrEmpty()) m.put("fgWhy", why)
-		list.adapter?.notifyDataSetChanged()
-	}
-
+	/** Not sent yet: refused by Grindr (the way to send it again), or waiting for the network (it
+	 *  leaves by itself; it can also be sent now, or deleted). */
 	private fun retry(m: JSONObject) {
-		fun drop() { messages.remove(m); list.adapter?.notifyDataSetChanged() }
-		dialog().setTitle(L("Not sent")).setMessage(m.optString("fgWhy").ifEmpty { null })
+		val ref = m.str("messageId")
+		val waiting = state(m) == "waiting"
+		dialog().setTitle(if (waiting) L("Waiting for the network") else L("Not sent"))
+			.setMessage(if (waiting) L("It will be sent by itself as soon as the phone is back online.") else m.optString("fgWhy").ifEmpty { null })
 			.setPositiveButton(L("Send again")) { _, _ ->
-				drop()
-				replyingTo = m.optJSONObject("replyToMessage")
-				val body = m.optJSONObject("fgBody") ?: JSONObject()
-				send(m.str("type"), body.keys().asSequence().associateWith { body.get(it) }, m.optJSONObject("fgPreview"))
+				// 402 on a view-once: Grindr limits them on free accounts; the Honduras bypass is offered.
+				if (m.optInt("fgStatus") == 402 && m.str("type") == "ExpiringImage") offerHondurasForViewOnce(ref) else Outbox.retry(ref)
 			}
-			.setNeutralButton(L("Delete")) { _, _ -> drop() }
+			.setNeutralButton(L("Delete")) { _, _ -> Outbox.delete(ref) }
 			.setNegativeButton(L("Cancel"), null).show()
 	}
 
@@ -711,7 +655,7 @@ class ChatActivity : Screen() {
 	}
 
 	private fun menu(m: JSONObject) {
-		if (state(m) == "failed") { retry(m); return }
+		if (state(m) == "failed" || state(m) == "waiting") { retry(m); return }
 		if (state(m) != null) return
 		val items = ArrayList<Pair<String, () -> Unit>>()
 		val mid = m.str("messageId")
@@ -908,7 +852,7 @@ class ChatActivity : Screen() {
 			}
 
 			val line = Rich(this@ChatActivity)
-			line.text(when (state) { "sending" -> L("Sending…"); "failed" -> "⚠️ " + L("Not sent, tap to try again"); else -> People.ago(m.num("timestamp")) })
+			line.text(when (state) { "sending" -> L("Sending…"); "failed" -> "⚠️ " + L("Not sent, tap to try again"); "waiting" -> "⏳ " + L("Waiting for the network"); else -> People.ago(m.num("timestamp")) })
 			if (m.values("reactions").isNotEmpty()) line.text("  🔥")
 			if (showsRead(position)) line.text("  ").icon("checks", T.read).text(" " + L("Read"), T.read)
 			b.time.text = line.done()
@@ -918,7 +862,7 @@ class ChatActivity : Screen() {
 	// MARK: Opening what was sent
 
 	private fun tapped(m: JSONObject) {
-		if (state(m) == "failed") { retry(m); return }
+		if (state(m) == "failed" || state(m) == "waiting") { retry(m); return }
 		if (state(m) != null || unsent(m)) return
 		val mine = m.str("senderId") == me
 		val type = m.str("type")

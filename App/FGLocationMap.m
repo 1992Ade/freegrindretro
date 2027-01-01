@@ -32,12 +32,14 @@ static UIColor *FGRealPlace(void) { return [UIColor colorWithRed:0.04 green:0.52
 @implementation FGMaps
 
 // key, name, URL scheme (nil: always there). Links from each app's own documentation.
+// In this order in Me: ask each time, the app's own map, then the maps apps, the website last as a backup.
 + (NSArray<NSArray *> *)apps {
-	return @[@[@"google", @"Google Maps", @"comgooglemaps"], @[@"apple", @"Apple Maps", @"maps"], @[@"waze", @"Waze", @"waze"],
+	return @[@[@"ask", @"Ask each time", [NSNull null]], @[@"app", @"In the app", [NSNull null]],
+		@[@"google", @"Google Maps", @"comgooglemaps"], @[@"apple", @"Apple Maps", @"maps"], @[@"waze", @"Waze", @"waze"],
 		@[@"citymapper", @"Citymapper", @"citymapper"], @[@"here", @"HERE WeGo", @"here-location"], @[@"organic", @"Organic Maps", @"om"],
 		@[@"mapsme", @"MAPS.ME", @"mapsme"], @[@"osmand", @"OsmAnd", @"osmandmaps"], @[@"magicearth", @"Magic Earth", @"magicearth"],
 		@[@"yandex", @"Yandex Maps", @"yandexmaps"], @[@"2gis", @"2GIS", @"dgis"], @[@"sygic", @"Sygic", @"com.sygic.aura"],
-		@[@"app", @"In the app", [NSNull null]], @[@"web", @"Google Maps (website)", [NSNull null]]];   // the website last, as a backup
+		@[@"web", @"Google Maps (website)", [NSNull null]]];
 }
 
 + (BOOL)installed:(NSArray *)app {
@@ -92,6 +94,19 @@ static UIColor *FGRealPlace(void) { return [UIColor colorWithRed:0.04 green:0.52
 }
 
 + (void)open:(CLLocationCoordinate2D)p with:(NSString *)app name:(NSString *)name from:(UIViewController *)vc {
+	if ([app isEqualToString:@"ask"]) {
+		// Ask each time: the same list, in the same order, at each place opened.
+		UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Open with") message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+		for (NSArray *c in [self choices]) {
+			if ([c[0] isEqualToString:@"ask"]) continue;
+			[a addAction:[UIAlertAction actionWithTitle:L(c[1]) style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self open:p with:c[0] name:name from:vc]; }]];
+		}
+		[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+		a.popoverPresentationController.sourceView = vc.view;
+		a.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(vc.view.bounds), CGRectGetMidY(vc.view.bounds), 1, 1);
+		[vc presentViewController:a animated:YES completion:nil];
+		return;
+	}
 	NSString *link = [self link:app at:p name:name];
 	__weak UIViewController *from = vc;
 	void (^inApp)(void) = ^{
@@ -139,7 +154,7 @@ static UIColor *FGRealPlace(void) { return [UIColor colorWithRed:0.04 green:0.52
 - (void)openIn {
 	UIAlertController *a = [UIAlertController alertControllerWithTitle:nil message:nil preferredStyle:UIAlertControllerStyleActionSheet];
 	for (NSArray *c in [FGMaps choices]) {
-		if ([c[0] isEqualToString:@"app"]) continue;
+		if ([c[0] isEqualToString:@"app"] || [c[0] isEqualToString:@"ask"]) continue;
 		[a addAction:[UIAlertAction actionWithTitle:L(c[1]) style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
 			[FGMaps open:self.place with:c[0] name:self.name from:self];
 		}]];

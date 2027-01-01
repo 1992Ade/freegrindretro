@@ -234,9 +234,9 @@ object Maps {
 
 	private fun installed(act: Activity) = apps.filter { (_, _, pkg) -> try { act.packageManager.getPackageInfo(pkg, 0); true } catch (e: Exception) { false } }
 
-	/** The maps apps installed first; the website last, as a backup. */
+	/** Ask each time, the app's own map, then the maps apps installed; the website last, as a backup. */
 	fun choices(act: Activity): List<Pair<String, String>> =
-		installed(act).map { it.first to it.second } + listOf("ask" to L("Ask each time"), "app" to L("In the app"), "web" to L("Google Maps (website)"))
+		listOf("ask" to L("Ask each time"), "app" to L("In the app")) + installed(act).map { it.first to it.second } + listOf("web" to L("Google Maps (website)"))
 
 	/** The app chosen in Me, if still installed; else Google Maps, else the app's own map (as on the iPhone). */
 	fun choice(act: Activity): String {
@@ -255,10 +255,16 @@ object Maps {
 	fun open(act: Activity, lat: Double, lon: Double, label: String, with: String? = null) {
 		val k = with ?: choice(act)
 		if (k == "app") { PlaceActivity.open(act, lat, lon, label); return }
+		if (k == "ask") {
+			// Ask each time: the same list, in the same order, at each place opened (as on the iPhone).
+			val list = choices(act).filter { it.first != "ask" }
+			act.dialog().setTitle(L("Open with")).setItems(list.map { it.second }.toTypedArray()) { _, i -> open(act, lat, lon, label, list[i].first) }
+				.setNegativeButton(L("Cancel"), null).show()
+			return
+		}
 		val geo = Uri.parse("geo:$lat,$lon?q=$lat,$lon(" + Uri.encode(label.ifEmpty { L("Location") }) + ")")
 		val intent = when (k) {
 			"web" -> Intent(Intent.ACTION_VIEW, Uri.parse("https://maps.google.com/?q=$lat,$lon"))
-			"ask" -> Intent.createChooser(Intent(Intent.ACTION_VIEW, geo), L("Open with"))
 			else -> Intent(Intent.ACTION_VIEW, geo).setPackage(apps.firstOrNull { it.first == k }?.third)
 		}
 		// The app refused (removed, or another format): the app's own map.

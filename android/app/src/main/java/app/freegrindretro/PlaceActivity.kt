@@ -132,7 +132,7 @@ class PlaceActivity : Screen() {
 	}
 
 	private fun openIn(lat: Double, lon: Double, name: String) {
-		val apps = Maps.choices(this).filter { it.first != "app" }
+		val apps = Maps.choices(this).filter { it.first != "app" && it.first != "ask" }
 		dialog().setItems((apps.map { it.second } + L("Copy the coordinates")).toTypedArray()) { _, i ->
 			if (i < apps.size) Maps.open(this, lat, lon, name, apps[i].first)
 			else {

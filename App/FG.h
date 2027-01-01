@@ -469,6 +469,18 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 // spoofing window is ~1 second, not persistent. Violates Grindr's Terms of
 // Service; the account can be flagged if it already pays a subscription
 // tied to another region.
+// Messages on their way, kept on the phone until Grindr has them (see FGChat.m).
+extern NSString *const FGOutboxChangedNotification;   // userInfo: conversation, ref, stored (when one left)
+@interface FGOutbox : NSObject
++ (instancetype)shared;
+- (NSArray<NSDictionary *> *)itemsFor:(NSString *)conversationId;   // oldest first; state: sending, waiting, failed
+- (void)send:(NSDictionary *)item;   // ref, conversation, profile, type, body, preview?, quoted?, timestamp
+- (void)retry:(NSString *)ref then:(nullable void (^)(void))then;
+- (void)remove:(NSString *)ref;
+- (void)resume;   // what waits for the network
+- (void)watch;    // once, at launch
+@end
+
 @interface FGHonduras : NSObject
 + (instancetype)shared;
 @property (nonatomic) BOOL enabled;                   // persisted in NSUserDefaults

@@ -528,7 +528,7 @@ dependencies = [
 
 [[package]]
 name = "fgcore"
-version = "1.4.0"
+version = "1.4.2"
 dependencies = [
  "grindr",
  "jni",

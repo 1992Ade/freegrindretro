@@ -24,6 +24,7 @@ class App : Application() {
 		} catch (e: Throwable) {
 			false
 		}
+		Outbox.watch(this)   // messages that waited for the network leave by themselves
 		AppLock.watch(this)
 		Screens.watch(this)   // going back to an open chat or profile, as on the iPhone
 	}

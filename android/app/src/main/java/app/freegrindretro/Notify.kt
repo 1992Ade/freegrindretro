@@ -198,6 +198,7 @@ class NotifyJob : JobService() {
 		Net.bg {
 			try { Notify.check(this) } catch (e: Throwable) {}
 			try { Updates.auto(this) } catch (e: Throwable) {}   // a new version, at most once a day
+			Net.ui { Outbox.resume() }   // messages that waited for the network
 			jobFinished(params, false)
 		}
 		return true

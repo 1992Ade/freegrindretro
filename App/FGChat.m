@@ -2,7 +2,7 @@
 #import <Photos/Photos.h>
 #import <AVKit/AVKit.h>
 
-static NSString *const FGState = @"fgState";   // on messages being sent: "sending" or "failed"
+static NSString *const FGState = @"fgState";   // on messages on their way (FGOutbox): "sending", "waiting" or "failed"
 
 #pragma mark - Message cell
 
@@ -76,6 +76,7 @@ static NSString *const FGState = @"fgState";   // on messages being sent: "sendi
 @property (nonatomic, copy) NSString *profileId;
 @property (nonatomic, copy) NSString *name;
 @property (nonatomic, strong) NSMutableArray<NSDictionary *> *messages;   // oldest first
+@property (nonatomic, strong) NSMutableSet<NSString *> *settled;   // messages on their way already replaced by what Grindr kept
 @property (nonatomic, copy) NSString *myId;
 @property (nonatomic, strong) UITableView *table;
 @property (nonatomic, strong) UIView *composer;
@@ -310,6 +311,9 @@ static __weak FGChatViewController *FGOpenChat;
 	NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
 	[nc addObserver:self selector:@selector(keyboard:) name:UIKeyboardWillChangeFrameNotification object:nil];
 	[nc addObserver:self selector:@selector(wsEvent:) name:FGWSEventNotification object:nil];
+	[nc addObserver:self selector:@selector(outboxChanged:) name:FGOutboxChangedNotification object:nil];
+	self.settled = [NSMutableSet set];
+	[self showOutbox];
 	[self loadLatest];
 }
 
@@ -553,7 +557,8 @@ static __weak FGChatViewController *FGOpenChat;
 		if (!mid.length) continue;
 		if (settle && !byId[mid] && [[FGUtil str:m[@"senderId"]] isEqualToString:self.myId]) {
 			for (NSDictionary *l in [self.messages copy]) {
-				if (!l[FGState] || !byId[l[@"messageId"]] || ![l[@"type"] isEqual:m[@"type"]] || FGDbl(m[@"timestamp"]) < FGDbl(l[@"timestamp"]) - 60000) continue;
+				if (![l[FGState] isEqual:@"sending"] || !byId[l[@"messageId"]] || ![l[@"type"] isEqual:m[@"type"]] || FGDbl(m[@"timestamp"]) < FGDbl(l[@"timestamp"]) - 60000) continue;
+				[self.settled addObject:[FGUtil str:l[@"messageId"]]];
 				[byId removeObjectForKey:l[@"messageId"]];
 				break;
 			}
@@ -675,7 +680,6 @@ static __weak FGChatViewController *FGOpenChat;
 	NSString *type = note.userInfo[@"type"];
 	NSDictionary *payload = note.userInfo[@"payload"];
 	if (![payload isKindOfClass:[NSDictionary class]]) return;
-	if ([type isEqualToString:@"chat.v1.message.send.response"]) { [self answered:payload]; return; }
 	// Message events carry the message under "payload" (or are the message).
 	NSDictionary *message = [payload[@"payload"] isKindOfClass:[NSDictionary class]] ? payload[@"payload"] : payload;
 	if ([message[@"message"] isKindOfClass:[NSDictionary class]]) message = message[@"message"];
@@ -713,53 +717,51 @@ static __weak FGChatViewController *FGOpenChat;
 
 - (void)send:(NSDictionary *)outbound { [self send:outbound preview:nil]; }
 
-// The message shows at once as "Sending…"; the stored one takes its place.
+// The message shows at once as "Sending…", then the outbox takes it: it goes on after the
+// conversation is closed, and a message that could not leave (offline) leaves by itself later.
+// The stored one takes its place.
 - (void)send:(NSDictionary *)outbound preview:(nullable NSDictionary *)preview {
-	NSString *ref = [FGUtil uuid];
-	NSMutableDictionary *shown = [NSMutableDictionary dictionaryWithDictionary:@{
-		@"messageId": ref, @"senderId": self.myId ?: @"", @"type": outbound[@"type"], @"body": preview ?: outbound[@"body"],
-		@"timestamp": @(floor([[NSDate date] timeIntervalSince1970] * 1000)), FGState: @"sending", @"fgOutbound": outbound}];
-	if (preview) shown[@"fgPreview"] = preview;
-	NSDictionary *quoted = self.replyingTo;
-	if (quoted) shown[@"replyToMessage"] = quoted;
+	NSMutableDictionary *item = [@{@"ref": [FGUtil uuid], @"conversation": self.conversationId ?: @"", @"profile": self.profileId ?: @"",
+		@"type": outbound[@"type"] ?: @"", @"body": outbound[@"body"] ?: @{}, @"timestamp": @(floor([[NSDate date] timeIntervalSince1970] * 1000))} mutableCopy];
+	if (preview) item[@"preview"] = preview;
+	if (self.replyingTo) item[@"quoted"] = self.replyingTo;
 	[self cancelReply];
 	[FGSounds play:@"sent"];
-	[self.messages addObject:shown];
-	[self.table reloadData];
+	[[FGOutbox shared] send:item];
 	[self scrollToBottom:YES];
-	NSMutableDictionary *body = [NSMutableDictionary dictionaryWithDictionary:@{
-		@"type": outbound[@"type"],
-		@"target": @{@"type": @"Direct", @"targetId": @(self.profileId.longLongValue)},
-		@"body": outbound[@"body"],
-		@"ref": ref,
-	}];
-	// Only the real-time connection takes a quoted message.
-	if (quoted) body[@"replyToMessageId"] = quoted[@"messageId"];
-	__weak typeof(self) me = self;
-	if ([FGCore shared].wsConnected && [[FGCore shared] sendCommand:@"chat.v1.message.send" ref:ref payload:body]) {
-		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [me checkSent:ref]; });
-		return;
-	}
-	if (quoted) { [self mark:ref failed:L(@"Answering a message needs the real-time connection. Try again in a moment.")]; return; }
-	[self sendOverHTTP:outbound ref:ref];
 }
 
-// A normal request (FGAPI unlocks a distant profile and tries again by itself).
-- (void)sendOverHTTP:(NSDictionary *)outbound ref:(NSString *)ref {
-	[FGAPI sendMessage:outbound to:self.profileId completion:^(id json, NSInteger status, NSError *error) {
-		if (error) {
-			// Same 402 handling as the WebSocket path.
-			if (status == 402 && [[FGUtil str:outbound[@"type"]] isEqualToString:@"ExpiringImage"]) {
-				[self offerHondurasForViewOnce:outbound ref:ref];
-				return;
-			}
-			[self mark:ref failed:error.localizedDescription]; return;
-		}
-		[self drop:ref];
-		if ([json isKindOfClass:[NSDictionary class]]) [self ingest:@[json] settle:NO];
-		[self.table reloadData];
-		[self scrollToBottom:YES];
+// The outbox's messages for this conversation, as rows (in place of those shown before).
+- (void)showOutbox {
+	for (NSDictionary *m in [self.messages copy]) if (m[FGState]) [self.messages removeObject:m];
+	for (NSDictionary *o in [[FGOutbox shared] itemsFor:self.conversationId ?: @""]) {
+		NSString *ref = [FGUtil str:o[@"ref"]];
+		if ([self.settled containsObject:ref]) continue;
+		NSMutableDictionary *row = [@{@"messageId": ref, @"senderId": self.myId ?: @"", @"type": o[@"type"] ?: @"", @"body": o[@"preview"] ?: o[@"body"] ?: @{},
+			@"timestamp": o[@"timestamp"] ?: @0, FGState: o[@"state"] ?: @"sending"} mutableCopy];
+		if ([o[@"quoted"] isKindOfClass:[NSDictionary class]]) row[@"replyToMessage"] = o[@"quoted"];
+		if (o[@"why"]) row[@"fgWhy"] = o[@"why"];
+		if (o[@"status"]) row[@"fgStatus"] = o[@"status"];
+		[self.messages addObject:row];
+	}
+	[self.messages sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+		double ta = FGDbl(a[@"timestamp"]), tb = FGDbl(b[@"timestamp"]);
+		return ta < tb ? NSOrderedAscending : ta > tb ? NSOrderedDescending : NSOrderedSame;
 	}];
+	[self.table reloadData];
+}
+
+- (void)outboxChanged:(NSNotification *)note {
+	if (![[FGUtil str:note.userInfo[@"conversation"]] isEqualToString:self.conversationId]) return;
+	NSDictionary *stored = note.userInfo[@"stored"];
+	if (!stored) { [self showOutbox]; [self scrollToBottom:YES]; return; }
+	NSString *ref = [FGUtil str:note.userInfo[@"ref"]];
+	[self.settled removeObject:ref];
+	[self drop:ref];
+	if (![FGUtil str:stored[@"messageId"]].length) { [self loadLatest]; return; }
+	[self ingest:@[stored] settle:NO];
+	[self.table reloadData];
+	[self scrollToBottom:YES];
 }
 
 - (NSUInteger)rowOf:(NSString *)messageId {
@@ -771,75 +773,20 @@ static __weak FGChatViewController *FGOpenChat;
 	if (i != NSNotFound) [self.messages removeObjectAtIndex:i];
 }
 
-- (void)mark:(NSString *)ref failed:(nullable NSString *)why {
-	NSUInteger i = [self rowOf:ref];
-	if (i == NSNotFound) return;
-	NSMutableDictionary *m = [self.messages[i] mutableCopy];
-	m[FGState] = @"failed";
-	if (why.length) m[@"fgWhy"] = why;
-	self.messages[i] = m;
-	[self.table reloadData];
-}
-
-// Answer to a message sent over the real-time connection.
-- (void)answered:(NSDictionary *)answer {
-	NSString *ref = [FGUtil str:answer[@"ref"]];
-	NSUInteger i = [self rowOf:ref];
-	NSInteger status = (NSInteger)FGInt(answer[@"status"]);
-	NSDictionary *stored = answer[@"payload"];
-	if (status >= 400) {
-		NSString *why = [FGUtil str:[FGUtil value:answer path:@"payload.message"]];
-		// 402 on a view-once: Grindr limits them on free accounts (enforcement is
-		// back since Sep 2026). Offer the Honduras bypass for this send only.
-		if (status == 402 && i != NSNotFound) {
-			NSDictionary *shown = self.messages[i];
-			NSDictionary *outbound = shown[@"fgOutbound"];
-			if ([[FGUtil str:outbound[@"type"]] isEqualToString:@"ExpiringImage"]) {
-				[self offerHondurasForViewOnce:outbound ref:ref];
-				return;
-			}
-		}
-		// Too far for a free account: unlocked through the grid, then sent again as a normal request.
-		if ([FGAPI refusedForDistance:stored status:status] && i != NSNotFound && self.messages[i][@"fgOutbound"]) {
-			NSDictionary *outbound = self.messages[i][@"fgOutbound"];
-			[FGAPI unlockProfile:self.profileId done:^(BOOL unlocked) {
-				dispatch_async(dispatch_get_main_queue(), ^{
-					if (unlocked) [self sendOverHTTP:outbound ref:ref];
-					else [self mark:ref failed:[FGAPI outOfReachMessage]];
-				});
-			}];
-			return;
-		}
-		[self mark:ref failed:why.length ? why : [NSString stringWithFormat:@"HTTP %ld", (long)status]];
-		return;
-	}
-	if (![stored isKindOfClass:[NSDictionary class]] || ![[FGUtil str:stored[@"conversationId"]] isEqualToString:self.conversationId]) return;
-	[self drop:ref];
-	[self ingest:@[stored] settle:i == NSNotFound];
-	[self.table reloadData];
-	[self scrollToBottom:YES];
-}
-
-// No answer after 15 seconds: look at the conversation before calling it lost.
-- (void)checkSent:(NSString *)ref {
-	if ([self rowOf:ref] == NSNotFound) return;
-	[FGAPI messages:self.conversationId pageKey:nil completion:^(id json, NSInteger status, NSError *error) {
-		if (!error) [self ingest:FGDicts([FGUtil value:json path:@"messages"])];
-		[self mark:ref failed:nil];
-		[self.table reloadData];
-	}];
-}
-
+// Not sent yet: refused by Grindr (the way to send it again), or waiting for the network (it
+// leaves by itself; it can also be sent now, or deleted).
 - (void)retry:(NSDictionary *)m {
-	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Not sent") message:m[@"fgWhy"] preferredStyle:UIAlertControllerStyleAlert];
+	NSString *ref = [FGUtil str:m[@"messageId"]];
+	BOOL waiting = [m[FGState] isEqual:@"waiting"];
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:waiting ? L(@"Waiting for the network") : L(@"Not sent")
+		message:waiting ? L(@"It will be sent by itself as soon as the phone is back online.") : m[@"fgWhy"] preferredStyle:UIAlertControllerStyleAlert];
 	[a addAction:[UIAlertAction actionWithTitle:L(@"Send again") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-		[self drop:m[@"messageId"]];
-		self.replyingTo = m[@"replyToMessage"];
-		[self send:m[@"fgOutbound"] preview:m[@"fgPreview"]];
+		// 402 on a view-once: Grindr limits them on free accounts; the Honduras bypass is offered.
+		if (FGInt(m[@"fgStatus"]) == 402 && [[FGUtil str:m[@"type"]] isEqualToString:@"ExpiringImage"]) [self offerHondurasForViewOnce:ref];
+		else [[FGOutbox shared] retry:ref then:nil];
 	}]];
 	[a addAction:[UIAlertAction actionWithTitle:L(@"Delete") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
-		[self drop:m[@"messageId"]];
-		[self.table reloadData];
+		[[FGOutbox shared] remove:ref];
 	}]];
 	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
 	[self presentViewController:a animated:YES completion:nil];
@@ -863,24 +810,17 @@ static __weak FGChatViewController *FGOpenChat;
 // (if off) and resend wrapped so the entitlements include view-once for
 // exactly that one call. iOS mirror of ChatActivity.offerHondurasForViewOnce
 // on Android.
-- (void)offerHondurasForViewOnce:(NSDictionary *)outbound ref:(NSString *)ref {
+- (void)offerHondurasForViewOnce:(NSString *)ref {
 	BOOL alreadyOn = [FGHonduras shared].enabled;
 	NSString *message = alreadyOn
 		? L(@"Grindr returned 402 even with Honduras on. Retry?")
 		: L(@"Grindr limits view-once photos on free accounts. Turn on \"Unsend for everyone (Honduras)\" for this send and retry? It violates Grindr's Terms of Service; the switch warns about it in Me → Privacy.");
 	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"View-once limited") message:message preferredStyle:UIAlertControllerStyleAlert];
-	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:^(UIAlertAction *x) {
-		[self mark:ref failed:L(@"View-once refused by Grindr (free limit).")];
-	}]];
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
 	[a addAction:[UIAlertAction actionWithTitle:alreadyOn ? L(@"Retry") : L(@"Turn on and retry") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
 		if (!alreadyOn) [FGHonduras shared].enabled = YES;
-		// Drop the failed sending row, then re-send wrapped: refresh(Honduras) → send → refresh(nil).
-		[self drop:ref];
-		[self.table reloadData];
-		[[FGHonduras shared] wrap:^(void (^done)(void)) {
-			[self send:outbound];
-			done();
-		} then:nil];
+		// Sent again wrapped: refresh(Honduras) → send → refresh(nil), the same message in the outbox.
+		[[FGHonduras shared] wrap:^(void (^done)(void)) { [[FGOutbox shared] retry:ref then:done]; } then:nil];
 	}]];
 	[self presentViewController:a animated:YES completion:nil];
 }
@@ -1183,6 +1123,7 @@ static __weak FGChatViewController *FGOpenChat;
 	NSMutableString *meta = [NSMutableString stringWithString:[FGUtil agoText:m[@"timestamp"]]];
 	if ([m[FGState] isEqual:@"sending"]) meta = [L(@"Sending…") mutableCopy];
 	if ([m[FGState] isEqual:@"failed"]) meta = [[@"⚠️ " stringByAppendingString:L(@"Not sent, tap to try again")] mutableCopy];
+	if ([m[FGState] isEqual:@"waiting"]) meta = [[@"⏳ " stringByAppendingString:L(@"Waiting for the network")] mutableCopy];
 	if ([m[@"reactions"] isKindOfClass:[NSArray class]] && [m[@"reactions"] count]) [meta appendString:@"  🔥"];
 	UIFont *tiny = [UIFont systemFontOfSize:10];
 	NSMutableAttributedString *line = [[NSMutableAttributedString alloc] initWithString:meta attributes:@{NSFontAttributeName: tiny, NSForegroundColorAttributeName: [FGTheme muted]}];
@@ -1205,7 +1146,7 @@ static __weak FGChatViewController *FGOpenChat;
 	NSString *type = [FGUtil str:m[@"type"]];
 	NSDictionary *b = [m[@"body"] isKindOfClass:[NSDictionary class]] ? m[@"body"] : @{};
 	if (FGFlag(m[@"unsent"])) return;
-	if (m[FGState]) { if ([m[FGState] isEqual:@"failed"]) [self retry:m]; return; }
+	if (m[FGState]) { if ([m[FGState] isEqual:@"failed"] || [m[FGState] isEqual:@"waiting"]) [self retry:m]; return; }
 	if ([type isEqualToString:@"Image"]) {
 		// Ordinary chat photo: saving allowed (Free Grind feature).
 		[self openPhoto:m];
@@ -1457,7 +1398,14 @@ static __weak FGChatViewController *FGOpenChat;
 
 + (void)fetchVideo:(NSString *)url limited:(BOOL)limited done:(void (^)(NSURL *))done {
 	void (^keep)(NSData *) = ^(NSData *data) {
-		NSString *ext = [url containsString:@".mp4"] || [url containsString:@"video"] ? @"mp4" : @"m4a";
+		// Always a video extension: with .m4a (chosen before from the link, which often has none) AVPlayer
+		// treated the file as sound only and the video stayed black. QuickTime files keep their own.
+		NSString *ext = @"mp4";
+		if (data.length >= 12) {
+			char brand[5] = {0};
+			[data getBytes:brand range:NSMakeRange(8, 4)];
+			if (strncmp(brand, "qt  ", 4) == 0) ext = @"mov";
+		}
 		NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"fg-%@.%@", [FGUtil uuid], ext]];
 		done(data && [data writeToFile:path atomically:YES] ? [NSURL fileURLWithPath:path] : nil);
 	};
@@ -1574,7 +1522,7 @@ static __weak FGChatViewController *FGOpenChat;
 	NSDictionary *m = self.messages[ip.row];
 	NSString *mid = [FGUtil str:m[@"messageId"]];
 	BOOL mine = [[FGUtil str:m[@"senderId"]] isEqualToString:self.myId];
-	if (m[FGState]) { if ([m[FGState] isEqual:@"failed"]) [self retry:m]; return; }
+	if (m[FGState]) { if ([m[FGState] isEqual:@"failed"] || [m[FGState] isEqual:@"waiting"]) [self retry:m]; return; }
 	UIAlertController *a = [UIAlertController alertControllerWithTitle:nil message:nil preferredStyle:UIAlertControllerStyleActionSheet];
 	if (!FGFlag(m[@"unsent"])) {
 		[a addAction:[UIAlertAction actionWithTitle:L(@"Reply") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self reply:m]; }]];
@@ -1805,6 +1753,233 @@ static __weak FGChatViewController *FGOpenChat;
 	}
 	// Ordinary chat photos: same rule as in the conversation, saving allowed.
 	[self presentViewController:[[FGPhotoViewer alloc] initWithURLs:self.urls index:ip.item allowSave:YES] animated:YES completion:nil];
+}
+
+@end
+
+#pragma mark - Outbox
+
+NSString *const FGOutboxChangedNotification = @"FGOutboxChangedNotification";
+
+// Messages on their way, kept on the phone until Grindr has them. Sending goes on after the
+// conversation is closed (and for a while after the app goes to the background); a message that
+// could not leave because the phone was offline (or Grindr did not answer) waits and leaves by
+// itself when it can: at the next opening, when the real-time connection comes back, every 30
+// seconds while the app is open, and with the background check. A message that Grindr refused
+// (too far, a limit of free accounts…) waits for the user, with the way to send it again.
+@interface FGOutbox ()
+@property (nonatomic, strong) NSMutableArray<NSMutableDictionary *> *items;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSMutableDictionary *> *overLive;   // sent over the real-time connection, until answered
+@property (nonatomic, strong, nullable) NSTimer *tick;
+@end
+
+@implementation FGOutbox
+
++ (instancetype)shared {
+	static FGOutbox *s;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{ s = [FGOutbox new]; });
+	return s;
+}
+
+- (instancetype)init {
+	if ((self = [super init])) {
+		_items = [NSMutableArray array];
+		_overLive = [NSMutableDictionary dictionary];
+		NSString *saved = [[NSUserDefaults standardUserDefaults] stringForKey:@"fg.outbox"];
+		id list = saved.length ? [NSJSONSerialization JSONObjectWithData:[saved dataUsingEncoding:NSUTF8StringEncoding] options:NSJSONReadingMutableContainers error:nil] : nil;
+		for (id m in ([list isKindOfClass:[NSArray class]] ? list : @[])) if ([m isKindOfClass:[NSDictionary class]]) [_items addObject:[m mutableCopy]];
+		// Left "sending" when the app was closed: it waits, and leaves as soon as it can.
+		for (NSMutableDictionary *m in _items) if ([m[@"state"] isEqual:@"sending"]) m[@"state"] = @"waiting";
+	}
+	return self;
+}
+
+- (void)save {
+	NSData *data = [NSJSONSerialization dataWithJSONObject:self.items options:0 error:nil];
+	[[NSUserDefaults standardUserDefaults] setObject:data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : @"[]" forKey:@"fg.outbox"];
+}
+
+- (NSMutableDictionary *)find:(NSString *)ref {
+	for (NSMutableDictionary *m in self.items) if ([[FGUtil str:m[@"ref"]] isEqualToString:ref]) return m;
+	return nil;
+}
+
+- (void)changed:(NSDictionary *)m stored:(nullable NSDictionary *)stored {
+	[self save];
+	NSMutableDictionary *info = [@{@"conversation": [FGUtil str:m[@"conversation"]] ?: @"", @"ref": [FGUtil str:m[@"ref"]] ?: @""} mutableCopy];
+	if (stored) info[@"stored"] = stored;
+	[[NSNotificationCenter defaultCenter] postNotificationName:FGOutboxChangedNotification object:nil userInfo:info];
+	[self keepTicking];
+}
+
+- (NSArray<NSDictionary *> *)itemsFor:(NSString *)conversationId {
+	NSMutableArray *list = [NSMutableArray array];
+	for (NSDictionary *m in self.items) if ([[FGUtil str:m[@"conversation"]] isEqualToString:conversationId]) [list addObject:[m copy]];
+	return list;
+}
+
+- (void)watch {
+	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(live:) name:FGWSEventNotification object:nil];
+	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(resume) name:UIApplicationDidBecomeActiveNotification object:nil];
+	[self resume];
+}
+
+// Every 30 seconds while something waits and the app is open.
+- (void)keepTicking {
+	BOOL waits = NO;
+	for (NSDictionary *m in self.items) if ([m[@"state"] isEqual:@"waiting"]) { waits = YES; break; }
+	if (!waits) { [self.tick invalidate]; self.tick = nil; return; }
+	if (self.tick) return;
+	__weak typeof(self) weakSelf = self;
+	self.tick = [NSTimer scheduledTimerWithTimeInterval:30 repeats:YES block:^(NSTimer *t) {
+		if ([UIApplication sharedApplication].applicationState == UIApplicationStateActive) [weakSelf resume];
+	}];
+}
+
+- (void)send:(NSDictionary *)item {
+	NSMutableDictionary *m = [item mutableCopy];
+	m[@"state"] = @"sending";
+	[self.items addObject:m];
+	[self changed:m stored:nil];
+	[self attempt:m then:nil];
+}
+
+- (void)resume {
+	if (![FGCore shared].hasSession) return;
+	for (NSMutableDictionary *m in [self.items copy]) {
+		if (![m[@"state"] isEqual:@"waiting"]) continue;
+		m[@"state"] = @"sending";
+		[self changed:m stored:nil];
+		[self attempt:m then:nil];
+	}
+}
+
+- (void)retry:(NSString *)ref then:(void (^)(void))then {
+	NSMutableDictionary *m = [self find:ref];
+	if (!m) { if (then) then(); return; }
+	m[@"state"] = @"sending";
+	[m removeObjectForKey:@"why"];
+	[m removeObjectForKey:@"status"];
+	[self changed:m stored:nil];
+	[self attempt:m then:then];
+}
+
+- (void)remove:(NSString *)ref {
+	NSMutableDictionary *m = [self find:ref];
+	if (!m) return;
+	[self.items removeObject:m];
+	[self changed:m stored:nil];
+}
+
+- (NSDictionary *)outbound:(NSDictionary *)m {
+	NSMutableDictionary *o = [@{@"type": m[@"type"] ?: @"", @"target": @{@"type": @"Direct", @"targetId": @([FGUtil str:m[@"profile"]].longLongValue)},
+		@"body": m[@"body"] ?: @{}, @"ref": m[@"ref"] ?: @""} mutableCopy];
+	if ([m[@"quoted"] isKindOfClass:[NSDictionary class]]) o[@"replyToMessageId"] = m[@"quoted"][@"messageId"];
+	return o;
+}
+
+// Over the real-time connection while it is up (the only way that takes a quote), otherwise as a
+// normal request. Time is asked from iOS so that leaving the app does not cut a send short.
+- (void)attempt:(NSMutableDictionary *)m then:(void (^)(void))then {
+	__block UIBackgroundTaskIdentifier task = [[UIApplication sharedApplication] beginBackgroundTaskWithExpirationHandler:^{
+		[[UIApplication sharedApplication] endBackgroundTask:task]; task = UIBackgroundTaskInvalid;
+	}];
+	void (^finish)(void) = ^{
+		if (then) then();
+		if (task != UIBackgroundTaskInvalid) { [[UIApplication sharedApplication] endBackgroundTask:task]; task = UIBackgroundTaskInvalid; }
+	};
+	NSString *ref = [FGUtil str:m[@"ref"]];
+	BOOL quoted = [m[@"quoted"] isKindOfClass:[NSDictionary class]];
+	if ([FGCore shared].wsConnected && [[FGCore shared] sendCommand:@"chat.v1.message.send" ref:ref payload:[self outbound:m]]) {
+		self.overLive[ref] = m;
+		__weak typeof(self) weakSelf = self;
+		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+			if (weakSelf.overLive[ref]) { [weakSelf.overLive removeObjectForKey:ref]; [weakSelf unanswered:m]; }
+			finish();
+		});
+		return;
+	}
+	if (quoted) { [self wait:m why:nil]; finish(); return; }
+	[self post:m then:finish];
+}
+
+- (void)post:(NSMutableDictionary *)m then:(void (^)(void))then {
+	[FGAPI sendMessage:@{@"type": m[@"type"] ?: @"", @"body": m[@"body"] ?: @{}} to:[FGUtil str:m[@"profile"]] completion:^(id json, NSInteger status, NSError *error) {
+		dispatch_async(dispatch_get_main_queue(), ^{
+			if (!error) [self delivered:m stored:[json isKindOfClass:[NSDictionary class]] ? json : nil];
+			// No answer at all, or Grindr unavailable for a moment: it waits and leaves by itself.
+			else if (status == 0 || status >= 500 || status == 429) [self wait:m why:error.localizedDescription];
+			else [self refuse:m why:error.localizedDescription status:status];
+			if (then) then();
+		});
+	}];
+}
+
+- (void)live:(NSNotification *)note {
+	NSString *type = note.userInfo[@"type"];
+	NSDictionary *payload = note.userInfo[@"payload"];
+	if ([type isEqualToString:@"fg.ws_state"]) { if ([payload isKindOfClass:[NSDictionary class]] && FGFlag(payload[@"connected"])) [self resume]; return; }
+	if (![type isEqualToString:@"chat.v1.message.send.response"] || ![payload isKindOfClass:[NSDictionary class]]) return;
+	NSString *ref = [FGUtil str:payload[@"ref"]];
+	NSMutableDictionary *m = self.overLive[ref];
+	if (!m) return;
+	[self.overLive removeObjectForKey:ref];
+	NSInteger status = (NSInteger)FGInt(payload[@"status"]);
+	NSDictionary *stored = payload[@"payload"];
+	if (status < 400) { [self delivered:m stored:[stored isKindOfClass:[NSDictionary class]] ? stored : nil]; return; }
+	// Too far for a free account: unlocked through the grid, then sent again as a normal request.
+	if ([FGAPI refusedForDistance:stored status:status]) {
+		[FGAPI unlockProfile:[FGUtil str:m[@"profile"]] done:^(BOOL unlocked) {
+			dispatch_async(dispatch_get_main_queue(), ^{
+				if (unlocked) [self post:m then:nil];
+				else [self refuse:m why:[FGAPI outOfReachMessage] status:403];
+			});
+		}];
+		return;
+	}
+	if (status >= 500 || status == 429) { [self wait:m why:nil]; return; }
+	NSString *why = [FGUtil str:[FGUtil value:payload path:@"payload.message"]];
+	[self refuse:m why:why.length ? why : [NSString stringWithFormat:@"HTTP %ld", (long)status] status:status];
+}
+
+// No answer after 15 seconds: the conversation says whether it arrived; otherwise it waits.
+- (void)unanswered:(NSMutableDictionary *)m {
+	[FGAPI messages:[FGUtil str:m[@"conversation"]] pageKey:nil completion:^(id json, NSInteger status, NSError *error) {
+		dispatch_async(dispatch_get_main_queue(), ^{
+			NSString *me = [FGCore shared].profileId, *text = [FGUtil str:[FGUtil value:m path:@"body.text"]];
+			NSDictionary *found = nil;
+			for (NSDictionary *s in FGDicts([FGUtil value:json path:@"messages"])) {
+				if (![[FGUtil str:s[@"senderId"]] isEqualToString:me] || ![[FGUtil str:s[@"type"]] isEqualToString:[FGUtil str:m[@"type"]]]) continue;
+				if (FGDbl(s[@"timestamp"]) < FGDbl(m[@"timestamp"]) - 60000) continue;
+				if (text.length && ![[FGUtil str:[FGUtil value:s path:@"body.text"]] isEqualToString:text]) continue;
+				found = s; break;
+			}
+			if (found) [self delivered:m stored:found]; else [self wait:m why:nil];
+		});
+	}];
+}
+
+- (void)delivered:(NSMutableDictionary *)m stored:(nullable NSDictionary *)stored {
+	if (![self.items containsObject:m]) return;
+	[self.items removeObject:m];
+	[self changed:m stored:stored ?: @{}];
+	[[NSNotificationCenter defaultCenter] postNotificationName:FGInboxChangedNotification object:nil];
+}
+
+- (void)wait:(NSMutableDictionary *)m why:(nullable NSString *)why {
+	if (![self.items containsObject:m]) return;
+	m[@"state"] = @"waiting";
+	if (why.length) m[@"why"] = why;
+	[self changed:m stored:nil];
+}
+
+- (void)refuse:(NSMutableDictionary *)m why:(nullable NSString *)why status:(NSInteger)status {
+	if (![self.items containsObject:m]) return;
+	m[@"state"] = @"failed";
+	m[@"status"] = @(status);
+	if (why.length) m[@"why"] = why;
+	[self changed:m stored:nil];
 }
 
 @end

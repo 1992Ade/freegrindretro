@@ -960,3 +960,5 @@
 "Updates" = "Обновления";
 "⏳ Ephemeral album" = "⏳ Временный альбом";
 "⏳ Ephemeral album — tap to open" = "⏳ Временный альбом — нажмите, чтобы открыть";
+"Waiting for the network" = "Ожидание сети";
+"It will be sent by itself as soon as the phone is back online." = "Сообщение отправится само, как только телефон снова будет в сети.";

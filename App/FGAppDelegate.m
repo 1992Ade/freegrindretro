@@ -118,6 +118,7 @@
 		[nc addObserver:self selector:@selector(unreadChanged) name:FGUnreadChangedNotification object:nil];
 		[nc addObserver:self selector:@selector(countUnreadSoon) name:FGUnreadMayHaveChangedNotification object:nil];
 		[nc addObserver:self selector:@selector(liveEvent:) name:FGWSEventNotification object:nil];
+		[[FGOutbox shared] watch];   // messages that waited for the network leave by themselves
 		// Also every minute while the app is open: a message read on another
 		// device, or missed by the real-time connection, is caught up.
 		[NSTimer scheduledTimerWithTimeInterval:60 target:self selector:@selector(countUnread) userInfo:nil repeats:YES];
@@ -234,6 +235,7 @@
 
 - (void)application:(UIApplication *)application performFetchWithCompletionHandler:(void (^)(UIBackgroundFetchResult))completionHandler {
 	[[FGCore shared] setActive:YES];
+	[[FGOutbox shared] resume];   // messages that waited for the network
 	[[FGNotifier shared] backgroundFetch:^(UIBackgroundFetchResult result) {
 		if (application.applicationState == UIApplicationStateBackground && ![FGNotifier shared].realtime) [[FGCore shared] setActive:NO];
 		// A new version, at most once a day (notified, as the messages are).

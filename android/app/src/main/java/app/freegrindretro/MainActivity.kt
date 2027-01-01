@@ -151,6 +151,7 @@ open class MainActivity : Screen() {
 		if (!App.hasSession) return
 		Net.bg { try { Core.setActive(true) } catch (e: Throwable) {} }   // just signed in: nothing said so before
 		Phrases.syncIfDue()   // phrases added or removed on another device
+		Outbox.resume()   // messages that waited for the network
 		Net.bg { Updates.auto(this) }   // a new version on GitHub: at most once a day
 		if (current >= 0) tabs[current]?.shown()
 		Notify.countUnread()
