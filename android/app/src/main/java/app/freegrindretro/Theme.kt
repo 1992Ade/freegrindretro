@@ -41,6 +41,27 @@ object T {
 		e.apply()
 	}
 
+	/** Conversations on a textured background (Me › Theme), on by default. */
+	var chatPattern: Boolean
+		get() = Prefs.p.getBoolean("fg.chat.pattern", true)
+		set(v) { Prefs.p.edit().putBoolean("fg.chat.pattern", v).apply() }
+
+	/** The background of a conversation: the background colour, with the pattern drawn in that same
+	 *  colour, a little darker on a light background and a little lighter on a dark one, so that it
+	 *  follows any colour chosen and stays discreet behind the bubbles. */
+	fun chatBackground(ctx: Context): android.graphics.drawable.Drawable {
+		val plain = android.graphics.drawable.ColorDrawable(background)
+		if (!chatPattern) return plain
+		val base = background
+		val ink = if (luma(base) > 0.5) mix(base, 0, 0.055) else mix(base, 255, 0.05)
+		val id = ctx.resources.getIdentifier("chat_pattern", "drawable", ctx.packageName)
+		val tile = (if (id != 0) ctx.getDrawable(id) else null) as? android.graphics.drawable.BitmapDrawable ?: return plain
+		tile.mutate()
+		tile.setTileModeXY(android.graphics.Shader.TileMode.REPEAT, android.graphics.Shader.TileMode.REPEAT)
+		tile.colorFilter = android.graphics.PorterDuffColorFilter(ink, android.graphics.PorterDuff.Mode.SRC_IN)
+		return android.graphics.drawable.LayerDrawable(arrayOf(plain, tile))
+	}
+
 	fun luma(c: Int) = (0.2126 * ((c shr 16) and 0xFF) + 0.7152 * ((c shr 8) and 0xFF) + 0.0722 * (c and 0xFF)) / 255.0
 
 	/** toward 255 white, 0 black. */

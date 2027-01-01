@@ -438,6 +438,9 @@ class ThemeActivity : Screen() {
 			}
 		}
 		form.footer(L("The background's transparency lets black show through. Text, cards and borders follow the background: dark text on a light colour, light text on a dark one."))
+		form.header(L("Conversations"))
+		form.toggle(L("Textured background"), on = T.chatPattern) { on -> T.chatPattern = on }
+		form.footer(L("Small drawings behind the messages, in the background's colour."))
 		form.gap()
 	}
 

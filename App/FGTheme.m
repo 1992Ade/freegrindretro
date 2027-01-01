@@ -118,6 +118,39 @@ static UIColor *FGMix(UIColor *c, CGFloat toward, CGFloat amount) {
 
 // Light: a bright orange (yellow is hard to see on white).
 + (UIColor *)background { return FGCustom ? FGBg : FGHex(FGLight ? 0xf5f7fa : 0x0f131a); }
+
++ (BOOL)chatPattern { return ![[NSUserDefaults standardUserDefaults] boolForKey:@"fg.chat.pattern.off"]; }
++ (void)setChatPattern:(BOOL)on { [[NSUserDefaults standardUserDefaults] setBool:!on forKey:@"fg.chat.pattern.off"]; }
+
+// The background of a conversation: the background colour, with the pattern drawn in that same
+// colour, a little darker on a light background and a little lighter on a dark one, so that it
+// follows any colour chosen and stays discreet behind the bubbles (the same as on Android).
++ (UIColor *)chatBackground {
+	UIColor *base = [self background];
+	UIImage *mask = [self chatPattern] ? [UIImage imageNamed:@"chat-pattern"] : nil;
+	if (!mask) return base;
+	CGFloat r = 0, g = 0, b = 0, a = 1;
+	if (![base getRed:&r green:&g blue:&b alpha:&a]) { CGFloat w = 0; [base getWhite:&w alpha:&a]; r = g = b = w; }
+	BOOL light = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.5;
+	CGFloat to = light ? 0 : 1, amount = light ? 0.055 : 0.05;
+	UIColor *ink = [UIColor colorWithRed:r + (to - r) * amount green:g + (to - g) * amount blue:b + (to - b) * amount alpha:a];
+	CGRect all = CGRectMake(0, 0, mask.size.width, mask.size.height);
+	// The drawings in the ink (their shape kept, their white replaced)…
+	UIGraphicsBeginImageContextWithOptions(mask.size, NO, mask.scale);
+	[mask drawInRect:all];
+	[ink setFill];
+	UIRectFillUsingBlendMode(all, kCGBlendModeSourceIn);
+	UIImage *drawings = UIGraphicsGetImageFromCurrentImageContext();
+	UIGraphicsEndImageContext();
+	// …over the background colour.
+	UIGraphicsBeginImageContextWithOptions(mask.size, YES, mask.scale);
+	[base setFill];
+	UIRectFill(all);
+	[drawings drawInRect:all];
+	UIImage *tile = UIGraphicsGetImageFromCurrentImageContext();
+	UIGraphicsEndImageContext();
+	return [UIColor colorWithPatternImage:tile];
+}
 + (UIColor *)surface { return FGCustom ? FGBgSurface : FGHex(FGLight ? 0xffffff : 0x161d27); }
 + (UIColor *)surface2 { return FGCustom ? FGBgSurface2 : FGHex(FGLight ? 0xe8e8ee : 0x1f2835); }
 + (UIColor *)border { return FGCustom ? FGBgBorder : FGHex(FGLight ? 0xd2d2db : 0x2b3646); }

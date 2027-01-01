@@ -45,6 +45,9 @@ CGFloat FGLuma(UIColor *c);   // 0 black … 1 white
 + (UIBarStyle)barStyle;
 + (UIKeyboardAppearance)keyboard;
 + (UIColor *)background;
++ (BOOL)chatPattern;                  // conversations on a textured background (Me › Theme), on by default
++ (void)setChatPattern:(BOOL)on;
++ (UIColor *)chatBackground;          // the background colour, with the pattern in that same colour
 + (UIColor *)surface;
 + (UIColor *)surface2;
 + (UIColor *)border;

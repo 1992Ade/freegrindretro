@@ -105,6 +105,7 @@ class ChatActivity : Screen() {
 		head()
 
 		list = RecyclerView(this)
+		list.background = T.chatBackground(this)   // textured, in the background's colour (Me › Theme)
 		list.layoutManager = LinearLayoutManager(this).apply { stackFromEnd = true }
 		list.adapter = Adapter()
 		list.itemAnimator = null

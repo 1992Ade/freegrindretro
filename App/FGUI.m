@@ -858,19 +858,19 @@ static UIView *FGLockCover;
 	return v;
 }
 
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 3; }   // units, grid columns and chat switches: in Me › Display
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 4; }   // the last: conversations (units, grid columns and chat switches: in Me › Display)
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
 	switch (section) {
 		case 0: return self.themes.count;
 		case 1: case 2: return self.colorRows.count - ([FGTheme isCustom:section == 1 ? @"dark" : @"light"] ? 0 : 1);
-		case 3: return 2;
+		case 3: return 1;   // textured background
 		default: return 3;
 	}
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-	return L((@[@"Theme", @"Dark theme colours", @"Light theme colours", @"Units", @"Grid columns", @"Chat"][section]));
+	return L((@[@"Theme", @"Dark theme colours", @"Light theme colours", @"Conversations", @"Grid columns", @"Chat"][section]));
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -890,9 +890,13 @@ static UIView *FGLockCover;
 		cell.textLabel.text = L((@{@"dark": @"Dark", @"light": @"Light", @"auto": @"Automatic (like the iPhone)"}[mode]));
 		cell.accessoryType = [mode isEqualToString:[FGTheme mode]] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
 	} else if (indexPath.section == 3) {
-		BOOL imperial = [d boolForKey:@"fg.imperial"];
-		cell.textLabel.text = indexPath.row == 0 ? L(@"Metric (km, cm, kg)") : L(@"Imperial (mi, ft, lb)");
-		cell.accessoryType = (indexPath.row == 1) == imperial ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+		cell.textLabel.text = L(@"Textured background");
+		UISwitch *s = [UISwitch new];
+		s.on = [FGTheme chatPattern];
+		s.onTintColor = [FGTheme accent];
+		[s addTarget:self action:@selector(patternToggled:) forControlEvents:UIControlEventValueChanged];
+		cell.accessoryView = s;
+		cell.selectionStyle = UITableViewCellSelectionStyleNone;
 	} else if (indexPath.section == 4) {
 		NSInteger c = MAX(3, [d integerForKey:@"fg.grid.columns"]);
 		cell.textLabel.text = [NSString stringWithFormat:L(@"%ld columns"), (long)indexPath.row + 3];
@@ -913,8 +917,11 @@ static UIView *FGLockCover;
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
 	if (section == 0 && self.themes.count > 2) return L(@"Automatic goes from your dark theme to your light theme with the iPhone's setting.");
 	if (section == 2) return L(@"The background's transparency lets black show through. Text, cards and borders follow the background: dark text on a light colour, light text on a dark one.");
+	if (section == 3) return L(@"Small drawings behind the messages, in the background's colour.");
 	return nil;
 }
+
+- (void)patternToggled:(UISwitch *)s { [FGTheme setChatPattern:s.on]; }
 
 - (NSArray<NSString *> *)chatKeys { return @[@"fg.giphy.off", @"fg.reads.off"]; }
 
@@ -945,7 +952,7 @@ static UIView *FGLockCover;
 		[FGTheme setMode:self.themes[indexPath.row]];
 		if ([FGTheme refresh]) { [app themeChanged:YES]; return; }
 	}
-	else if (indexPath.section == 3) [d setBool:indexPath.row == 1 forKey:@"fg.imperial"];
+	else if (indexPath.section == 3) return;   // the switch does it
 	else if (indexPath.section == 4) [d setInteger:indexPath.row + 3 forKey:@"fg.grid.columns"];
 	[tableView reloadData];
 }

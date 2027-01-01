@@ -185,6 +185,9 @@ static __weak FGChatViewController *FGOpenChat;
 	self.table = [UITableView new];
 	self.table.translatesAutoresizingMaskIntoConstraints = NO;
 	self.table.backgroundColor = [FGTheme background];
+	// Textured, in the background's colour (Me › Theme); a view of its own so that it stays put while the messages scroll.
+	self.table.backgroundView = [UIView new];
+	self.table.backgroundView.backgroundColor = [FGTheme chatBackground];
 	self.table.separatorStyle = UITableViewCellSeparatorStyleNone;
 	self.table.dataSource = self;
 	self.table.delegate = self;
