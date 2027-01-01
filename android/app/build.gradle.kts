@@ -78,6 +78,9 @@ dependencies {
 	implementation("androidx.recyclerview:recyclerview:1.3.2")
 	implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
 	implementation("androidx.browser:browser:1.8.0")
+	// Videos: ExoPlayer picks another decoder when the first cannot show the picture (iPhone HDR /
+	// Dolby Vision videos played with sound but a black picture in Android's MediaPlayer).
+	implementation("androidx.media3:media3-exoplayer:1.4.1")
 	// QR codes (opening the account from another Free Grind Retro app). The
 	// 3.3 core keeps Android 5 support; the scanner's own core dependency is left out.
 	implementation("com.journeyapps:zxing-android-embedded:4.3.0") { isTransitive = false }

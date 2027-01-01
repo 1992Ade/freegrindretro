@@ -14,6 +14,14 @@ import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.graphics.drawable.Drawable
 import android.media.MediaPlayer
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -305,7 +313,8 @@ class PhotoViewerActivity : Activity() {
  *  at the very bottom, hidden by default: a tap shows it with the controls, and it hides again. */
 class VideoActivity : Activity(), TextureView.SurfaceTextureListener {
 	private var file: File? = null
-	private var player: MediaPlayer? = null
+	private var player: ExoPlayer? = null
+	private lateinit var note: TextView
 	private var surface: Surface? = null
 	private lateinit var texture: TextureView
 	private lateinit var chrome: View
@@ -316,7 +325,12 @@ class VideoActivity : Activity(), TextureView.SurfaceTextureListener {
 	private var videoH = 0
 	private val tick = object : Runnable {
 		override fun run() {
-			player?.let { p -> try { if (!seeking) seek.progress = p.currentPosition; time.text = "${clock(p.currentPosition)} / ${clock(p.duration)}" } catch (e: IllegalStateException) {} }
+			player?.let { p ->
+				val total = p.duration.takeIf { it != C.TIME_UNSET }?.toInt() ?: 0
+				if (total > 0 && seek.max != total) seek.max = total
+				if (!seeking) seek.progress = p.currentPosition.toInt()
+				time.text = "${clock(p.currentPosition.toInt())} / ${clock(total)}"
+			}
 			Net.main.postDelayed(this, 250)
 		}
 	}
@@ -333,7 +347,7 @@ class VideoActivity : Activity(), TextureView.SurfaceTextureListener {
 		val frame = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
 		texture = TextureView(this).apply { surfaceTextureListener = this@VideoActivity }
 		frame.addView(texture, FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER))
-		val note = label(L("Loading…"), 15f, Color.WHITE)
+		note = label(L("Loading…"), 15f, Color.WHITE).apply { gravity = Gravity.CENTER; setPadding(dp(30), 0, dp(30), 0) }
 		frame.addView(note, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER))
 		// Everything that hides together: the top bar and the thin bar with its play button.
 		val box = FrameLayout(this)
@@ -359,12 +373,12 @@ class VideoActivity : Activity(), TextureView.SurfaceTextureListener {
 		}
 		playPause = label("❚❚", 16f, Color.WHITE, true).apply {
 			gravity = Gravity.CENTER
-			setOnClickListener { player?.let { p -> if (p.isPlaying) p.pause() else p.start(); paintPlay(); showChrome() } }
+			setOnClickListener { player?.let { p -> if (p.isPlaying) p.pause() else { if (p.playbackState == Player.STATE_ENDED) p.seekTo(0); p.play() }; Net.main.postDelayed({ paintPlay() }, 100); showChrome() } }
 		}
 		bottom.addView(playPause, LinearLayout.LayoutParams(dp(40), dp(36)))
 		seek = SeekBar(this).apply {
 			setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-				override fun onProgressChanged(s: SeekBar, v: Int, fromUser: Boolean) { if (fromUser) player?.seekTo(v) }
+				override fun onProgressChanged(s: SeekBar, v: Int, fromUser: Boolean) { if (fromUser) player?.seekTo(v.toLong()) }
 				override fun onStartTrackingTouch(s: SeekBar) { seeking = true; Net.main.removeCallbacks(hide) }
 				override fun onStopTrackingTouch(s: SeekBar) { seeking = false; showChrome() }
 			})
@@ -400,22 +414,45 @@ class VideoActivity : Activity(), TextureView.SurfaceTextureListener {
 
 	private fun paintPlay() { playPause.text = if (player?.isPlaying == true) "❚❚" else "▶" }
 
-	/** Once both the file and the surface are there. */
+	/** Once both the file and the surface are there. ExoPlayer, with decoder fallback: when the
+	 *  first decoder cannot show the picture (HDR / Dolby Vision from an iPhone) another one is
+	 *  tried, where MediaPlayer played the sound over a black picture. */
 	private fun play() {
 		val f = file ?: return
 		val s = surface ?: return
 		if (player != null) return
-		player = MediaPlayer().apply {
-			try {
-				setDataSource(f.path)
-				setSurface(s)
-				setOnVideoSizeChangedListener { _, w, h -> videoW = w; videoH = h; fitVideo() }
-				setOnPreparedListener { p -> seek.max = p.duration; p.start(); paintPlay(); Net.main.post(tick) }
-				setOnCompletionListener { paintPlay(); showChrome() }
-				setOnErrorListener { _, _, _ -> toast(L("Could not load the video")); true }
-				prepareAsync()
-			} catch (e: Exception) { toast(L("Could not load the video")) }
-		}
+		val renderers = DefaultRenderersFactory(this).setEnableDecoderFallback(true)
+		val p = ExoPlayer.Builder(this, renderers).build()
+		player = p
+		p.setVideoSurface(s)
+		p.addListener(object : Player.Listener {
+			override fun onVideoSizeChanged(size: VideoSize) {
+				videoW = (size.width * size.pixelWidthHeightRatio).toInt(); videoH = size.height
+				if (size.unappliedRotationDegrees % 180 != 0) { val w = videoW; videoW = videoH; videoH = w }
+				fitVideo()
+			}
+			override fun onIsPlayingChanged(isPlaying: Boolean) { paintPlay() }
+			override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) { paintPlay(); showChrome() } }
+			override fun onTracksChanged(tracks: Tracks) {
+				// A picture this phone cannot decode: said on screen (the sound goes on), and noted in
+				// the journal with its format so that it can be looked at.
+				for (g in tracks.groups) {
+					if (g.type != C.TRACK_TYPE_VIDEO || g.isSupported) continue
+					val fmt = g.getTrackFormat(0)
+					Journal.record("video.unsupported", mapOf("mime" to fmt.sampleMimeType.orEmpty(), "codecs" to fmt.codecs.orEmpty(), "size" to "${fmt.width}x${fmt.height}"))
+					note.text = L("This phone cannot show this video's picture.")
+					note.visibility = View.VISIBLE
+				}
+			}
+			override fun onPlayerError(error: PlaybackException) {
+				Journal.record("video.error", mapOf("code" to error.errorCodeName, "message" to error.message.orEmpty()))
+				toast(L("Could not load the video"))
+			}
+		})
+		p.setMediaItem(MediaItem.fromUri(Uri.fromFile(f)))
+		p.prepare()
+		p.play()
+		Net.main.post(tick)
 	}
 
 	/** Its own proportions, as large as the screen allows. */
@@ -430,7 +467,7 @@ class VideoActivity : Activity(), TextureView.SurfaceTextureListener {
 
 	override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) { surface = Surface(st); play() }
 	override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = fitVideo()
-	override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { player?.setSurface(null); surface?.release(); surface = null; return true }
+	override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { player?.clearVideoSurface(); surface?.release(); surface = null; return true }
 	override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
 
 	override fun onPause() { super.onPause(); player?.let { if (it.isPlaying) it.pause(); paintPlay() } }

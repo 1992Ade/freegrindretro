@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.3
+
+**Android**
+- **Videos**: some videos played with sound over a black picture (often videos filmed on an iPhone, in HDR). The video player now uses ExoPlayer, which tries another decoder when the first one cannot show the picture. If the phone really cannot decode it, the video says so instead of staying black, and its format is noted in the journal (`video.unsupported`).
+
 ## 1.4.2
 
 Messages that wait for the network, the maps list in a clearer order, and a fix for black videos on iPhone.
