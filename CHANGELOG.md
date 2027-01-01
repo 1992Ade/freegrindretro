@@ -1,23 +1,17 @@
 # Changelog
 
-## 1.4.3
+## 1.4.4
 
-**iPhone and Android**
-- **Update downloads**: the file is checked against the size GitHub announces (and tried once more on Android) before it is handed to the installer, so a download cut short no longer ends in "package invalid".
-- **Textured background** in conversations: small drawings behind the messages (the app's mask and icons), in the background's own colour, a little darker on a light background and a little lighter on a dark one, so that it follows any colour chosen. On by default; *Me > Theme > Conversations > Textured background* turns it off.
-
-**Android**
-- **Videos**: some videos played with sound over a black picture (often videos filmed on an iPhone, in HDR). The video player now uses ExoPlayer; when the phone's own decoder fails (for example 1080p at 50 fps on an older chip), the video plays again with Android's software decoder, from where it stopped. If the phone really cannot decode the picture, the sound still plays and the video says so, instead of "Could not load the video"; the format and the phone's decoders are noted in the journal (`video.error`).
-
-## 1.4.2
-
-Messages that wait for the network, the maps list in a clearer order, and a fix for black videos on iPhone.
+Everything since 1.4.0: messages that wait for the network, a textured background in conversations, videos that play on more phones, video call buttons on Android, a clearer maps list, and safer update downloads.
 
 **iPhone and Android**
 - **Messages on their way**: a message being sent keeps going after you leave the conversation. If the phone was offline (or Grindr did not answer), it stays in the conversation as "Waiting for the network" and leaves by itself as soon as it can: when the app opens, when the connection comes back, and with the background check. You can also send it right away or delete it. A message that Grindr refused (too far, a limit of free accounts…) still waits for you with "Not sent, tap to try again". Messages on their way are kept on the phone, even if the app is closed.
+- **Textured background** in conversations: small drawings behind the messages (the app's mask and icons), in the background's own colour, a little darker on a light background and a little lighter on a dark one, so that it follows any colour chosen. On by default; *Me > Theme > Conversations > Textured background* turns it off.
 - **Maps app**: the list in *Me* now starts with "Ask each time" and "In the app", then the maps apps installed, with the Google Maps website last. "Ask each time" shows that same list at each place opened, on iPhone too (Android used to show the system chooser).
+- **Update downloads**: the file is checked against the size GitHub announces (and tried once more on Android) before it is handed to the installer, so a download cut short no longer ends in "package invalid".
 
 **Android**
+- **Videos**: some videos played with sound over a black picture. The video player now uses ExoPlayer; when the phone's own decoder fails (for example 1080p at 50 fps on an older chip), the video plays again with Android's software decoder, from where it stopped (smoother on recent phones, a little slow on older ones). If the phone really cannot decode the picture, the sound still plays and the video says so; the format and the phone's decoders are noted in the journal (`video.error`).
 - **Video calls**: the same buttons as on the iPhone. While it rings: decline (a red phone put down) and answer (green, with the camera). During the call: microphone, camera, switch camera, then hang up in red, last. Back no longer ends the call without asking.
 
 **iPhone**
