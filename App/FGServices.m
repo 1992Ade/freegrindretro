@@ -1117,7 +1117,21 @@ static AVAudioPlayer *FGPreviewPlayer;
 // Precision-10 geohash in central Tegucigalpa (same granularity the grindr
 // crate uses in its tests).
 
-static NSString *const FGHondurasGeohash = @"d4ddr0u000";   // ~14.07°N, 87.19°W
+// Inland Honduras, south/north/west/east (the areas Open Grind rc.3 draws from): a random point
+// inside each time, weighted by area, rather than always the same spot in the capital.
+static const double FGHondurasInland[4][4] = {{14.24, 15.49, -88.22, -85.61}, {15.0, 15.59, -85.6, -84.41}, {14.3, 15.09, -88.74, -88.23}, {13.62, 14.23, -87.52, -86.97}};
+static BOOL FGHondurasActive;
+
+static NSString *FGHondurasRandomGeohash(void) {
+	double total = 0;
+	for (int i = 0; i < 4; i++) total += (FGHondurasInland[i][1] - FGHondurasInland[i][0]) * (FGHondurasInland[i][3] - FGHondurasInland[i][2]);
+	double left = total * arc4random_uniform(1000000) / 1e6;
+	int b = 0;
+	for (int i = 0; i < 4; i++) { left -= (FGHondurasInland[i][1] - FGHondurasInland[i][0]) * (FGHondurasInland[i][3] - FGHondurasInland[i][2]); if (left <= 0) { b = i; break; } }
+	double lat = FGHondurasInland[b][0] + (FGHondurasInland[b][1] - FGHondurasInland[b][0]) * arc4random_uniform(1000000) / 1e6;
+	double lon = FGHondurasInland[b][2] + (FGHondurasInland[b][3] - FGHondurasInland[b][2]) * arc4random_uniform(1000000) / 1e6;
+	return [FGUtil coarseGeohash:[FGUtil geohashForLatitude:lat longitude:lon precision:12]];
+}
 static NSString *const FGHondurasEnabledKey = @"fg.honduras.enabled";
 
 @implementation FGHonduras
@@ -1129,7 +1143,11 @@ static NSString *const FGHondurasEnabledKey = @"fg.honduras.enabled";
 	return h;
 }
 
-+ (NSString *)geohash { return FGHondurasGeohash; }
++ (NSString *)geohash { return FGHondurasRandomGeohash(); }
+
+// While a Honduras session is on: messages go as normal requests, because the live connection
+// keeps the entitlements of the session it was opened with.
++ (BOOL)active { return FGHondurasActive; }
 
 - (BOOL)enabled { return [[NSUserDefaults standardUserDefaults] boolForKey:FGHondurasEnabledKey]; }
 
@@ -1150,10 +1168,13 @@ static NSString *const FGHondurasEnabledKey = @"fg.honduras.enabled";
 	// geohash is captured now; if anything below fails, the app's normal
 	// periodic location updates put it back on their own.
 	NSString *home = [FGLocation shared].geohash;
-	[FGAPI updateLocation:FGHondurasGeohash completion:^(id j, NSInteger s, NSError *e) {
-		[[FGCore shared] refreshAtGeohash:FGHondurasGeohash completion:^(NSDictionary *r) {
+	NSString *there = FGHondurasRandomGeohash();
+	FGHondurasActive = YES;
+	[FGAPI updateLocation:there completion:^(id j, NSInteger s, NSError *e) {
+		[[FGCore shared] refreshAtGeohash:there completion:^(NSDictionary *r) {
 			work(^{
 				[[FGCore shared] refreshAtGeohash:nil completion:^(NSDictionary *r2) {
+					FGHondurasActive = NO;
 					if (home.length) [FGAPI updateLocation:home];
 					if (then) then();
 				}];

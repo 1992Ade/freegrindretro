@@ -102,6 +102,7 @@ object Outbox {
 
 	fun delete(ref: String) {
 		val m = find(ref) ?: return
+		dropFile(m)
 		items.remove(m)
 		changed(m)
 	}
@@ -116,12 +117,45 @@ object Outbox {
 		return o
 	}
 
+	/** A photo still on the phone: uploaded first (its file kept until Grindr has the message),
+	 *  then sent like any other. */
+	private fun upload(m: JSONObject, then: (() -> Unit)?) {
+		val path = m.optString("file")
+		Net.bg {
+			val bytes = try { java.io.File(path).readBytes() } catch (e: Throwable) { null }
+			val raw = if (bytes == null) "" else try { Core.upload("POST", "/v5/chat/media/upload?takenOnGrindr=false", "image/jpeg", bytes, true) } catch (e: Throwable) { "" }
+			val r = Net.finish(raw)
+			val mediaId = r.json.num("mediaId").toLong()
+			Net.ui {
+				when {
+					bytes == null -> refused(m, L("The photo is no longer on the phone."), 0)
+					mediaId != 0L -> {
+						val body = JSONObject().put("mediaId", mediaId)
+						if (m.optString("type") == "ExpiringImage") body.put("expiring", true)
+						m.put("body", body)
+						if (m.optString("type") == "Image") m.put("preview", JSONObject().put("mediaId", mediaId).put("url", r.json.str("url")))
+						m.put("uploaded", true)
+						save()
+						attempt(m, then)
+					}
+					r.status == 0 || r.status >= 500 || r.status == 429 -> { wait(m, r.error); then?.invoke() }
+					else -> { refused(m, r.error ?: L("Upload failed"), r.status); then?.invoke() }
+				}
+			}
+		}
+	}
+
+	private fun dropFile(m: JSONObject) { m.optString("file").takeIf { it.isNotEmpty() }?.let { try { java.io.File(it).delete() } catch (e: Exception) {} } }
+
 	/** Over the real-time connection while it is up (the only way that takes a quote), otherwise as a normal request. */
 	private fun attempt(m: JSONObject, then: (() -> Unit)? = null) {
+		if (m.has("file") && !m.optBoolean("uploaded")) { upload(m, then); return }
 		val ref = m.optString("ref")
 		val quoted = m.optJSONObject("quoted") != null
 		val out = outbound(m)
-		if (Events.connected) {
+		// Not over the live connection during a Honduras session: it keeps the entitlements of the
+		// session it was opened with, so a view-once would still be refused (Open Grind rc.3 fix).
+		if (Events.connected && !(Honduras.active && !quoted)) {
 			overLive[ref] = m
 			Net.bg {
 				val ok = try { Core.wsSend("chat.v1.message.send", ref, out.toString()) } catch (e: Throwable) { false }
@@ -193,6 +227,7 @@ object Outbox {
 
 	private fun delivered(m: JSONObject, stored: JSONObject?) {
 		if (!items.remove(m)) return
+		dropFile(m)
 		changed(m, stored ?: JSONObject())
 		Notify.countUnread()
 	}

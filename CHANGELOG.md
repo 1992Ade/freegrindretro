@@ -3,6 +3,7 @@
 ## 1.4.5
 
 **iPhone and Android**
+- **Honduras bypass** (for view-once photos and unsend): a random point inside Honduras each time instead of always the same spot, and while it is on, a message goes as a normal request rather than over the live connection, which would keep the old limits — the two fixes Open Grind made in rc.3.
 - **Conversations**: no more missed messages when coming back to the app or after the connection was cut: an open conversation asks for what came meanwhile, without holes in the thread (as Open Grind rc.3 fixed).
 - **Messages on their way**: when the live connection does not answer, the message now goes at once as a normal request instead of waiting; a photo or voice message whose upload ends after the conversation was closed no longer stops on an error window.
 - **Messages**: the exact time under each message, written as the app's language writes it (the day is already in the thread). The list of conversations keeps the time since the last message.

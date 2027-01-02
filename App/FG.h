@@ -489,6 +489,7 @@ extern NSString *const FGOutboxChangedNotification;   // userInfo: conversation,
 + (instancetype)shared;
 @property (nonatomic) BOOL enabled;                   // persisted in NSUserDefaults
 + (NSString *)geohash;                                // the Honduras geohash used
++ (BOOL)active;                                      // a Honduras session is on (send as a normal request)
 // Refresh(Honduras) → run work → refresh(nil). `work` runs on the main thread
 // after the first refresh completes; `then` runs on the main thread after the
 // final refresh completes (or at once if the toggle is off: work is run

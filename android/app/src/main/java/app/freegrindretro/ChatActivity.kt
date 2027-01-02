@@ -419,7 +419,7 @@ class ChatActivity : Screen() {
 	/** Shown at once as "Sending…", then handed to the outbox: it goes on after the conversation is
 	 *  closed, and a message that could not leave (offline) leaves by itself later. The stored one
 	 *  takes its place. */
-	private fun send(type: String, body: Map<String, Any>, preview: JSONObject? = null) {
+	private fun send(type: String, body: Map<String, Any>, preview: JSONObject? = null, file: String? = null) {
 		val quoted = replyingTo
 		cancelReply()
 		Sounds.play(this, "sent")
@@ -427,6 +427,7 @@ class ChatActivity : Screen() {
 			.put("type", type).put("body", JSONObject(body)).put("timestamp", System.currentTimeMillis())
 		if (preview != null) item.put("preview", preview)
 		if (quoted != null) item.put("quoted", quoted)
+		if (file != null) item.put("file", file)   // a photo still to upload (the outbox does it)
 		Outbox.send(item)
 		atBottom()
 	}
@@ -539,23 +540,23 @@ class ChatActivity : Screen() {
 			.show()
 	}
 
-	/** One after the other: a JPEG at most 1600 px, uploaded, then sent (normal or view-once). */
+	/** Each photo made a JPEG at most 1600 px at once, kept in the app's own files, then handed to
+	 *  the outbox, which uploads and sends them one after the other: they keep going after the
+	 *  conversation is closed (the picker's access to the photos ends with it), and wait for the
+	 *  network if it is missing. */
 	private fun uploadNext(uris: List<Uri>, i: Int, viewOnce: Boolean) {
-		if (i >= uris.size) { busy(null); return }
-		busy(if (uris.size > 1) L("Sending…") + " ${i + 1} / ${uris.size}" else L("Sending…"))
+		busy(L("Sending…"))
+		val dir = java.io.File(filesDir, "outbox").apply { mkdirs() }
 		Net.bg {
-			val jpeg = try { jpegBytes(uris[i]) } catch (e: Throwable) { null }
-			val raw = if (jpeg == null) "" else try {
-				Core.upload("POST", "/v5/chat/media/upload?takenOnGrindr=false", "image/jpeg", jpeg, true)
-			} catch (e: Throwable) { "" }
-			val r = Net.finish(raw)
-			val mediaId = r.json.num("mediaId").toLong()
+			val files = uris.mapNotNull { u ->
+				val jpeg = try { jpegBytes(u) } catch (e: Throwable) { null } ?: return@mapNotNull null
+				java.io.File(dir, UUID.randomUUID().toString() + ".jpg").apply { writeBytes(jpeg) }
+			}
 			Net.ui {
-				// The conversation may have been closed meanwhile: the upload goes on, without a window to show.
-				if (r.error != null || mediaId == 0L) { busy(null); if (!isFinishing && !isDestroyed) alert(L("Upload failed"), r.error); return@ui }
-				else if (viewOnce) send("ExpiringImage", mapOf("mediaId" to mediaId, "expiring" to true))
-				else send("Image", mapOf("mediaId" to mediaId), preview = JSONObject().put("mediaId", mediaId).put("url", r.json.str("url")))
-				uploadNext(uris, i + 1, viewOnce)
+				busy(null)
+				if (files.size < uris.size && !isFinishing && !isDestroyed) alert(L("Upload failed"), null)
+				for (f in files) send(if (viewOnce) "ExpiringImage" else "Image", emptyMap(),
+					preview = if (viewOnce) null else JSONObject().put("url", "file://" + f.path), file = f.path)
 			}
 		}
 	}

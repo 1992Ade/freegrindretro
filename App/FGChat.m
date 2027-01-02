@@ -757,10 +757,15 @@ static __weak FGChatViewController *FGOpenChat;
 // The message shows at once as "Sending…", then the outbox takes it: it goes on after the
 // conversation is closed, and a message that could not leave (offline) leaves by itself later.
 // The stored one takes its place.
-- (void)send:(NSDictionary *)outbound preview:(nullable NSDictionary *)preview {
+- (NSMutableDictionary *)outboxItem:(NSDictionary *)outbound preview:(nullable NSDictionary *)preview delay:(double)delay {
 	NSMutableDictionary *item = [@{@"ref": [FGUtil uuid], @"conversation": self.conversationId ?: @"", @"profile": self.profileId ?: @"",
-		@"type": outbound[@"type"] ?: @"", @"body": outbound[@"body"] ?: @{}, @"timestamp": @(floor([[NSDate date] timeIntervalSince1970] * 1000))} mutableCopy];
+		@"type": outbound[@"type"] ?: @"", @"body": outbound[@"body"] ?: @{}, @"timestamp": @(floor(([[NSDate date] timeIntervalSince1970] + delay) * 1000))} mutableCopy];
 	if (preview) item[@"preview"] = preview;
+	return item;
+}
+
+- (void)send:(NSDictionary *)outbound preview:(nullable NSDictionary *)preview {
+	NSMutableDictionary *item = [self outboxItem:outbound preview:preview delay:0];
 	if (self.replyingTo) item[@"quoted"] = self.replyingTo;
 	[self cancelReply];
 	[FGSounds play:@"sent"];
@@ -862,19 +867,20 @@ static __weak FGChatViewController *FGOpenChat;
 	[self presentViewController:a animated:YES completion:nil];
 }
 
-// Up to ten photos, one message each, in the order they were picked.
+// Up to ten photos, one message each, in the order they were picked. All handed to the outbox at
+// once (0.6 s apart, to keep their order): they go on even if the conversation is closed meanwhile.
 - (void)sendPhotos:(NSArray<NSDictionary *> *)media viewOnce:(BOOL)viewOnce {
-	NSDictionary *m = media.firstObject;
-	if (!m) return;
-	if (m[@"id"]) {
+	NSInteger n = 0;
+	for (NSDictionary *m in media) {
+		if (!m[@"id"]) continue;
 		NSString *url = [FGUtil str:m[@"url"]];
-		if (viewOnce) [self send:@{@"type": @"ExpiringImage", @"body": @{@"mediaId": m[@"id"], @"expiring": @YES}}];
-		else [self send:@{@"type": @"Image", @"body": @{@"mediaId": m[@"id"]}} preview:@{@"mediaId": m[@"id"], @"url": url}];
+		NSDictionary *out = viewOnce ? @{@"type": @"ExpiringImage", @"body": @{@"mediaId": m[@"id"], @"expiring": @YES}}
+			: @{@"type": @"Image", @"body": @{@"mediaId": m[@"id"]}};
+		if (n == 0) { [self send:out preview:viewOnce ? nil : @{@"mediaId": m[@"id"], @"url": url}]; n++; continue; }
+		NSMutableDictionary *item = [self outboxItem:out preview:viewOnce ? nil : @{@"mediaId": m[@"id"], @"url": url} delay:0.6 * n];
+		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * n * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [[FGOutbox shared] send:item]; });
+		n++;
 	}
-	__weak typeof(self) me = self;
-	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-		[me sendPhotos:[media subarrayWithRange:NSMakeRange(1, media.count - 1)] viewOnce:viewOnce];
-	});
 }
 
 - (void)sendText {
@@ -1957,7 +1963,10 @@ NSString *const FGOutboxChangedNotification = @"FGOutboxChangedNotification";
 	};
 	NSString *ref = [FGUtil str:m[@"ref"]];
 	BOOL quoted = [m[@"quoted"] isKindOfClass:[NSDictionary class]];
-	if ([FGCore shared].wsConnected && [[FGCore shared] sendCommand:@"chat.v1.message.send" ref:ref payload:[self outbound:m]]) {
+	// Not over the live connection during a Honduras session: it keeps the entitlements of the
+	// session it was opened with, so a view-once would still be refused (Open Grind rc.3 fix).
+	BOOL live = [FGCore shared].wsConnected && !([FGHonduras active] && !quoted);
+	if (live && [[FGCore shared] sendCommand:@"chat.v1.message.send" ref:ref payload:[self outbound:m]]) {
 		self.overLive[ref] = m;
 		__weak typeof(self) weakSelf = self;
 		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
