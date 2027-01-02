@@ -208,13 +208,29 @@ class ExplorerTab(act: MainActivity) : Tab(act) {
 
 	/** The profiles of one answer, nobody twice (people move between two pages). */
 	private fun addItems(json: Any?, into: MutableList<JSONObject>, there: MutableSet<String>) {
+		val batch = ArrayList<JSONObject>()
 		for (item in json.objects("items")) {
 			var data = item.optJSONObject("data") ?: continue
 			if (item.optString("type") == "sponsored_profile_v1") data = data.optJSONObject("alternativeProfile") ?: continue
 			if (data.str("profileId").isEmpty() || !there.add(data.str("profileId"))) continue
-			into.add(data)
+			batch.add(data)
 			People.learn(data)
 		}
+		into.addAll(sortByDistance(batch))
+	}
+
+	/** Each loaded batch ordered nearest first, like Open Grind: the already-shown profiles above
+	 *  are left alone (no jump), and a profile that hides its distance keeps the place Grindr gave
+	 *  it — it takes the distance of the nearest profile after it, so it does not rise to the top. */
+	private fun sortByDistance(batch: List<JSONObject>): List<JSONObject> {
+		var nearestAfter = Double.MAX_VALUE
+		val withD = DoubleArray(batch.size)
+		for (i in batch.indices.reversed()) {
+			val d = if (batch[i].given("distanceMeters")) batch[i].num("distanceMeters") else nearestAfter
+			nearestAfter = minOf(nearestAfter, d)
+			withD[i] = d
+		}
+		return batch.indices.sortedBy { withD[it] }.map { batch[it] }
 	}
 
 	/** Grey when it would do nothing, in the main colour when it is of use. The terminal always is. */

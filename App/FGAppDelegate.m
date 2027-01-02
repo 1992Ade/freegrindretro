@@ -369,12 +369,24 @@
 
 - (void)handle:(NSDictionary *)result {
 	[self busy:NO];
-	if (FGFlag(result[@"ok"])) {
-		[FGPhrases sync];   // any sign-in (e-mail, Google, Apple, Facebook, QR): the account's phrases joined with mine
-		[(FGAppDelegate *)[UIApplication sharedApplication].delegate showMain];
-	} else {
+	if (!FGFlag(result[@"ok"])) {
 		[FGUtil alert:self title:L(@"Sign-in failed") message:[FGUtil str:result[@"error"]]];
+		return;
 	}
+	[FGPhrases sync];   // any sign-in (e-mail, Google, Apple, Facebook, QR): the account's phrases joined with mine
+	// The account may be signed in but restricted (age check to do in the official app, a ban…):
+	// say so plainly, then go in anyway. The restriction is Grindr's, lifted only in the official app.
+	NSDictionary *rest = [result[@"restriction"] isKindOfClass:[NSDictionary class]] ? result[@"restriction"] : nil;
+	void (^enter)(void) = ^{ [(FGAppDelegate *)[UIApplication sharedApplication].delegate showMain]; };
+	if (!rest) { enter(); return; }
+	NSString *kind = [FGUtil str:rest[@"kind"]], *msg;
+	if ([kind isEqualToString:@"age"]) msg = L(@"Grindr needs this account's age verified. Open the official Grindr app once to complete it, then come back. Free Grind Retro can't do age verification.");
+	else if ([kind isEqualToString:@"ban"]) { double until = FGDbl(rest[@"until"]); msg = until > 0 ? [NSString stringWithFormat:L(@"Grindr has suspended this account until %@."), [NSDateFormatter localizedStringFromDate:[NSDate dateWithTimeIntervalSince1970:until / 1000] dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterShortStyle]] : L(@"Grindr has suspended this account."); }
+	else if ([kind isEqualToString:@"fraud"]) msg = L(@"Grindr's anti-fraud check rejected this account. This is Grindr's decision; the official app may say more.");
+	else msg = L(@"Grindr reports a restriction on this account. The official app may say more.");
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:L(@"Account restricted") message:msg preferredStyle:UIAlertControllerStyleAlert];
+	[a addAction:[UIAlertAction actionWithTitle:L(@"Continue") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { enter(); }]];
+	[self presentViewController:a animated:YES completion:nil];
 }
 
 - (void)signInEmail {

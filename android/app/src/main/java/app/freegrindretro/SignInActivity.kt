@@ -41,7 +41,7 @@ class SignInActivity : Screen() {
 				Net.ui {
 					go.isEnabled = true
 					go.alpha = 1f
-					if (r?.optBoolean("ok") == true) { Account.remember("email", e); done() } else toast(r?.optString("error").orEmpty().ifEmpty { L("Sign-in failed") })
+					if (r?.optBoolean("ok") == true) { Account.remember("email", e); afterSignIn(r) } else toast(r?.optString("error").orEmpty().ifEmpty { L("Sign-in failed") })
 				}
 			}
 		}
@@ -55,6 +55,21 @@ class SignInActivity : Screen() {
 		root.addView(ScrollView(this).apply { addView(column) }, LinearLayout.LayoutParams(MATCH, MATCH))
 	}
 
+	/** After Grindr accepted the sign-in: if the account is restricted (age check, ban…), say so
+	 *  plainly, then go in anyway — the restriction is Grindr's, lifted only in the official app. */
+	private fun afterSignIn(r: JSONObject?) {
+		val rest = r?.optJSONObject("restriction")
+		if (rest == null) { done(); return }
+		val msg = when (rest.optString("kind")) {
+			"age" -> L("Grindr needs this account's age verified. Open the official Grindr app once to complete it, then come back. Free Grind Retro can't do age verification.")
+			"ban" -> { val until = rest.optLong("until"); if (until > 0) Lf("Grindr has suspended this account until %@.", java.text.DateFormat.getDateTimeInstance().format(java.util.Date(until))) else L("Grindr has suspended this account.") }
+			"fraud" -> L("Grindr's anti-fraud check rejected this account. This is Grindr's decision; the official app may say more.")
+			else -> L("Grindr reports a restriction on this account. The official app may say more.")
+		}
+		dialog().setTitle(L("Account restricted")).setMessage(msg).setPositiveButton(L("Continue")) { _, _ -> done() }.setCancelable(false).show()
+	}
+
+	/** Apple's page inside the app; Grindr takes its authorization code. */
 	/** Apple's page inside the app; Grindr takes its authorization code. */
 	private fun apple() {
 		AppleSignInActivity.done = { code, error ->
@@ -107,7 +122,7 @@ class SignInActivity : Screen() {
 			val r = Json.parse(try { Core.signInThirdParty(provider, tokens.first(), Geo.hash()) } catch (e: Throwable) { "" }) as? JSONObject
 			Net.ui {
 				when {
-					r?.optBoolean("ok") == true -> { Account.remember(provider, null); done() }
+					r?.optBoolean("ok") == true -> { Account.remember(provider, null); afterSignIn(r) }
 					tokens.size > 1 -> tryTokens(provider, tokens.drop(1))
 					else -> toast(r?.optString("error").orEmpty().ifEmpty { L("Sign-in failed") })
 				}
@@ -135,7 +150,7 @@ class SignInActivity : Screen() {
 		Net.bg {
 			val r = Json.parse(try { Core.importSession(session.toString()) } catch (e: Throwable) { "" }) as? JSONObject
 			Net.ui {
-				if (r?.optBoolean("ok") == true) { Transfer.applyTheme(this@SignInActivity); done() } else toast(r?.optString("error").orEmpty().ifEmpty { L("Sign-in failed") })
+				if (r?.optBoolean("ok") == true) { Transfer.applyTheme(this@SignInActivity); afterSignIn(r) } else toast(r?.optString("error").orEmpty().ifEmpty { L("Sign-in failed") })
 			}
 		}
 	}

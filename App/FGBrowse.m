@@ -329,6 +329,7 @@
 
 // The profiles of one answer, nobody twice (people move between two pages).
 - (void)addItems:(id)json into:(NSMutableArray *)into seen:(NSMutableSet *)there {
+	NSMutableArray *batch = [NSMutableArray array];
 	for (NSDictionary *item in FGDicts([FGUtil value:json path:@"items"])) {
 		NSString *type = item[@"type"];
 		NSDictionary *data = item[@"data"];
@@ -338,9 +339,34 @@
 		NSString *pid = [FGUtil str:data[@"profileId"]];
 		if ([there containsObject:pid ?: @""]) continue;
 		[there addObject:pid ?: @""];
-		[into addObject:data];
+		[batch addObject:data];
 		[FGPeople learn:@[data]];   // so a star changed later on a profile shows here
 	}
+	[into addObjectsFromArray:[self sortedByDistance:batch]];
+}
+
+// Each loaded batch ordered nearest first, like Open Grind: the already-shown profiles above are
+// left alone (no jump), and a profile that hides its distance keeps the place Grindr gave it — it
+// takes the distance of the nearest profile after it, so it does not rise to the top.
+- (NSArray *)sortedByDistance:(NSArray<NSDictionary *> *)batch {
+	NSInteger n = batch.count;
+	NSMutableArray<NSNumber *> *dist = [NSMutableArray arrayWithCapacity:n];
+	for (NSInteger i = 0; i < n; i++) [dist addObject:@0];
+	double nearestAfter = DBL_MAX;
+	for (NSInteger i = n - 1; i >= 0; i--) {
+		double d = batch[i][@"distanceMeters"] ? FGDbl(batch[i][@"distanceMeters"]) : nearestAfter;
+		nearestAfter = MIN(nearestAfter, d);
+		dist[i] = @(d);
+	}
+	NSMutableArray<NSNumber *> *order = [NSMutableArray arrayWithCapacity:n];
+	for (NSInteger i = 0; i < n; i++) [order addObject:@(i)];
+	[order sortUsingComparator:^NSComparisonResult(NSNumber *a, NSNumber *b) {
+		double da = dist[a.integerValue].doubleValue, db = dist[b.integerValue].doubleValue;
+		return da < db ? NSOrderedAscending : da > db ? NSOrderedDescending : NSOrderedSame;
+	}];
+	NSMutableArray *sorted = [NSMutableArray arrayWithCapacity:n];
+	for (NSNumber *i in order) [sorted addObject:batch[i.integerValue]];
+	return sorted;
 }
 
 // Quick filters: favorites (star), online (green dot), Right Now (splash), roles.

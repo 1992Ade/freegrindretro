@@ -267,10 +267,33 @@ fn signed_in_result(
 			let client = core.client.clone();
 			// Media uploads need a registered device key; failure is not fatal.
 			let key = RUNTIME.block_on(async move { client.register_device_key().await });
+			// The account's restriction, if any, so the app can explain it (age check to do in the
+			// official app, a timed ban…) instead of a bare "restricted". Never a bypass.
+			let restriction = match &signed.restriction {
+				None => json!(null),
+				Some(grindr::Restriction::AgeVerification { region, .. }) => json!({
+					"kind": "age",
+					"region": match region {
+						grindr::VerificationRegion::Uk => "UK",
+						grindr::VerificationRegion::Br => "BR",
+						grindr::VerificationRegion::Au => "AU",
+						grindr::VerificationRegion::Us => "US",
+						_ => "",
+					},
+				}),
+				Some(grindr::Restriction::TimedBan(d)) => json!({
+					"kind": "ban",
+					"until": d.expiry_time,
+					"reason": d.reason.clone().unwrap_or_default(),
+				}),
+				Some(grindr::Restriction::TrustVendorRejected) => json!({ "kind": "fraud" }),
+				Some(grindr::Restriction::Other(v)) => json!({ "kind": "other", "info": v }),
+			};
 			out(json!({
 				"ok": true,
 				"profileId": signed.profile_id,
 				"restricted": signed.restriction.is_some(),
+				"restriction": restriction,
 				"deviceKey": key.is_ok(),
 			}))
 		}

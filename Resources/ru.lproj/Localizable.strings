@@ -970,3 +970,8 @@
 "Small drawings behind the messages, in the background's colour." = "Маленькие рисунки за сообщениями, в цвет фона.";
 "The file arrived incomplete. Try again in a moment." = "Файл загрузился не полностью. Попробуй ещё раз чуть позже.";
 "Ephemeral album: %@ left — tap to open" = "Временный альбом: ещё %@ — нажми, чтобы открыть";
+"Grindr needs this account's age verified. Open the official Grindr app once to complete it, then come back. Free Grind Retro can't do age verification." = "Grindr требует подтверждения возраста для этого аккаунта. Один раз откройте официальное приложение Grindr, пройдите его и вернитесь. Free Grind Retro не может подтверждать возраст.";
+"Grindr has suspended this account until %@." = "Grindr приостановил этот аккаунт до %@.";
+"Grindr has suspended this account." = "Grindr приостановил этот аккаунт.";
+"Grindr's anti-fraud check rejected this account. This is Grindr's decision; the official app may say more." = "Антифрод-проверка Grindr отклонила этот аккаунт. Это решение Grindr; официальное приложение может сообщить больше.";
+"Grindr reports a restriction on this account. The official app may say more." = "Grindr сообщает об ограничении этого аккаунта. Официальное приложение может сообщить больше.";
