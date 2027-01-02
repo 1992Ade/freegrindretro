@@ -250,8 +250,12 @@ class ChatActivity : Screen() {
 		root.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
 	}
 
+	private var shownOnce = false
+
 	override fun onResume() {
 		super.onResume()
+		// Back in the app (or from another screen): what came meanwhile, without holes (as in Open Grind rc.3).
+		if (shownOnce) load(true) else shownOnce = true
 		open = conversation
 		Notify.clear(this, conversation)
 		// Changed on the profile meanwhile: the star follows.
@@ -306,6 +310,15 @@ class ChatActivity : Screen() {
 				return@req
 			}
 			val got = r.json.objects("messages")
+			// More came meanwhile than one page holds: the newest page does not meet what is shown,
+			// so what is shown is dropped and the thread starts again from this page (older ones
+			// come back by scrolling up) rather than keeping a hole in the middle.
+			val known = messages.filter { state(it) == null }
+			if (stay && known.isNotEmpty() && got.isNotEmpty() && got.none { g -> known.any { it.str("messageId") == g.str("messageId") } } &&
+				got.minOf { it.num("timestamp") } > known.maxOf { it.num("timestamp") }) {
+				messages.removeAll { state(it) == null }
+				pageKey = ""; noMore = false
+			}
 			ingest(got)
 			askShares()
 			if (pageKey.isEmpty()) { pageKey = oldestKey(); noMore = got.isEmpty() }
@@ -356,6 +369,8 @@ class ChatActivity : Screen() {
 	// My own typing is not announced: Grindr refuses it in many conversations (403), and it told the other side what I was doing.
 
 	private fun event(type: String, payload: JSONObject) {
+		// The live connection back after a cut: messages sent during it are asked for.
+		if (type == "fg.ws_state") { if (payload.optBoolean("connected")) load(true); return }
 		val m = Events.message(payload)
 		if (m.str("conversationId") != conversation) return
 		val fromMe = m.str("profileId") == me
@@ -536,7 +551,8 @@ class ChatActivity : Screen() {
 			val r = Net.finish(raw)
 			val mediaId = r.json.num("mediaId").toLong()
 			Net.ui {
-				if (r.error != null || mediaId == 0L) { busy(null); alert(L("Upload failed"), r.error); return@ui }
+				// The conversation may have been closed meanwhile: the upload goes on, without a window to show.
+				if (r.error != null || mediaId == 0L) { busy(null); if (!isFinishing && !isDestroyed) alert(L("Upload failed"), r.error); return@ui }
 				else if (viewOnce) send("ExpiringImage", mapOf("mediaId" to mediaId, "expiring" to true))
 				else send("Image", mapOf("mediaId" to mediaId), preview = JSONObject().put("mediaId", mediaId).put("url", r.json.str("url")))
 				uploadNext(uris, i + 1, viewOnce)
@@ -1160,7 +1176,7 @@ class ChatActivity : Screen() {
 			val mediaId = res.json.num("mediaId").toLong()
 			Net.ui {
 				busy(null)
-				if (res.error != null || mediaId == 0L) alert(L("Upload failed"), res.error)
+				if (res.error != null || mediaId == 0L) { if (!isFinishing && !isDestroyed) alert(L("Upload failed"), res.error) }
 				else send("Audio", mapOf("mediaId" to mediaId), preview = JSONObject().put("mediaId", mediaId).put("length", length))
 			}
 		}

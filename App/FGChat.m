@@ -81,6 +81,7 @@ static NSString *const FGState = @"fgState";   // on messages on their way (FGOu
 // albums this person shares with me: the message's own date is not that.
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *albumEnds;
 @property (nonatomic) BOOL sharesAsked;
+@property (nonatomic) BOOL stayNext;   // the next reload keeps the place (back in the app, connection back)
 @property (nonatomic, copy) NSString *myId;
 @property (nonatomic, strong) UITableView *table;
 @property (nonatomic, strong) UIView *composer;
@@ -324,6 +325,8 @@ static __weak FGChatViewController *FGOpenChat;
 	[nc addObserver:self selector:@selector(keyboard:) name:UIKeyboardWillChangeFrameNotification object:nil];
 	[nc addObserver:self selector:@selector(wsEvent:) name:FGWSEventNotification object:nil];
 	[nc addObserver:self selector:@selector(outboxChanged:) name:FGOutboxChangedNotification object:nil];
+	// Back in the app: what came meanwhile, without holes.
+	[nc addObserver:self selector:@selector(refreshLatest) name:UIApplicationDidBecomeActiveNotification object:nil];
 	self.settled = [NSMutableSet set];
 	[self showOutbox];
 	[self loadLatest];
@@ -596,7 +599,24 @@ static __weak FGChatViewController *FGOpenChat;
 			return;
 		}
 		NSArray *list = [FGUtil value:json path:@"messages"];
-		[self ingest:[list isKindOfClass:[NSArray class]] ? list : @[]];
+		if (![list isKindOfClass:[NSArray class]]) list = @[];
+		BOOL stay = self.stayNext;
+		self.stayNext = NO;
+		// More came meanwhile than one page holds: the newest page does not meet what is shown, so
+		// what is shown is dropped and the thread starts again from this page (older ones come back
+		// by scrolling up) rather than keeping a hole in the middle.
+		if (stay && list.count) {
+			NSMutableSet *known = [NSMutableSet set];
+			double newest = 0, oldestGot = DBL_MAX;
+			for (NSDictionary *m in self.messages) if (!m[FGState]) { [known addObject:[FGUtil str:m[@"messageId"]]]; newest = MAX(newest, FGDbl(m[@"timestamp"])); }
+			BOOL meets = NO;
+			for (NSDictionary *g in FGDicts(list)) { if ([known containsObject:[FGUtil str:g[@"messageId"]]]) meets = YES; oldestGot = MIN(oldestGot, FGDbl(g[@"timestamp"])); }
+			if (known.count && !meets && oldestGot > newest) {
+				for (NSDictionary *m in [self.messages copy]) if (!m[FGState]) [self.messages removeObject:m];
+				self.noMore = NO;
+			}
+		}
+		[self ingest:list];
 		[self askShares];
 		self.pageKey = [self oldestPageKey];
 		self.noMore = list.count == 0;
@@ -608,11 +628,13 @@ static __weak FGChatViewController *FGOpenChat;
 			[self refreshHeader];
 		}
 		[self.table reloadData];
-		[self scrollToBottom:NO];
+		if (!stay) [self scrollToBottom:NO];
 		if (self.newestStored) [self reportRead:[FGUtil str:self.newestStored[@"messageId"]]];
 		[[NSNotificationCenter defaultCenter] postNotificationName:FGInboxChangedNotification object:nil];
 	}];
 }
+
+- (void)refreshLatest { self.stayNext = YES; [self loadLatest]; }
 
 - (NSString *)oldestPageKey {
 	for (NSDictionary *m in self.messages) if (!m[FGState]) return [FGUtil str:m[@"messageId"]];
@@ -693,6 +715,8 @@ static __weak FGChatViewController *FGOpenChat;
 	NSString *type = note.userInfo[@"type"];
 	NSDictionary *payload = note.userInfo[@"payload"];
 	if (![payload isKindOfClass:[NSDictionary class]]) return;
+	// The live connection back after a cut: messages sent during it are asked for (as in Open Grind rc.3).
+	if ([type isEqualToString:@"fg.ws_state"]) { if (FGFlag(payload[@"connected"])) [self refreshLatest]; return; }
 	// Message events carry the message under "payload" (or are the message).
 	NSDictionary *message = [payload[@"payload"] isKindOfClass:[NSDictionary class]] ? payload[@"payload"] : payload;
 	if ([message[@"message"] isKindOfClass:[NSDictionary class]]) message = message[@"message"];
@@ -1997,7 +2021,11 @@ NSString *const FGOutboxChangedNotification = @"FGOutboxChangedNotification";
 				if (text.length && ![[FGUtil str:[FGUtil value:s path:@"body.text"]] isEqualToString:text]) continue;
 				found = s; break;
 			}
-			if (found) [self delivered:m stored:found]; else [self wait:m why:nil];
+			// Not there: at once as a normal request (the live connection can look up while it is
+			// dead); a quote, which only the live connection takes, waits for it.
+			if (found) [self delivered:m stored:found];
+			else if (!error && ![m[@"quoted"] isKindOfClass:[NSDictionary class]]) [self post:m then:nil];
+			else [self wait:m why:nil];
 		});
 	}];
 }

@@ -172,7 +172,9 @@ object Outbox {
 		delivered(m, answer.optJSONObject("payload"))
 	}
 
-	/** No answer after 15 seconds: the conversation says whether it arrived; otherwise it waits. */
+	/** No answer after 15 seconds (the live connection can look up while it is dead): the
+	 *  conversation says whether it arrived; otherwise it goes at once as a normal request
+	 *  (a quote, which only the live connection takes, waits for it). */
 	private fun unanswered(m: JSONObject) {
 		Net.req("GET", "/v5/chat/conversation/${m.optString("conversation")}/message?profile=true") { r ->
 			val me = App.me
@@ -181,7 +183,11 @@ object Outbox {
 				it.str("senderId") == me && it.str("type") == m.optString("type") && it.num("timestamp") >= m.optLong("timestamp") - 60_000 &&
 					(text.isEmpty() || it.str("body.text") == text)
 			}
-			if (found != null) delivered(m, found) else wait(m)
+			when {
+				found != null -> delivered(m, found)
+				r.error == null && m.optJSONObject("quoted") == null -> post(m, outbound(m), null)
+				else -> wait(m)
+			}
 		}
 	}
 
