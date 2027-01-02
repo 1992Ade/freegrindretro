@@ -4,7 +4,7 @@
 
 **iPhone and Android**
 - **Messages**: the exact time under each message, written as the app's language writes it (the day is already in the thread). The list of conversations keeps the time since the last message.
-- **Albums**: a permanent album no longer says it is ephemeral. Whether an album's share ends, and when, now comes from Grindr's list of the albums the person shares with you (and from the album itself), not from the message's date; the time left shows on the album's message before it is opened. An album already kept on the phone opens at once, without network, then is brought up to date.
+- **Albums**: a permanent album no longer says it is ephemeral. Whether an album's share ends, and when, now comes from Grindr's list of the albums the person shares with you (and from the album itself), not from the message's date; the time left shows on the album's message before it is opened. An album already kept on the phone opens at once, without network, then is brought up to date. A refusal from Grindr (for example beyond the albums a free account may open) no longer deletes the copy kept on the phone: it goes only if the album is really no longer shared with you.
 - **Textured background**: the wider gaps get small circles, filled or empty, of varying size; the music note is gone.
 
 **Android**

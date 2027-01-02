@@ -578,7 +578,15 @@ class AlbumActivity : Screen() {
 					!mine && r.error == null && got.isNotEmpty() -> { content = got; AlbumCache.keep(this, id, got, expires, ephemeral) }
 					// Refused or failed after the first opening: the copy kept on the phone, until its end.
 					kept != null && (r.error != null || got.isEmpty()) -> {
-						if (r.status == 403) AlbumCache.noLongerShared(this, id)
+						// A refusal is not always the end of the share: Grindr also refuses albums
+						// beyond what a free account may open. The copy goes only if the album is
+						// really no longer in the list of what this person shares with me.
+						if (r.status == 403) intent.getStringExtra("owner")?.takeIf { it.isNotEmpty() }?.let { owner ->
+							Net.req("GET", "/v2/albums/shares/$owner") { sh ->
+								val listed = sh.json.objects("albums").any { it.str("albumId") == id }
+								if (sh.error == null && !listed) AlbumCache.noLongerShared(this, id)
+							}
+						}
 						content = AlbumCache.get(this, id) ?: emptyList()
 					}
 					else -> content = got

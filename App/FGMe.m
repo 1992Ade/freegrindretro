@@ -940,7 +940,17 @@ NSString *FGTimeLeft(double ms) {
 			[FGAlbumCache keep:self.albumId content:got expires:self.expires ephemeral:self.ephemeral];
 		} else if (kept && (e || !got.count)) {
 			// Refused or failed after the first opening: the copy kept on the iPhone, until its end.
-			if (s == 403) [FGAlbumCache noLongerShared:self.albumId];
+			// A refusal is not always the end of the share: Grindr also refuses albums beyond what a
+			// free account may open. The copy goes only if the album is really no longer in the list
+			// of what this person shares with me.
+			if (s == 403 && self.ownerId.length) {
+				NSString *albumId = self.albumId;
+				[FGAPI sharedAlbumsOf:self.ownerId completion:^(id list, NSInteger s2, NSError *e2) {
+					BOOL listed = NO;
+					for (NSDictionary *a in FGDicts([FGUtil value:list path:@"albums"])) if ([[FGUtil str:a[@"albumId"]] isEqualToString:albumId]) { listed = YES; break; }
+					if (!e2 && !listed) dispatch_async(dispatch_get_main_queue(), ^{ [FGAlbumCache noLongerShared:albumId]; });
+				}];
+			}
 			self.content = [FGAlbumCache get:self.albumId] ?: @[];
 			fromCopy = self.content.count > 0;
 		} else {
