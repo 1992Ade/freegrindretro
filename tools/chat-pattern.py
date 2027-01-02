@@ -12,7 +12,7 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 RES = os.path.join(HERE, "..", "Resources")
 MASK = os.path.join(HERE, "..", "android", "app", "src", "main", "res", "drawable-xxxhdpi", "ic_notify.png")
-ICONS = ["heart", "bubble", "pin", "sticker", "star", "plane", "image", "tab-fire", "note", "splash", "camera-turn"]
+ICONS = ["heart", "bubble", "pin", "sticker", "star", "plane", "image", "tab-fire", "splash", "camera-turn"]
 SCALE = 3
 TILE = 360 * SCALE       # points × scale
 
@@ -71,6 +71,36 @@ def main():
         for dx in (-TILE, 0, TILE):          # what goes past an edge comes back on the other side
             for dy in (-TILE, 0, TILE):
                 tile.paste(255, (left + dx, top + dy), m)
+    # The gaps too wide between two drawings get small circles, filled or empty, of varying size
+    # (as on other messaging apps' backgrounds), where there is room for one with a margin.
+    import numpy as np
+    from scipy import ndimage
+    from PIL import ImageDraw
+    margin = 5 * SCALE
+    for _ in range(400):
+        a = np.array(tile) > 0
+        big = np.tile(a, (3, 3))                      # wraps around the edges
+        dist = ndimage.distance_transform_edt(~big)[TILE:2 * TILE, TILE:2 * TILE]
+        r = rnd.uniform(2.2, 5.0) * SCALE
+        room = np.argwhere(dist > r + margin)
+        if not len(room):
+            r = 2.2 * SCALE
+            room = np.argwhere(dist > r + margin)
+            if not len(room):
+                break
+        y, x = room[rnd.randrange(len(room))]
+        filled = rnd.random() < 0.5
+        dot = Image.new("L", (int(2 * r) + 4, int(2 * r) + 4), 0)
+        d = ImageDraw.Draw(dot)
+        box = (2, 2, 2 + 2 * r, 2 + 2 * r)
+        if filled:
+            d.ellipse(box, fill=255)
+        else:
+            d.ellipse(box, outline=255, width=max(3, int(0.9 * SCALE)))
+        left, top = int(x - r - 2), int(y - r - 2)
+        for dx in (-TILE, 0, TILE):
+            for dy in (-TILE, 0, TILE):
+                tile.paste(255, (left + dx, top + dy), dot)
     out = Image.new("RGBA", (TILE, TILE), (255, 255, 255, 0))
     out.putalpha(tile)
     out.save(os.path.join(RES, "chat-pattern@3x.png"), optimize=True)

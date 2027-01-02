@@ -724,6 +724,13 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 // load (or Grindr counting an opening that showed nothing) does not cost the one look the sender
 // gave. Nothing is kept past the end of the share: an expired album is deleted, and one without a
 // known end is deleted when Grindr says it is no longer shared.
+// Time left, short: 45 min, 5 h, 3 d.
+NSString *FGTimeLeft(double ms) {
+	if (ms < 3600e3) return [NSString stringWithFormat:L(@"%.0f min"), ceil(ms / 60e3)];
+	if (ms < 86400e3) return [NSString stringWithFormat:L(@"%.0f h"), ms / 3600e3];
+	return [NSString stringWithFormat:L(@"%.0f d"), ms / 86400e3];
+}
+
 @interface FGAlbumCache : NSObject
 @end
 
@@ -913,7 +920,15 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 
 - (void)load {
 	if (!self.mine) [FGAlbumCache sweep];
+	// Kept on the iPhone: shown at once (and without network), then brought up to date.
+	NSArray *early = self.mine ? nil : [FGAlbumCache get:self.albumId];
+	if (early.count) { self.content = early; self.empty.text = nil; [self.collectionView reloadData]; }
 	FGJSONBlock done = ^(id json, NSInteger s, NSError *e) {
+		// The album's own answer says whether its share ends: it has the last word.
+		for (NSString *k in @[@"expiresAt", @"shareExpiresAt", @"album.expiresAt", @"album.shareExpiresAt"]) {
+			double end = FGDbl([FGUtil value:json path:k]);
+			if (end > 0) { self.expires = end; self.ephemeral = YES; break; }
+		}
 		// Taken back or expired: the shared albums list must drop it.
 		if (!self.mine && (s == 403 || s == 404)) [[NSNotificationCenter defaultCenter] postNotificationName:FGAlbumsChangedNotification object:nil];
 		NSArray *got = FGDicts([FGUtil value:json path:@"content"]);
@@ -947,9 +962,7 @@ static UIImage *FGScaled(UIImage *image, CGFloat max) {
 	if (end <= 0) end = self.expires;
 	double rest = end - [[NSDate date] timeIntervalSince1970] * 1000;
 	if (rest <= 0) return L(@"⏳ Ephemeral album");
-	NSString *left = rest < 3600e3 ? [NSString stringWithFormat:L(@"%.0f min"), ceil(rest / 60e3)]
-		: rest < 86400e3 ? [NSString stringWithFormat:L(@"%.0f h"), rest / 3600e3] : [NSString stringWithFormat:L(@"%.0f d"), rest / 86400e3];
-	return [@"⏳ " stringByAppendingString:[NSString stringWithFormat:L(@"Ephemeral album: kept on this phone for %@ more"), left]];
+	return [@"⏳ " stringByAppendingString:[NSString stringWithFormat:L(@"Ephemeral album: kept on this phone for %@ more"), FGTimeLeft(rest)]];
 }
 
 - (NSString *)thumb:(NSDictionary *)c {

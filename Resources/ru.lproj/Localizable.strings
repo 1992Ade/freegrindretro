@@ -969,3 +969,4 @@
 "Textured background" = "Узорный фон";
 "Small drawings behind the messages, in the background's colour." = "Маленькие рисунки за сообщениями, в цвет фона.";
 "The file arrived incomplete. Try again in a moment." = "Файл загрузился не полностью. Попробуй ещё раз чуть позже.";
+"Ephemeral album: %@ left — tap to open" = "Временный альбом: ещё %@ — нажми, чтобы открыть";

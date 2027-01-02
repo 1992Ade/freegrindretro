@@ -17,6 +17,9 @@ object AlbumCache {
 	private fun meta(ctx: Context, id: String) = File(dir(ctx), "$id.json")
 	private fun files(ctx: Context, id: String) = File(dir(ctx), id)
 
+	/** Time left, short: 45 min, 5 h, 3 d. */
+	fun left(ms: Long): String = if (ms < 3600e3) Lf("%.0f min", Math.ceil(ms / 60e3)) else if (ms < 86400e3) Lf("%.0f h", ms / 3600e3) else Lf("%.0f d", ms / 86400e3)
+
 	/** The end of the share in ms, 0 when unknown. */
 	private fun end(j: JSONObject) = j.optLong("expires")
 

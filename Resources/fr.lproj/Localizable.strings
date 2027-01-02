@@ -969,3 +969,4 @@
 "Textured background" = "Fond texturé";
 "Small drawings behind the messages, in the background's colour." = "Petits dessins derrière les messages, dans la couleur du fond.";
 "The file arrived incomplete. Try again in a moment." = "Le fichier est arrivé incomplet. Réessaie dans un instant.";
+"Ephemeral album: %@ left — tap to open" = "Album éphémère : encore %@ — touche pour l'ouvrir";

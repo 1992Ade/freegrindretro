@@ -473,6 +473,7 @@ NSInteger FGAlbumCount(id _Nullable contentCount);
 // Service; the account can be flagged if it already pays a subscription
 // tied to another region.
 // Messages on their way, kept on the phone until Grindr has them (see FGChat.m).
+NSString *FGTimeLeft(double ms);   // 45 min, 5 h, 3 d
 extern NSString *const FGOutboxChangedNotification;   // userInfo: conversation, ref, stored (when one left)
 @interface FGOutbox : NSObject
 + (instancetype)shared;

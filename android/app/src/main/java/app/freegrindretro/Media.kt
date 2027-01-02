@@ -437,6 +437,8 @@ class VideoActivity : Activity(), TextureView.SurfaceTextureListener {
 				fitVideo()
 			}
 			override fun onIsPlayingChanged(isPlaying: Boolean) { paintPlay() }
+			// A picture on screen: "Loading…" (or any message) goes away.
+			override fun onRenderedFirstFrame() { note.visibility = View.GONE }
 			override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) { paintPlay(); showChrome() } }
 			override fun onTracksChanged(tracks: Tracks) {
 				// A picture this phone cannot decode: said on screen (the sound goes on), and noted in
@@ -444,9 +446,9 @@ class VideoActivity : Activity(), TextureView.SurfaceTextureListener {
 				for (g in tracks.groups) {
 					if (g.type != C.TRACK_TYPE_VIDEO || g.isSupported) continue
 					val fmt = g.getTrackFormat(0)
+					// Only noted: the software decoder often shows it anyway; the message comes only if
+					// the picture really cannot be shown (sound alone, below).
 					Journal.record("video.unsupported", mapOf("mime" to fmt.sampleMimeType.orEmpty(), "codecs" to fmt.codecs.orEmpty(), "size" to "${fmt.width}x${fmt.height}"))
-					note.text = L("This phone cannot show this video's picture.")
-					note.visibility = View.VISIBLE
 				}
 			}
 			override fun onPlayerError(error: PlaybackException) {
@@ -557,14 +559,19 @@ class AlbumActivity : Screen() {
 
 	private fun load() {
 		note.text = L("Loading…")
-		val ephemeral = intent.getBooleanExtra("ephemeral", false)
-		val expires = intent.getLongExtra("expires", 0L)
+		var ephemeral = intent.getBooleanExtra("ephemeral", false)
+		var expires = intent.getLongExtra("expires", 0L)
 		if (!mine) AlbumCache.sweep(this)
+		// Kept on the phone: shown at once (and without network), then brought up to date.
+		if (!mine) AlbumCache.get(this, id)?.let { kept -> content = kept; note.visibility = View.GONE; grid.adapter?.notifyDataSetChanged() }
 		// Someone else's album: its content first, then the view recorded. After the view of a
 		// view-once album, Grindr refuses everything else (403): asked the other way round, it showed nothing.
 		Net.req("GET", "/v2/albums/$id") { first ->
 			fun show(r: Net.Res) {
 				val got = r.json.objects("content").ifEmpty { r.json.objects("album.content") }
+				// The album's own answer says whether its share ends: it has the last word.
+				val end = listOf("expiresAt", "shareExpiresAt", "album.expiresAt", "album.shareExpiresAt").map { r.json.num(it) }.firstOrNull { it > 0 }
+				if (end != null) { expires = end.toLong(); ephemeral = true }
 				val kept = if (mine) null else AlbumCache.get(this, id)
 				when {
 					// Someone else's album, seen: kept on the phone until it expires.
@@ -578,10 +585,10 @@ class AlbumActivity : Screen() {
 				}
 				val fromCopy = !mine && (r.error != null || got.isEmpty()) && content.isNotEmpty()
 				note.text = when {
-					fromCopy -> keptNote()
+					fromCopy -> keptNote(expires)
 					r.error != null -> if (r.status == 403) L("This album is no longer shared with you.") else r.error
 					content.isEmpty() -> L("Empty album.")
-					ephemeral || expires > 0 -> keptNote()
+					ephemeral || expires > 0 -> keptNote(expires)
 					else -> ""
 				}
 				note.visibility = if (note.text.isEmpty()) View.GONE else View.VISIBLE
@@ -593,10 +600,10 @@ class AlbumActivity : Screen() {
 	}
 
 	/** An ephemeral album says so, with how long it stays. */
-	private fun keptNote(): String {
-		val end = AlbumCache.expires(this, id).takeIf { it > 0 } ?: intent.getLongExtra("expires", 0L)
+	private fun keptNote(fallback: Long = intent.getLongExtra("expires", 0L)): String {
+		val end = AlbumCache.expires(this, id).takeIf { it > 0 } ?: fallback
 		val rest = end - System.currentTimeMillis()
-		return if (rest <= 0) L("⏳ Ephemeral album") else "⏳ " + Lf("Ephemeral album: kept on this phone for %@ more", if (rest < 3600e3) Lf("%.0f min", Math.ceil(rest / 60e3)) else if (rest < 86400e3) Lf("%.0f h", rest / 3600e3) else Lf("%.0f d", rest / 86400e3))
+		return if (rest <= 0) L("⏳ Ephemeral album") else "⏳ " + Lf("Ephemeral album: kept on this phone for %@ more", AlbumCache.left(rest))
 	}
 
 	private fun thumb(c: JSONObject) = c.str("thumbUrl").ifEmpty { c.str("coverUrl") }.ifEmpty { c.str("url") }

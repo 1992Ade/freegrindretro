@@ -18,8 +18,8 @@ android {
         applicationId = "app.freegrindretro.fcm"
         minSdk = 21
         targetSdk = 35
-        versionCode = 24
-        versionName = "1.4.4"
+        versionCode = 25
+        versionName = "1.4.5"
     }
 
     signingConfigs {

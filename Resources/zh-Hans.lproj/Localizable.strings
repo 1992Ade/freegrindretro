@@ -969,3 +969,4 @@
 "Textured background" = "纹理背景";
 "Small drawings behind the messages, in the background's colour." = "消息后面的小图案，与背景同色。";
 "The file arrived incomplete. Try again in a moment." = "文件下载不完整。请稍后再试。";
+"Ephemeral album: %@ left — tap to open" = "限时相册：还剩 %@ — 点按打开";

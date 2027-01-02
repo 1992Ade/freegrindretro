@@ -77,6 +77,10 @@ static NSString *const FGState = @"fgState";   // on messages on their way (FGOu
 @property (nonatomic, copy) NSString *name;
 @property (nonatomic, strong) NSMutableArray<NSDictionary *> *messages;   // oldest first
 @property (nonatomic, strong) NSMutableSet<NSString *> *settled;   // messages on their way already replaced by what Grindr kept
+// When each album shared here stops being shared (ms, 0: permanent), from Grindr's list of the
+// albums this person shares with me: the message's own date is not that.
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *albumEnds;
+@property (nonatomic) BOOL sharesAsked;
 @property (nonatomic, copy) NSString *myId;
 @property (nonatomic, strong) UITableView *table;
 @property (nonatomic, strong) UIView *composer;
@@ -115,6 +119,7 @@ static NSString *const FGState = @"fgState";   // on messages on their way (FGOu
 @property (nonatomic, copy) NSString *busy;
 @property (nonatomic, strong) NSDictionary *person;        // profile summary sent with the messages
 @property (nonatomic, strong) NSDateFormatter *dayFormat;
+@property (nonatomic, strong) NSDateFormatter *timeFormat;   // the exact time under each message, as the app's language writes it
 @property (nonatomic, strong) AVAudioPlayer *voice;        // voice message being played
 @property (nonatomic, copy) NSString *voiceId;
 @property (nonatomic, strong) NSTimer *voiceTimer;
@@ -147,6 +152,10 @@ static __weak FGChatViewController *FGOpenChat;
 		_dayFormat.dateStyle = NSDateFormatterMediumStyle;
 		_dayFormat.timeStyle = NSDateFormatterNoStyle;
 		_dayFormat.doesRelativeDateFormatting = YES;   // "Today", "Yesterday"
+		_timeFormat = [NSDateFormatter new];
+		_timeFormat.locale = [NSLocale localeWithLocaleIdentifier:[FGLanguage code]];
+		_timeFormat.dateStyle = NSDateFormatterNoStyle;
+		_timeFormat.timeStyle = NSDateFormatterShortStyle;   // 14:05, 2:05 PM…; the day is in the thread
 		self.hidesBottomBarWhenPushed = YES;
 	}
 	return self;
@@ -588,6 +597,7 @@ static __weak FGChatViewController *FGOpenChat;
 		}
 		NSArray *list = [FGUtil value:json path:@"messages"];
 		[self ingest:[list isKindOfClass:[NSArray class]] ? list : @[]];
+		[self askShares];
 		self.pageKey = [self oldestPageKey];
 		self.noMore = list.count == 0;
 		self.lastRead = MAX(self.lastRead, FGDbl([FGUtil value:json path:@"lastReadTimestamp"]));
@@ -930,6 +940,29 @@ static __weak FGChatViewController *FGOpenChat;
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return self.messages.count; }
 
+- (void)askShares {
+	if (self.sharesAsked || !self.profileId.length) return;
+	BOOL any = NO;
+	for (NSDictionary *m in self.messages) if ([self isAlbum:[FGUtil str:m[@"type"]]]) { any = YES; break; }
+	if (!any) return;
+	self.sharesAsked = YES;
+	[FGAPI sharedAlbumsOf:self.profileId completion:^(id json, NSInteger status, NSError *error) {
+		dispatch_async(dispatch_get_main_queue(), ^{
+			NSMutableDictionary *ends = [NSMutableDictionary dictionary];
+			for (NSDictionary *a in FGDicts([FGUtil value:json path:@"albums"])) {
+				double end = FGDbl(a[@"expiresAt"]);
+				if (end <= 0) end = FGDbl(a[@"shareExpiresAt"]);
+				ends[[FGUtil str:a[@"albumId"]]] = @(end);
+			}
+			self.albumEnds = ends;
+			[self.table reloadData];
+		});
+	}];
+}
+
+// The album's end if known (from the list of shares), nil otherwise.
+- (NSNumber *)albumEnd:(NSDictionary *)m { return self.albumEnds[[FGUtil str:[FGUtil value:m path:@"body.albumId"]]]; }
+
 // Album, ExpiringAlbum, ExpiringAlbumV2: a shared album. AlbumContentReply and
 // AlbumContentReaction are answers to one of its photos, not albums.
 - (BOOL)isAlbum:(NSString *)type {
@@ -957,7 +990,11 @@ static __weak FGChatViewController *FGOpenChat;
 	if ([type isEqualToString:@"AlbumContentReply"]) return [@"🗂 " stringByAppendingString:[FGUtil str:b[@"albumContentReply"]]];
 	if ([type isEqualToString:@"AlbumContentReaction"]) return L(@"🔥 Reacted to an album photo");
 	if ([self isAlbum:type]) {
-		if ([type hasPrefix:@"ExpiringAlbum"]) return L(@"⏳ Ephemeral album — tap to open");
+		// Its real time left, from the list of shares, before it is opened.
+		NSNumber *end = [self albumEnd:m];
+		double rest = end.doubleValue - [[NSDate date] timeIntervalSince1970] * 1000;
+		if (end && rest > 0) return [@"⏳ " stringByAppendingString:[NSString stringWithFormat:L(@"Ephemeral album: %@ left — tap to open"), FGTimeLeft(rest)]];
+		if (!end && [type hasPrefix:@"ExpiringAlbum"]) return L(@"⏳ Ephemeral album — tap to open");
 		return FGFlag(b[@"isViewable"]) == NO && b[@"isViewable"] ? L(@"🗂 Album (no longer shared)") : L(@"🗂 Album — tap to open");
 	}
 	if ([type isEqualToString:@"Location"]) return L(@"📍 Location — tap to open in Maps");
@@ -1123,7 +1160,7 @@ static __weak FGChatViewController *FGOpenChat;
 		[self showVoice:m in:cell];
 	}
 
-	NSMutableString *meta = [NSMutableString stringWithString:[FGUtil agoText:m[@"timestamp"]]];
+	NSMutableString *meta = [NSMutableString stringWithString:[self.timeFormat stringFromDate:[NSDate dateWithTimeIntervalSince1970:FGDbl(m[@"timestamp"]) / 1000]]];
 	if ([m[FGState] isEqual:@"sending"]) meta = [L(@"Sending…") mutableCopy];
 	if ([m[FGState] isEqual:@"failed"]) meta = [[@"⚠️ " stringByAppendingString:L(@"Not sent, tap to try again")] mutableCopy];
 	if ([m[FGState] isEqual:@"waiting"]) meta = [[@"⏳ " stringByAppendingString:L(@"Waiting for the network")] mutableCopy];
@@ -1161,8 +1198,10 @@ static __weak FGChatViewController *FGOpenChat;
 		BOOL mine = [[FGUtil str:m[@"senderId"]] isEqualToString:self.myId];
 		FGAlbumViewController *vc = [[FGAlbumViewController alloc] initWithAlbumId:albumId title:mine ? L(@"Album") : self.idleTitle mine:mine];
 		if (!mine) { vc.ownerId = self.profileId; vc.ownerName = self.name; }
-		vc.ephemeral = [type hasPrefix:@"ExpiringAlbum"];
-		vc.expires = FGDbl(b[@"expiresAt"]);
+		// Ephemeral from what Grindr says of the share (a permanent album is not, whatever the message's date).
+		NSNumber *end = [self albumEnd:m];
+		vc.ephemeral = end ? end.doubleValue > 0 : [type hasPrefix:@"ExpiringAlbum"];
+		vc.expires = end.doubleValue;
 		[self.navigationController pushViewController:vc animated:YES];
 	} else if ([type isEqualToString:@"Location"]) {
 		if (!b[@"lat"] || !b[@"lon"]) return;

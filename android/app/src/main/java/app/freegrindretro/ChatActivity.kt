@@ -307,6 +307,7 @@ class ChatActivity : Screen() {
 			}
 			val got = r.json.objects("messages")
 			ingest(got)
+			askShares()
 			if (pageKey.isEmpty()) { pageKey = oldestKey(); noMore = got.isEmpty() }
 			lastRead = maxOf(lastRead, r.json.num("lastReadTimestamp"))
 			(r.json.at("profile") as? JSONObject)?.let { p -> person = p; if (name.isEmpty()) name = p.str("name"); paintHead() }
@@ -545,6 +546,26 @@ class ChatActivity : Screen() {
 
 	// MARK: What a message says
 
+	/** When each album shared in this conversation stops being shared (ms, 0: permanent), from
+	 *  Grindr's list of the albums this person shares with me: the message's own date is not that. */
+	private val albumEnds = HashMap<String, Long>()
+	private var sharesAsked = false
+
+	private fun askShares() {
+		if (sharesAsked || profile.isEmpty() || messages.none { isAlbum(it.str("type")) }) return
+		sharesAsked = true
+		Net.req("GET", "/v2/albums/shares/$profile") { r ->
+			for (a in r.json.objects("albums")) {
+				val end = a.num("expiresAt").takeIf { it > 0 } ?: a.num("shareExpiresAt")
+				albumEnds[a.str("albumId")] = end.toLong()
+			}
+			list.adapter?.notifyDataSetChanged()
+		}
+	}
+
+	/** The album's end if known (from the list of shares); null when not known. */
+	private fun albumEnd(m: JSONObject): Long? = albumEnds[m.str("body.albumId")]
+
 	private fun isAlbum(type: String) = (type.startsWith("Album") || type.startsWith("ExpiringAlbum")) && !type.startsWith("AlbumContent")
 	private fun unsent(m: JSONObject) = m.flag("unsent") || m.str("type") == "Retract"
 
@@ -565,7 +586,9 @@ class ChatActivity : Screen() {
 			type == "AlbumContentReply" -> "🗂 " + m.str("body.albumContentReply")
 			type == "AlbumContentReaction" -> L("🔥 Reacted to an album photo")
 			isAlbum(type) -> when {
-				type.startsWith("ExpiringAlbum") -> L("⏳ Ephemeral album — tap to open")
+				// Its real time left, from the list of shares, before it is opened.
+				(albumEnd(m) ?: 0L) > System.currentTimeMillis() -> "⏳ " + Lf("Ephemeral album: %@ left — tap to open", AlbumCache.left(albumEnd(m)!! - System.currentTimeMillis()))
+				albumEnd(m) == null && type.startsWith("ExpiringAlbum") -> L("⏳ Ephemeral album — tap to open")
 				m.given("body.isViewable") && !m.flag("body.isViewable") -> L("🗂 Album (no longer shared)")
 				else -> L("🗂 Album — tap to open")
 			}
@@ -598,6 +621,8 @@ class ChatActivity : Screen() {
 		}
 	}
 
+	/** The exact time under each message, as the app's language writes it (14:05, 2:05 PM…); the day is in the thread. */
+	private val timeFormat = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, java.util.Locale.forLanguageTag(Strings.code))
 	private val dayFormat = java.text.SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(java.util.Locale.forLanguageTag(Strings.code), "dMMMyyyy"), java.util.Locale.forLanguageTag(Strings.code))
 
 	/** The date above the first message of a day: today, yesterday, or the day itself. */
@@ -853,7 +878,7 @@ class ChatActivity : Screen() {
 			}
 
 			val line = Rich(this@ChatActivity)
-			line.text(when (state) { "sending" -> L("Sending…"); "failed" -> "⚠️ " + L("Not sent, tap to try again"); "waiting" -> "⏳ " + L("Waiting for the network"); else -> People.ago(m.num("timestamp")) })
+			line.text(when (state) { "sending" -> L("Sending…"); "failed" -> "⚠️ " + L("Not sent, tap to try again"); "waiting" -> "⏳ " + L("Waiting for the network"); else -> timeFormat.format(java.util.Date(m.num("timestamp").toLong())) })
 			if (m.values("reactions").isNotEmpty()) line.text("  🔥")
 			if (showsRead(position)) line.text("  ").icon("checks", T.read).text(" " + L("Read"), T.read)
 			b.time.text = line.done()
@@ -875,7 +900,8 @@ class ChatActivity : Screen() {
 			type == "Video" || type == "NonExpiringVideo" -> openVideo(m)
 			isAlbum(type) -> m.str("body.albumId").takeIf { it.isNotEmpty() }?.let {
 				startActivity(Intent(this, AlbumActivity::class.java).putExtra("id", it).putExtra("mine", mine).putExtra("title", if (mine) L("Album") else idle()).putExtra("owner", if (mine) "" else profile).putExtra("ownerName", name)
-					.putExtra("ephemeral", type.startsWith("ExpiringAlbum")).putExtra("expires", m.num("body.expiresAt").toLong()))
+					// Ephemeral from what Grindr says of the share (a permanent album is not, whatever the message's date).
+					.putExtra("ephemeral", albumEnd(m)?.let { it > 0 } ?: type.startsWith("ExpiringAlbum")).putExtra("expires", albumEnd(m) ?: 0L))
 			}
 		}
 	}
