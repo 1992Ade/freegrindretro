@@ -288,6 +288,8 @@ fn signed_in_result(
 				}),
 				Some(grindr::Restriction::TrustVendorRejected) => json!({ "kind": "fraud" }),
 				Some(grindr::Restriction::Other(v)) => json!({ "kind": "other", "info": v }),
+				// Restriction is #[non_exhaustive]: a future kind is shown as a generic restriction.
+				Some(_) => json!({ "kind": "other" }),
 			};
 			out(json!({
 				"ok": true,
